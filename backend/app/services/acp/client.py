@@ -764,7 +764,7 @@ class AcpClientHandler:
         )
 
     def _extract_tool_name(self, tc: Any) -> str:
-        # Codex/Copilot/Cursor use the top-level `kind` field; the adapter
+        # Codex/Copilot use the top-level `kind` field; the adapter
         # hooks cover agents that name their tools elsewhere.
         if tool_name := self._adapter.meta_tool_name(tc):
             return tool_name

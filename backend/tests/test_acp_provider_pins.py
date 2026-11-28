@@ -18,7 +18,6 @@ PIN_PREFIXES = {
     "CODEX_VERSION": "@openai/codex@",
     "COPILOT_VERSION": "@github/copilot@",
     "OPENCODE_VERSION": "opencode.ai/v2/install | bash -s -- --version ",
-    "CURSOR_VERSION": "downloads.cursor.com/lab/",
     "ANTIGRAVITY_VERSION": "agy-acp-server-",
     "GROK_VERSION": "x.ai/cli/grok-",
 }

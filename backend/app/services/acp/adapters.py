@@ -33,7 +33,6 @@ NATIVE_FILE_TYPES: dict[AgentKind, frozenset[str]] = {
     AgentKind.CLAUDE: frozenset({"image", "pdf"}),
     AgentKind.CODEX: frozenset({"image"}),
     AgentKind.COPILOT: frozenset({"image"}),
-    AgentKind.CURSOR: frozenset({"image"}),
     # Grok advertises ACP promptCapabilities image: false — attachments are
     # referenced via sandbox paths instead.
     AgentKind.GROK: frozenset(),
@@ -47,7 +46,6 @@ UNSPECIFIED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
     AgentKind.CLAUDE: "default",
     AgentKind.CODEX: "auto",
     AgentKind.COPILOT: "agent",
-    AgentKind.CURSOR: "agent",
     AgentKind.GROK: "always-approve",
     AgentKind.OPENCODE: "build",
 }
@@ -59,7 +57,6 @@ UNATTENDED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
     AgentKind.CLAUDE: "bypassPermissions",
     AgentKind.CODEX: "full-access",
     AgentKind.COPILOT: "autopilot",
-    AgentKind.CURSOR: "agent",
     AgentKind.GROK: "always-approve",
     AgentKind.OPENCODE: "build",
 }
@@ -70,7 +67,6 @@ CHANNEL_MCP_PERMISSION_MODES: dict[AgentKind, frozenset[PermissionMode]] = {
     AgentKind.CLAUDE: frozenset({"bypassPermissions"}),
     AgentKind.CODEX: frozenset({"full-access"}),
     AgentKind.COPILOT: frozenset(),
-    AgentKind.CURSOR: frozenset(),
     AgentKind.GROK: frozenset({"always-approve"}),
     AgentKind.OPENCODE: frozenset(),
 }
@@ -320,9 +316,9 @@ class AgentAdapter:
 
     @staticmethod
     def content_diffs(tc: ToolCallStart | ToolCallProgress) -> list[dict[str, Any]]:
-        # Cursor and Codex emit `edit` tool results as ACP FileEditToolCallContent
-        # blocks (type="diff") with path/oldText/newText, without raw_output —
-        # Cursor on the terminal update, Codex on the initial tool_call.
+        # Codex emits `edit` tool results as ACP FileEditToolCallContent blocks
+        # (type="diff") with path/oldText/newText on the initial tool_call,
+        # without raw_output.
         # Surface these so the frontend edit renderer can show the diff.
         if not tc.content:
             return []
@@ -391,9 +387,9 @@ class AgentAdapter:
         return None
 
     def extract_tool_result(self, tc: ToolCallProgress) -> Any:
-        # Codex/Cursor put execute/read results in raw_output and Cursor emits
-        # its edit results as diff content blocks. Content text blocks are the
-        # last resort for agents that use none of the above.
+        # Codex puts execute/read results in raw_output and edit results in
+        # diff content blocks. Content text blocks are the last resort for
+        # agents that use neither.
         if tc.raw_output is not None:
             return tc.raw_output
         diffs = self.content_diffs(tc)
@@ -605,17 +601,6 @@ class CopilotCliAdapter(AgentAdapter):
         return (
             f"{self.SESSION_MODE_BASE_URL}#{super().map_session_mode(permission_mode)}"
         )
-
-
-class CursorAgentAdapter(AgentAdapter):
-    # Cursor bakes effort into the model ID (`-low`/`-high`/…); no separate thinking flag.
-    binary = "cursor-agent"
-    cli_args = ("acp",)
-    model_id_namespace = "cursor:"
-    supports_usage_updates = False
-    # Cursor CLI exposes three ACP session modes (see https://cursor.com/docs/cli/acp).
-    session_modes = frozenset({"agent", "plan", "ask"})
-    fallback_session_mode = "agent"
 
 
 class GrokAgentAdapter(AgentAdapter):
@@ -936,7 +921,6 @@ AGENT_ADAPTERS: dict[AgentKind, AgentAdapter] = {
     AgentKind.CLAUDE: ClaudeAgentAdapter(),
     AgentKind.CODEX: CodexAgentAdapter(),
     AgentKind.COPILOT: CopilotCliAdapter(),
-    AgentKind.CURSOR: CursorAgentAdapter(),
     AgentKind.GROK: GrokAgentAdapter(),
     AgentKind.OPENCODE: OpencodeAgentAdapter(),
 }

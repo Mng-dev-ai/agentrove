@@ -85,9 +85,9 @@ describe('group thread members', () => {
       thinking_modes: ['low', 'high'],
     },
     {
-      model_id: 'cursor:auto',
+      model_id: 'copilot:auto',
       name: 'Auto',
-      agent_kind: 'cursor',
+      agent_kind: 'copilot',
       context_window: null,
       thinking_modes: [],
     },
@@ -110,7 +110,7 @@ describe('group thread members', () => {
     const members = [
       member('a', 'claude:opus'),
       member('b', 'claude:opus', { overrides: { thinkingMode: 'low' } }),
-      member('c', 'cursor:auto', { customName: 'scout' }),
+      member('c', 'copilot:auto', { customName: 'scout' }),
     ];
     const { requests, names } = groupMemberRequests(members, shared, models, personas);
 
@@ -131,15 +131,15 @@ describe('group thread members', () => {
         display_name: undefined,
       },
       {
-        model_id: 'cursor:auto',
+        model_id: 'copilot:auto',
         persona: memberRequest(
-          { ...newMemberDraft(), modelId: 'cursor:auto', persona: 'Reviewer' },
+          { ...newMemberDraft(), modelId: 'copilot:auto', persona: 'Reviewer' },
           models,
           personas,
         ).persona,
         thinking_mode: null,
         permission_mode: memberRequest(
-          { ...newMemberDraft(), modelId: 'cursor:auto', permissionMode: 'plan' },
+          { ...newMemberDraft(), modelId: 'copilot:auto', permissionMode: 'plan' },
           models,
           personas,
         ).permission_mode,
@@ -200,8 +200,8 @@ describe('group thread members', () => {
       model: resolved.model,
     });
     expect(resolved.model?.model_id).toBe('claude:opus');
-    expect(settingsModel('cursor:gone', models, false)).toEqual({
-      agentKind: 'cursor',
+    expect(settingsModel('copilot:gone', models, false)).toEqual({
+      agentKind: 'copilot',
       model: undefined,
     });
   });
@@ -209,7 +209,7 @@ describe('group thread members', () => {
   it('keeps every override while the model list is still loading', () => {
     const overrides = { thinkingMode: 'low', persona: 'Reviewer' };
     const members = [
-      member('a', 'cursor:auto', { overrides }),
+      member('a', 'copilot:auto', { overrides }),
       member('b', 'claude:opus', { overrides }),
     ];
 
@@ -220,22 +220,22 @@ describe('group thread members', () => {
   it('drops effort and persona overrides a listed model lacks', () => {
     const overrides = { thinkingMode: 'low', persona: 'Reviewer' };
 
-    expect(withSupportedOverrides([member('a', 'cursor:auto', { overrides })], models)).toEqual([
-      member('a', 'cursor:auto'),
+    expect(withSupportedOverrides([member('a', 'copilot:auto', { overrides })], models)).toEqual([
+      member('a', 'copilot:auto'),
     ]);
     expect(
-      promoteSoleMemberOverrides([member('a', 'cursor:auto', { overrides })], models).promoted,
+      promoteSoleMemberOverrides([member('a', 'copilot:auto', { overrides })], models).promoted,
     ).toEqual({});
   });
 
   it('routes popover edits to name, model or overrides and clears one setting for all', () => {
     const edited = patchGroupMember(member('a', 'claude:opus'), {
       customName: 'lead',
-      modelId: 'cursor:auto',
+      modelId: 'copilot:auto',
       permissionMode: 'default',
     });
     expect(edited).toEqual(
-      member('a', 'cursor:auto', { customName: 'lead', overrides: { permissionMode: 'default' } }),
+      member('a', 'copilot:auto', { customName: 'lead', overrides: { permissionMode: 'default' } }),
     );
     expect(
       clearMemberOverrides([edited, member('b', 'claude:opus')], 'permissionMode').map(

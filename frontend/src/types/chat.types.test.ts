@@ -21,9 +21,9 @@ describe('resolveAgentKind', () => {
 
 describe('supportsPersona', () => {
   it('follows supports_persona and falls back to the agent kind when it is absent', () => {
-    const cursor = model({ model_id: 'cursor:auto', agent_kind: 'cursor' });
-    expect(supportsPersona({ ...cursor, supports_persona: true }, 'cursor')).toBe(true);
-    expect(supportsPersona(cursor, 'cursor')).toBe(false);
+    const copilot = model({ model_id: 'copilot:auto', agent_kind: 'copilot' });
+    expect(supportsPersona({ ...copilot, supports_persona: true }, 'copilot')).toBe(true);
+    expect(supportsPersona(copilot, 'copilot')).toBe(false);
     const claude = model({ model_id: 'claude-x', agent_kind: 'claude' });
     expect(supportsPersona({ ...claude, supports_persona: false }, 'claude')).toBe(false);
     expect(supportsPersona(undefined, 'claude')).toBe(true);

@@ -203,9 +203,7 @@ async def list_workspaces() -> dict[str, Any]:
 
 @mcp.tool()
 async def list_models(
-    agent_kind: Literal[
-        "antigravity", "claude", "codex", "copilot", "cursor", "grok", "opencode"
-    ]
+    agent_kind: Literal["antigravity", "claude", "codex", "copilot", "grok", "opencode"]
     | None = None,
 ) -> dict[str, Any]:
     """List available AI models, optionally filtered by agent_kind.

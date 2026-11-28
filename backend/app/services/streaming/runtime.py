@@ -1336,12 +1336,18 @@ class ChatStreamRuntime:
                         ),
                     )
                 elif fork_agent_kind and handoff.resume_session_id is None:
+                    agent = fork_agent_kind.capitalize()
+                    if fork_agent_kind not in AgentKind:
+                        raise ChatException(
+                            f"This fork continues its source chat's {agent} "
+                            f"session, and {agent} is no longer available.",
+                            error_code=ErrorCode.VALIDATION_ERROR,
+                        )
                     async with runtime.session_factory() as db:
                         own_turn = await HandoffService.latest_settled_turn(
                             db, UUID(runtime.chat_id), AgentKind(fork_agent_kind)
                         )
                     if own_turn is None:
-                        agent = fork_agent_kind.capitalize()
                         raise ChatException(
                             f"This fork continues its source chat's {agent} session, "
                             "which another agent can't load. Send its first message "

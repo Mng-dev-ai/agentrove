@@ -13,7 +13,6 @@ export const PERMISSION_MODES = [
   'always-approve',
   'read-only',
   'full-access',
-  'ask',
   'build',
   'yolo',
 ] as const;

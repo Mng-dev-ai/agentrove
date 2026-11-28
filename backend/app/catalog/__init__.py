@@ -1,4 +1,4 @@
-from app.catalog import antigravity, claude, codex, copilot, cursor, grok, opencode
+from app.catalog import antigravity, claude, codex, copilot, grok, opencode
 from app.catalog.model_info import ModelInfo
 
 
@@ -16,7 +16,6 @@ MODELS: dict[str, ModelInfo] = merge_models(
     claude.MODELS,
     codex.MODELS,
     copilot.MODELS,
-    cursor.MODELS,
     grok.MODELS,
     antigravity.MODELS,
     opencode.MODELS,

@@ -395,7 +395,6 @@ async def test_workspace_resources_serve_the_visible_captured_commands(
         ],
         AgentKind.CODEX: ["/plan", "/review", "/rename", "$demo"],
         AgentKind.COPILOT: ["/compact", "/rename"],
-        AgentKind.CURSOR: [],
         AgentKind.GROK: ["/compact", "/feedback", "/user:deep-research"],
         AgentKind.OPENCODE: ["/init", "/review", "/compact"],
     }
