@@ -7,7 +7,6 @@ from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import Row, select, update
 from sqlalchemy.orm import selectinload
 
@@ -40,7 +39,7 @@ from app.services.channels.state import (
 )
 from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
-from app.services.exceptions import ChatException
+from app.services.exceptions import ChannelException, ChatException
 from app.services.push import PushService
 from app.services.queue import ChannelQueueService
 from app.services.session_registry import session_registry
@@ -102,7 +101,7 @@ class ChannelEngine(BaseDbService[Channel]):
     def state(self, channel: Channel) -> ChannelState:
         state = self.states.get(channel.id)
         if state is None:
-            raise HTTPException(404, "Channel not found")
+            raise ChannelException("Channel not found", status_code=404)
         return state
 
     def register(self, channel: Channel) -> None:
@@ -194,7 +193,7 @@ class ChannelEngine(BaseDbService[Channel]):
             try:
                 async with state.lock:
                     if state.deleted:
-                        raise HTTPException(404, "Channel not found")
+                        raise ChannelException("Channel not found", status_code=404)
                     if not report_to_parent:
                         self.report_round(state, "interrupted by a user message")
                     state.paused = True
@@ -467,7 +466,7 @@ class ChannelEngine(BaseDbService[Channel]):
         channel_id = str(channel.id)
         item = await queue.delete_message(channel_id, str(message_id))
         if item is None:
-            raise HTTPException(404, "Queued message not found")
+            raise ChannelException("Queued message not found", status_code=404)
         queue.add_devices(item, device_ids)
         try:
             message = await self.post(

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, UploadFile
+from fastapi import UploadFile
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -48,7 +48,12 @@ from app.services.storage import StorageService
 from app.services.chat import SEARCH_MAX_ROWS, ChatService
 from app.services.chat_events import ChatEventPublisher
 from app.services.db import BaseDbService
-from app.services.exceptions import ChatException
+from app.services.exceptions import (
+    ChannelException,
+    ChatException,
+    ErrorCode,
+    WorkspaceException,
+)
 from app.services.session_registry import session_registry
 
 NEWCOMER_HISTORY = 20
@@ -69,7 +74,7 @@ class ChannelService(BaseDbService[Channel]):
                 .options(selectinload(Channel.all_members))
             )
         if channel is None:
-            raise HTTPException(404, "Channel not found")
+            raise ChannelException("Channel not found", status_code=404)
         self.require_agent_workspace(user, channel.workspace_id)
         return channel
 
@@ -163,15 +168,21 @@ class ChannelService(BaseDbService[Channel]):
             workspace = await self._live_workspace(db, data.workspace_id, user.id)
             await self._require_parent(db, user, data)
         if data.worktree and not workspace.sandbox_id:
-            raise HTTPException(400, "Workspace has no sandbox")
+            raise ChannelException(
+                "Workspace has no sandbox", error_code=ErrorCode.VALIDATION_ERROR
+            )
         if data.branch and not data.worktree:
             if not workspace.sandbox_id:
-                raise HTTPException(400, "Workspace has no sandbox")
+                raise ChannelException(
+                    "Workspace has no sandbox", error_code=ErrorCode.VALIDATION_ERROR
+                )
             checkout = await GitService(
                 self.chats.sandbox_for_workspace(workspace)
             ).checkout(workspace.sandbox_id, data.branch)
             if not checkout.success:
-                raise HTTPException(400, checkout.error)
+                raise ChannelException(
+                    checkout.error or "", error_code=ErrorCode.VALIDATION_ERROR
+                )
         async with self.write_session() as db:
             # The checkout ran without the write lock, so the workspace may have
             # been deleted since the first read.
@@ -204,7 +215,7 @@ class ChannelService(BaseDbService[Channel]):
                 raise
         async with state.control:
             if state.deleted:
-                raise HTTPException(404, "Channel not found")
+                raise ChannelException("Channel not found", status_code=404)
             try:
                 await self.prepare_worktree(channel)
             except Exception:
@@ -232,7 +243,10 @@ class ChannelService(BaseDbService[Channel]):
             db, user, data.parent_chat_id, "channel"
         )
         if parent.workspace_id != data.workspace_id:
-            raise HTTPException(400, "A channel must be in its parent chat's workspace")
+            raise ChannelException(
+                "A channel must be in its parent chat's workspace",
+                error_code=ErrorCode.VALIDATION_ERROR,
+            )
 
     @staticmethod
     async def _live_workspace(
@@ -246,7 +260,11 @@ class ChannelService(BaseDbService[Channel]):
             )
         )
         if workspace is None:
-            raise HTTPException(404, "Workspace not found")
+            raise WorkspaceException(
+                "Workspace not found",
+                details={"workspace_id": str(workspace_id)},
+                status_code=404,
+            )
         return workspace
 
     @classmethod
@@ -267,14 +285,18 @@ class ChannelService(BaseDbService[Channel]):
     def permission_mode(model_id: str, mode: PermissionMode | None) -> PermissionMode:
         model = MODELS.get(model_id)
         if model is None:
-            raise HTTPException(
-                400, f"Unknown model {model_id}, choose a known model first"
+            raise ChannelException(
+                f"Unknown model {model_id}, choose a known model first",
+                error_code=ErrorCode.VALIDATION_ERROR,
             )
         kind = model.agent_kind
         if mode is None:
             return UNSPECIFIED_PERMISSION_MODE[kind]
         if mode not in AGENT_ADAPTERS[kind].session_modes:
-            raise HTTPException(400, f"Invalid permission mode for {kind.value}")
+            raise ChannelException(
+                f"Invalid permission mode for {kind.value}",
+                error_code=ErrorCode.VALIDATION_ERROR,
+            )
         return mode
 
     @staticmethod
@@ -283,7 +305,10 @@ class ChannelService(BaseDbService[Channel]):
     ) -> str:
         if display_name is not None:
             if display_name.lower() in used_names:
-                raise HTTPException(400, f"Duplicate display name: {display_name}")
+                raise ChannelException(
+                    f"Duplicate display name: {display_name}",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                )
         else:
             model = MODELS[model_id]
             name = re.sub(r"\s+", "-", model.display_name.lower())
@@ -397,7 +422,7 @@ class ChannelService(BaseDbService[Channel]):
                 )
             ).one_or_none()
             if row is None:
-                raise HTTPException(404, "Message activity not found")
+                raise ChannelException("Message activity not found", status_code=404)
             message, checkpoint_id = row
             response: MessageSchema = MessageSchema.model_validate(message)
             response.checkpoint_id = checkpoint_id
@@ -505,10 +530,12 @@ class ChannelService(BaseDbService[Channel]):
             (m for m in state.channel.members if m.id == member_id), None
         )
         if member is None:
-            raise HTTPException(404, "Member not found")
+            raise ChannelException("Member not found", status_code=404)
         if ChannelEngine.member_busy(state, member_id):
-            raise HTTPException(
-                409, f"{member.display_name} is busy, try again when it finishes"
+            raise ChannelException(
+                f"{member.display_name} is busy, try again when it finishes",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=409,
             )
         return member
 
@@ -530,7 +557,7 @@ class ChannelService(BaseDbService[Channel]):
         state = self.engine.state(channel)
         async with state.control, state.lock:
             if state.deleted:
-                raise HTTPException(404, "Channel not found")
+                raise ChannelException("Channel not found", status_code=404)
             used_names = BROADCAST_MENTIONS | {
                 member.display_name.lower() for member in state.channel.all_members
             }
@@ -581,7 +608,7 @@ class ChannelService(BaseDbService[Channel]):
         state = self.engine.state(channel)
         async with state.control, state.lock:
             if state.deleted:
-                raise HTTPException(404, "Channel not found")
+                raise ChannelException("Channel not found", status_code=404)
             member = self.idle_member(state, member_id)
             values: dict[str, Any] = data.model_dump(
                 include={"persona", "thinking_mode"}, exclude_unset=True
@@ -632,10 +659,13 @@ class ChannelService(BaseDbService[Channel]):
         async with state.control:
             async with state.lock:
                 if state.deleted:
-                    raise HTTPException(404, "Channel not found")
+                    raise ChannelException("Channel not found", status_code=404)
                 member = self.idle_member(state, member_id)
                 if len(state.channel.members) == 1:
-                    raise HTTPException(400, "A channel needs at least one member")
+                    raise ChannelException(
+                        "A channel needs at least one member",
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                    )
                 now = datetime.now(timezone.utc)
                 async with self.session_factory() as db:
                     await db.execute(
