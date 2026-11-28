@@ -1,0 +1,45 @@
+name: Production Web Smoke
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/Dockerfile.production'
+      - 'frontend/nginx-production.conf'
+      - 'docker-compose-production.yml'
+      - '.github/workflows/production-web-smoke.yml'
+
+jobs:
+  production-web-smoke:
+    name: Production Web Image and Compose Config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate production Compose file
+        run: SECRET_KEY=ci-smoke-dummy-secret-key-0123456789abcdef docker compose -f docker-compose-production.yml config --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build production web image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile.production
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: agentrove-web:smoke
+          cache-from: type=gha,scope=smoke-web
+          cache-to: type=gha,mode=max,scope=smoke-web
+
+      - name: Render and test nginx config
+        shell: bash
+        run: |
+          # Keep the image entrypoint: it renders the template with envsubst before nginx -T.
+          docker run --rm -e API_HOST=api-pr-42 agentrove-web:smoke nginx -T > "$RUNNER_TEMP/nginx-dump.conf"
+          grep -F 'set $api_upstream api-pr-42;' "$RUNNER_TEMP/nginx-dump.conf"
+          test "$(grep -Fc 'set $api_upstream api-pr-42;' "$RUNNER_TEMP/nginx-dump.conf")" -eq "$(grep -Fc 'set $api_upstream ' "$RUNNER_TEMP/nginx-dump.conf")"
+          if grep -F '${API_HOST}' "$RUNNER_TEMP/nginx-dump.conf"; then exit 1; fi
