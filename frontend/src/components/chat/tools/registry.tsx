@@ -29,13 +29,6 @@ const copilotToolLoaders: Record<string, ToolModuleLoader> = {
   other: () => import('./copilot/AgentTool').then((m) => ({ default: m.AgentTool })),
 };
 
-const cursorToolLoaders: Record<string, ToolModuleLoader> = {
-  execute: () => import('./cursor/ExecuteTool').then((m) => ({ default: m.ExecuteTool })),
-  read: () => import('./cursor/ReadTool').then((m) => ({ default: m.ReadTool })),
-  search: () => import('./cursor/SearchTool').then((m) => ({ default: m.SearchTool })),
-  edit: () => import('./cursor/EditTool').then((m) => ({ default: m.EditTool })),
-};
-
 const antigravityToolLoaders: Record<string, ToolModuleLoader> = {
   execute: () => import('./antigravity/ExecuteTool').then((m) => ({ default: m.ExecuteTool })),
   read: () => import('./antigravity/ReadTool').then((m) => ({ default: m.ReadTool })),
@@ -148,10 +141,6 @@ export const getToolComponent = (toolName: string, agentKind?: AgentKind): ToolC
 
   if (agentKind === 'copilot' && copilotToolLoaders[toolName]) {
     return getOrCreateLazy(`copilot:${toolName}`, copilotToolLoaders[toolName]);
-  }
-
-  if (agentKind === 'cursor' && cursorToolLoaders[toolName]) {
-    return getOrCreateLazy(`cursor:${toolName}`, cursorToolLoaders[toolName]);
   }
 
   if (agentKind === 'grok' && grokToolLoaders[toolName]) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pins every ACP provider CLI (Claude Code, claude-agent-acp, codex-acp, Codex, Copilot,
-# OpenCode, Cursor, Antigravity, Grok) in scripts/acp-providers.env to its latest release.
+# OpenCode, Antigravity, Grok) in scripts/acp-providers.env to its latest release.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -14,7 +14,6 @@ KEYS=(
   CODEX_VERSION
   COPILOT_VERSION
   OPENCODE_VERSION
-  CURSOR_VERSION
   ANTIGRAVITY_VERSION
   GROK_VERSION
 )
@@ -65,10 +64,6 @@ pin_npm CODEX_ACP_VERSION @agentclientprotocol/codex-acp
 pin_npm CODEX_VERSION @openai/codex
 pin_npm COPILOT_VERSION @github/copilot
 pin_npm OPENCODE_VERSION @opencode/cli
-
-cursor_install=$(curl -fsSL https://cursor.com/install)
-cursor=$(grep -m1 -oE 'downloads\.cursor\.com/lab/[^/]+' <<<"$cursor_install" | cut -d/ -f3)
-pin CURSOR_VERSION "$cursor"
 
 antigravity=$(curl -fsSL https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json \
   | jq -er '.agents[] | select(.id == "antigravity-acp") | .version')

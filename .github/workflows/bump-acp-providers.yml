@@ -57,7 +57,7 @@ jobs:
           commit-message: 'chore: bump ACP providers'
           title: 'chore: bump ACP providers'
           body: |
-            Pins Claude Code, claude-agent-acp, codex-acp, Codex, Copilot, OpenCode, Cursor CLI, Antigravity, and Grok to their latest releases in `scripts/acp-providers.env`, which `backend/Dockerfile`, `sandbox/docker/Dockerfile`, and `desktop/run_build.mjs` read.
+            Pins Claude Code, claude-agent-acp, codex-acp, Codex, Copilot, OpenCode, Antigravity, and Grok to their latest releases in `scripts/acp-providers.env`, which `backend/Dockerfile`, `sandbox/docker/Dockerfile`, and `desktop/run_build.mjs` read.
 
             Regenerates `backend/app/catalog/opencode.py` from models.dev and `scripts/opencode_catalog_overrides.toml`. Catalog refresh in this run: ${{ steps.catalog.outcome }} (on `failure` the catalog is unchanged; see the run log).
 

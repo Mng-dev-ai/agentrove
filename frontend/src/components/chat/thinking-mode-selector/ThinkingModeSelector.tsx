@@ -41,7 +41,7 @@ export const ThinkingModeDropdown = memo(function ThinkingModeDropdown({
   const modes = getThinkingModesForAgent(resolvedAgentKind, model);
   const selectedMode = getThinkingModeOption(value, resolvedAgentKind, model);
 
-  // Some agents (e.g. Cursor) don't expose a thinking-mode control because
+  // Some agents don't expose a thinking-mode control because
   // reasoning effort is chosen at the model level. Hide the selector entirely.
   if (!selectedMode || modes.length === 0) return null;
 

@@ -146,7 +146,7 @@ export function PersonasSettingsTab() {
     <>
       <ListManagementTab<MachinePersona>
         title="Personas"
-        description="Create personas with custom system prompts. Select from the persona dropdown in the input bar. Claude, Codex, Grok, and OpenCode support replacing the system prompt; the persona selector is hidden for Cursor and Copilot."
+        description="Create personas with custom system prompts. Select from the persona dropdown in the input bar. Claude, Codex, Grok, and OpenCode support replacing the system prompt; the persona selector is hidden for Copilot."
         items={items}
         loadError={{ message: "Couldn't load personas", load: remoteLoad }}
         emptyIcon={UserCircle}

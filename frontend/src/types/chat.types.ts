@@ -12,7 +12,6 @@ const PERSONAS_SUPPORTED_AGENTS: ReadonlySet<AgentKind> = new Set<AgentKind>([
 // Fallback for backends whose /models/ predates supports_usage_updates.
 const AGENTS_WITHOUT_USAGE_UPDATE: ReadonlySet<AgentKind> = new Set<AgentKind>([
   'copilot',
-  'cursor',
   'grok',
   'opencode',
 ]);
@@ -112,7 +111,7 @@ export interface Chat {
   // Member chats belong to a channel and are only shown through it.
   channel_id: string | null;
   sub_thread_count: number;
-  session_agent_kind: AgentKind | null;
+  session_agent_kind: string | null;
   unread: boolean;
   last_model_id: string | null;
   last_permission_mode?: PermissionMode | null;
@@ -213,21 +212,13 @@ export interface CreateChatRequest {
   parent_chat_id?: string;
 }
 
-export type AgentKind =
-  | 'antigravity'
-  | 'claude'
-  | 'codex'
-  | 'copilot'
-  | 'cursor'
-  | 'grok'
-  | 'opencode';
+export type AgentKind = 'antigravity' | 'claude' | 'codex' | 'copilot' | 'grok' | 'opencode';
 
 export const AGENT_LABELS: Record<AgentKind, string> = {
   antigravity: 'Antigravity',
   claude: 'Claude',
   codex: 'Codex',
   copilot: 'Copilot',
-  cursor: 'Cursor',
   grok: 'Grok',
   opencode: 'OpenCode',
 };
@@ -273,7 +264,6 @@ export function getAgentKindForModelId(modelId: string | null | undefined): Agen
   // Prefix convention for non-Codex providers (avoids a second static set).
   if (modelId.startsWith('antigravity:')) return 'antigravity';
   if (modelId.startsWith('copilot:')) return 'copilot';
-  if (modelId.startsWith('cursor:')) return 'cursor';
   if (modelId.startsWith('grok:')) return 'grok';
   if (modelId.startsWith('opencode:')) return 'opencode';
   return 'claude';
@@ -286,12 +276,17 @@ export function resolveAgentKind(
   return modelMap.get(modelId ?? '')?.agent_kind ?? getAgentKindForModelId(modelId);
 }
 
+function isAgentKind(value: string): value is AgentKind {
+  return Object.prototype.hasOwnProperty.call(AGENT_LABELS, value);
+}
+
 export function resolveChatAgentKind(
   modelMap: ReadonlyMap<string, Model>,
-  sessionAgentKind: AgentKind | null | undefined,
+  sessionAgentKind: string | null | undefined,
   modelId: string | null | undefined,
 ): AgentKind | null {
-  return sessionAgentKind ?? (modelId ? resolveAgentKind(modelMap, modelId) : null);
+  if (sessionAgentKind) return isAgentKind(sessionAgentKind) ? sessionAgentKind : null;
+  return modelId ? resolveAgentKind(modelMap, modelId) : null;
 }
 
 export function supportsPersona(model: Model | undefined, agentKind: AgentKind): boolean {

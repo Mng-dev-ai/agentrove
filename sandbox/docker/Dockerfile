@@ -122,18 +122,6 @@ RUN . "$NVM_DIR/nvm.sh" && \
     "@openai/codex@${CODEX_VERSION:?}" \
     "@github/copilot@${COPILOT_VERSION:?}"
 
-# Cursor CLI — pinned download replicating cursor.com/install (which always
-# fetches its own latest); cursor-agent lands in ~/.local/bin, already on PATH.
-RUN set -eux; \
-    . /opt/acp-providers.env; \
-    case "$(uname -m)" in x86_64) arch=x64;; aarch64) arch=arm64;; *) exit 1;; esac; \
-    dir=/home/user/.local/share/cursor-agent/versions/${CURSOR_VERSION:?}; \
-    mkdir -p "$dir" /home/user/.local/bin; \
-    curl -fsSL "https://downloads.cursor.com/lab/${CURSOR_VERSION:?}/linux/$arch/agent-cli-package.tar.gz" \
-      | tar --strip-components=1 -xz -C "$dir"; \
-    ln -sf "$dir/cursor-agent" /home/user/.local/bin/cursor-agent; \
-    ln -sf "$dir/cursor-agent" /home/user/.local/bin/agent
-
 # OpenCode CLI (installs `opencode` to ~/.opencode/bin; symlink into ~/.local/bin
 # so the ACP binary resolves without modifying PATH). Pinned for reproducible builds.
 RUN . /opt/acp-providers.env && \

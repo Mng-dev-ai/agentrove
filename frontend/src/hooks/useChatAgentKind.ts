@@ -5,7 +5,7 @@ import { resolveChatAgentKind, type AgentKind } from '@/types/chat.types';
 
 export function useChatAgentKind(
   chatId: string,
-  sessionAgentKind: AgentKind | null | undefined,
+  sessionAgentKind: string | null | undefined,
   lastModelId: string | null | undefined,
 ): AgentKind | null {
   const storedModelId = useModelStore((s) => s.modelByChat[chatId]);

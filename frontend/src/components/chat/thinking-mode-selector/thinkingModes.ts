@@ -28,7 +28,6 @@ const DEFAULT_BY_AGENT: Record<AgentKind, string> = {
   claude: 'high',
   codex: 'high',
   copilot: 'high',
-  cursor: 'high',
   grok: 'high',
   opencode: 'default',
 };

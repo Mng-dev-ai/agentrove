@@ -134,11 +134,11 @@ BINARY_NAMES = [
     "claude-agent-acp",
     "codex-acp",
     "copilot",
-    "cursor-agent",
     "grok",
     "opencode",
 ]
 
+STORED_ONLY_PERMISSION_MODES = {"ask"}
 DEFAULT_TURN_TEXT = "Hello from the fake agent."
 DIFF_RESULT = {"diffs": [{"path": "app.py", "oldText": "old", "newText": "new"}]}
 
@@ -383,7 +383,6 @@ def last_tool(message: dict[str, Any], tool_id: str) -> dict[str, Any]:
         # Antigravity encodes the (default) effort tier in the model id.
         ("antigravity:gemini-4-argon", "gemini-4-argon-high"),
         ("copilot:gpt-6-luna", "gpt-6-luna"),
-        ("cursor:auto", "auto"),
         ("grok:grok-4.5", "grok-4.5"),
         ("opencode:opencode/gpt-5-nano", "opencode/gpt-5-nano"),
     ],
@@ -1108,7 +1107,6 @@ async def test_agent_reported_mode_makes_the_next_turn_reapply_the_chat_mode(
             False,
             ["https://agentclientprotocol.com/protocol/session-modes#agent"],
         ),
-        ("cursor:auto", "bypassPermissions", False, ["agent"]),
         ("grok:grok-4.5", "bypassPermissions", False, ["default"]),
         ("opencode:opencode/gpt-5-nano", "bypassPermissions", False, ["plan"]),
     ],
@@ -4558,6 +4556,28 @@ async def test_fork_first_turn_on_another_agent_kind_fails_without_a_prompt(
     assert len(fake_agent.main_turn_prompts()) == 1
 
 
+async def test_fork_of_a_removed_agent_kind_fails_without_a_prompt(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+) -> None:
+    headers, workspace = auth_workspace
+    source = await create_chat(client, headers, workspace, model_id="sonnet")
+    await run_chat_turn(client, headers, source["id"], "source turn")
+    fork = (await fork_chat(client, headers, source["id"])).json()
+    await db_session.execute(
+        update(Chat).where(Chat.id == UUID(fork["id"])).values(fork_agent_kind="cursor")
+    )
+    await db_session.commit()
+
+    failed = await run_chat_turn(client, headers, fork["id"], "fork turn")
+
+    assert failed["stream_status"] == "failed"
+    assert "Cursor is no longer available" in failed["content_text"]
+    assert len(fake_agent.main_turn_prompts()) == 1
+
+
 async def test_fork_never_outlives_the_worktree_of_a_source_deleted_meanwhile(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -4877,7 +4897,7 @@ def test_claude_meta_is_read_only_by_the_claude_adapter() -> None:
         )
         for adapter in (
             AGENT_ADAPTERS[AgentKind.CLAUDE],
-            AGENT_ADAPTERS[AgentKind.CURSOR],
+            AGENT_ADAPTERS[AgentKind.CODEX],
         )
     ] == [("Read", "parent-1", {"lines": 42}), (None, None, "raw")]
 
@@ -4949,7 +4969,7 @@ def test_adapter_lifecycle_hooks_per_agent() -> None:
         "default",
         "plan",
     ]
-    assert [AGENT_ADAPTERS[AgentKind.CURSOR].wire_mode_id(mode) for mode in modes] == [
+    assert [AGENT_ADAPTERS[AgentKind.CODEX].wire_mode_id(mode) for mode in modes] == [
         "auto",
         "always-approve",
         "plan",
@@ -5004,7 +5024,7 @@ def test_adapter_session_modes_are_the_permission_modes_both_sides_declare() -> 
 
     assert {mode for modes in by_kind.values() for mode in modes} == set(
         get_args(PermissionMode)
-    )
+    ) - STORED_ONLY_PERMISSION_MODES
     assert json.loads(FRONTEND_PERMISSION_MODES.read_text()) == by_kind
 
 

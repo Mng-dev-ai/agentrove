@@ -22,9 +22,9 @@ const MODELS: Model[] = [
     thinking_modes: ['low', 'high'],
   },
   {
-    model_id: 'cursor:auto',
+    model_id: 'copilot:auto',
     name: 'Auto',
-    agent_kind: 'cursor',
+    agent_kind: 'copilot',
     context_window: null,
     thinking_modes: [],
   },
@@ -113,7 +113,7 @@ describe('automation form to request', () => {
           customName: 'lead',
           overrides: { thinkingMode: 'high' },
         },
-        { key: 'c', modelId: 'cursor:auto', customName: null, overrides: {} },
+        { key: 'c', modelId: 'copilot:auto', customName: null, overrides: {} },
       ]),
       MODELS,
       PERSONAS,
@@ -137,7 +137,7 @@ describe('automation form to request', () => {
         display_name: 'lead',
       },
       {
-        model_id: 'cursor:auto',
+        model_id: 'copilot:auto',
         persona: null,
         thinking_mode: null,
         permission_mode: 'agent',
@@ -187,7 +187,7 @@ describe('automation to form to request', () => {
         thinking_mode: 'low',
       },
       {
-        model_id: 'cursor:auto',
+        model_id: 'copilot:auto',
         display_name: 'scout',
         permission_mode: 'agent' as const,
         persona: null,
@@ -360,7 +360,7 @@ describe('settings a model does not have', () => {
     thinking_mode: 'low',
   };
   const scout = {
-    model_id: 'cursor:auto',
+    model_id: 'copilot:auto',
     display_name: null,
     permission_mode: 'plan' as const,
     persona: null,
