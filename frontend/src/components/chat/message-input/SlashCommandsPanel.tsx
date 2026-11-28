@@ -10,6 +10,7 @@ interface SlashCommandsPanelProps {
 
 const getCommandRow = (command: SlashCommand) => ({
   label: command.value,
+  labelSuffix: command.hint ?? undefined,
   detail: command.description,
 });
 

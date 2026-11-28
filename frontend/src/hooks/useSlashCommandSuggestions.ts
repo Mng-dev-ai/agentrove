@@ -14,6 +14,23 @@ interface UseSlashCommandOptions {
   agentKind: AgentKind;
 }
 
+export const matchSlashCommands = (commands: SlashCommand[], query: string): SlashCommand[] => {
+  if (!query) return commands;
+  const primary: SlashCommand[] = [];
+  const secondary: SlashCommand[] = [];
+  for (const command of commands) {
+    const value = command.value.toLowerCase();
+    const bare = value.slice(1);
+    const segment = bare.slice(bare.lastIndexOf(':') + 1);
+    if (bare.startsWith(query) || value.startsWith(query)) {
+      primary.push(command);
+    } else if (segment !== bare && segment.startsWith(query)) {
+      secondary.push(command);
+    }
+  }
+  return [...primary, ...secondary];
+};
+
 export const useSlashCommandSuggestions = ({
   message,
   cursorPosition,
@@ -31,8 +48,7 @@ export const useSlashCommandSuggestions = ({
 
   const filteredCommands = useMemo(() => {
     if (!isActive) return [];
-    if (!query) return allCommands;
-    return allCommands.filter((command) => command.value.slice(1).toLowerCase().startsWith(query));
+    return matchSlashCommands(allCommands, query);
   }, [isActive, query, allCommands]);
 
   const hasSuggestions = filteredCommands.length > 0;

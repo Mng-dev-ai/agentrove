@@ -66,6 +66,14 @@
   min-width: 0;
 }
 
+.label-suffix {
+  @include type.type-overflow;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  color: var(--theme-text-tertiary);
+}
+
 .detail {
   @include type.type-meta;
   @include type.type-overflow;

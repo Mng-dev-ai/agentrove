@@ -6,6 +6,7 @@ import styles from './SuggestionPanel.module.scss';
 interface SuggestionRow {
   icon?: ReactNode;
   label: string;
+  labelSuffix?: string;
   detail?: string;
   detailFromStart?: boolean;
 }
@@ -65,7 +66,8 @@ function SuggestionPanelInner<T>({
                 {section.items.map((item, itemIdx) => {
                   const globalIdx = offset + itemIdx;
                   const isActive = globalIdx === highlightedIndex;
-                  const { icon, label, detail, detailFromStart } = section.getRow(item);
+                  const { icon, label, labelSuffix, detail, detailFromStart } =
+                    section.getRow(item);
                   return (
                     <Button
                       key={section.itemKey(item)}
@@ -84,6 +86,7 @@ function SuggestionPanelInner<T>({
                     >
                       {icon && <span className={styles.icon}>{icon}</span>}
                       <span className={styles.label}>{label}</span>
+                      {labelSuffix && <span className={styles['label-suffix']}>{labelSuffix}</span>}
                       {detail && (
                         <span
                           className={clsx(

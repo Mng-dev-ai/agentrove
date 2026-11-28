@@ -177,6 +177,7 @@ export interface SlashCommand {
   value: string;
   label: string;
   description?: string;
+  hint?: string | null;
 }
 
 // The thread the user last had open; `/` reopens it.
