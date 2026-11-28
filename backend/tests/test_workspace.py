@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+from acp.schema import AvailableCommand
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,11 +18,13 @@ from app.models.db_models.chat import Chat, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.chat import ChatCreate
+from app.models.types import AgentKind
 from app.services.chat import ChatService
 from app.services.git import GitService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.session_registry import session_registry
+from app.services.slash_commands import slash_command_store
 from app.services.user import UserService
 
 from tests.conftest import LoginClient, UserFactory
@@ -34,6 +37,67 @@ from tests.helpers import (
 
 
 pytestmark = pytest.mark.anyio
+
+# Names from the pinned CLIs' advertised lists, hidden and visible ones mixed.
+CAPTURED_COMMANDS: dict[AgentKind, list[str]] = {
+    AgentKind.ANTIGRAVITY: ["plan", "logout", "usage"],
+    AgentKind.CLAUDE: [
+        "claude-api",
+        "agents",
+        "auto-mode-setup",
+        "color",
+        "compact",
+        "config",
+        "effort",
+        "fast",
+        "heapdump",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "rename",
+        "extra-usage",
+        "mcp:figma:create_design_system_rules",
+        "mcp",
+        "remote-control",
+        "plugin",
+        "plan",
+    ],
+    AgentKind.CODEX: ["plan", "review", "rename", "logout", "$demo"],
+    AgentKind.COPILOT: [
+        "add-dir",
+        "allow-all",
+        "permissions",
+        "autopilot",
+        "compact",
+        "cwd",
+        "model",
+        "plan",
+        "rename",
+        "remote",
+        "reset-allowed-tools",
+        "sandbox",
+        "share",
+    ],
+    AgentKind.GROK: [
+        "compact",
+        "always-approve",
+        "feedback",
+        "user:deep-research",
+        "plan",
+    ],
+    AgentKind.OPENCODE: ["init", "review", "compact", "plan"],
+}
+CAPTURED_DESCRIPTIONS = {
+    "agents": "(removed) Ask Claude to create/manage subagents, or edit .claude/agents/",
+    "extra-usage": "Renamed to /usage-credits",
+    "claude-api": (
+        "Reference for the Claude API / Anthropic SDK — model ids, pricing, params, "
+        "streaming, tool use, MCP, agents, caching, token counting, model migration. "
+        "TRIGGER — read FIRST, before you answer, run a command or open a file. "
+        "Already started? Read it now.\n"
+        "SKIP only when another provider is being worked on."
+    ),
+}
 
 
 class FakeGitProcess:
@@ -276,7 +340,7 @@ async def test_list_workspaces_orders_by_latest_chat_and_counts_top_level_chats(
     assert items[1]["last_chat_at"] is None
 
 
-async def test_workspace_resources_lists_builtin_slash_commands(
+async def test_workspace_resources_start_empty_for_every_agent_kind(
     client: AsyncClient,
     create_user: UserFactory,
     login: LoginClient,
@@ -288,7 +352,91 @@ async def test_workspace_resources_lists_builtin_slash_commands(
     )
 
     assert response.status_code == 200
-    assert set(response.json()["builtin_slash_commands"]) >= {"claude", "codex"}
+    assert response.json() == {
+        "builtin_slash_commands": {kind.value: [] for kind in AgentKind}
+    }
+
+
+async def test_workspace_resources_serve_the_visible_captured_commands(
+    client: AsyncClient,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, workspace = await owner_with_workspace(client, create_user, login)
+    workspace_id = UUID(workspace["id"])
+    for kind, names in CAPTURED_COMMANDS.items():
+        slash_command_store.submit(
+            workspace_id,
+            kind,
+            UUID(workspace["user_id"]),
+            [
+                AvailableCommand(
+                    name=name, description=CAPTURED_DESCRIPTIONS.get(name, name)
+                )
+                for name in names
+            ],
+        )
+
+    response = await client.get(
+        f"/api/v1/workspaces/{workspace_id}/resources", headers=headers
+    )
+
+    served = response.json()["builtin_slash_commands"]
+    assert {kind: [c["value"] for c in served[kind.value]] for kind in AgentKind} == {
+        AgentKind.ANTIGRAVITY: ["/plan", "/usage"],
+        AgentKind.CLAUDE: [
+            "/claude-api",
+            "/auto-mode-setup",
+            "/compact",
+            "/rename",
+            "/mcp:figma:create_design_system_rules",
+            "/mcp",
+            "/plugin",
+        ],
+        AgentKind.CODEX: ["/plan", "/review", "/rename", "$demo"],
+        AgentKind.COPILOT: ["/compact", "/rename"],
+        AgentKind.CURSOR: [],
+        AgentKind.GROK: ["/compact", "/feedback", "/user:deep-research"],
+        AgentKind.OPENCODE: ["/init", "/review", "/compact"],
+    }
+    for commands in served.values():
+        for entry in commands:
+            assert len(entry["description"]) <= 200
+            assert "\n" not in entry["description"]
+
+
+async def test_deleting_a_workspace_drops_its_slash_commands(
+    client: AsyncClient,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, workspace = await owner_with_workspace(client, create_user, login)
+    workspace_id = UUID(workspace["id"])
+    owner = UUID(workspace["user_id"])
+    commands = [AvailableCommand(name="compact", description="Compact")]
+    slash_command_store.submit(workspace_id, AgentKind.CLAUDE, owner, commands)
+    directory = (
+        Path(get_settings().STORAGE_PATH)
+        / "caches"
+        / "slash-commands"
+        / str(workspace_id)
+    )
+    assert (directory / "claude.json").exists()
+
+    response = await client.delete(
+        f"/api/v1/workspaces/{workspace_id}", headers=headers
+    )
+    await wait_for_workspace_teardown()
+
+    assert response.status_code == 204
+    assert not directory.exists()
+    assert slash_command_store.get(workspace_id, AgentKind.CLAUDE) == []
+    slash_command_store.submit(workspace_id, AgentKind.CLAUDE, owner, commands)
+    assert (directory / "claude.json").exists()
+    resources = await client.get(
+        f"/api/v1/workspaces/{workspace_id}/resources", headers=headers
+    )
+    assert resources.status_code == 404
 
 
 async def test_workspace_endpoints_hide_other_users_workspaces(

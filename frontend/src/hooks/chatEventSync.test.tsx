@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { createElement, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, type QueryKey } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -42,6 +42,7 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
   title_updated: false,
   channel_created: false,
   channel_renamed: false,
+  slash_commands_updated: false,
 };
 
 class FakeEventSource {
@@ -70,6 +71,8 @@ const ORIGINS = [
   {
     name: 'local',
     logContext: 'useChatEvents',
+    machineId: LOCAL_MACHINE_ID,
+    otherMachineId: MACHINE_ID,
     useSync: () => useChatEvents(),
     createSource: localSource,
     getActiveStreams: localStreams,
@@ -82,6 +85,8 @@ const ORIGINS = [
   {
     name: 'remote',
     logContext: 'useRemoteMachineSync',
+    machineId: MACHINE_ID,
+    otherMachineId: OTHER_MACHINE_ID,
     useSync: () => useRemoteMachineSync(MACHINE_ID),
     createSource: machineSource,
     getActiveStreams: machineStreams,
@@ -253,6 +258,43 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
   });
 
+  it('refetches only the updated workspace resources, live in a mounted observer', async () => {
+    const resourcesKey = queryKeys.machine.workspaceResources(origin.machineId, 'w1');
+    const otherWorkspaceKey = queryKeys.machine.workspaceResources(origin.machineId, 'w2');
+    const otherMachineKey = queryKeys.machine.workspaceResources(origin.otherMachineId, 'w1');
+    queryClient.setQueryData(otherWorkspaceKey, {});
+    queryClient.setQueryData(otherMachineKey, {});
+    const fetchResources = vi.fn().mockResolvedValue({ builtin_slash_commands: {} });
+    renderHook(() => useQuery({ queryKey: resourcesKey, queryFn: fetchResources }), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+    await waitFor(() => expect(fetchResources).toHaveBeenCalledTimes(1));
+    const source = await mount(origin);
+
+    source.emit(
+      JSON.stringify({ kind: 'slash_commands_updated', workspace_id: 'w1', agent_kind: 'codex' }),
+    );
+
+    await waitFor(() => expect(fetchResources).toHaveBeenCalledTimes(2));
+    expect(isInvalidated(otherWorkspaceKey)).toBe(false);
+    expect(isInvalidated(otherMachineKey)).toBe(false);
+    expect(useUIStore.getState().chatTabs).toEqual([]);
+  });
+
+  it("refetches its own machine's resources on resync and not another machine's", async () => {
+    const resourcesKey = queryKeys.machine.workspaceResources(origin.machineId, 'w1');
+    const otherMachineKey = queryKeys.machine.workspaceResources(origin.otherMachineId, 'w1');
+    queryClient.setQueryData(resourcesKey, {});
+    queryClient.setQueryData(otherMachineKey, {});
+    const source = await mount(origin);
+
+    source.reconnect();
+
+    await waitFor(() => expect(isInvalidated(resourcesKey)).toBe(true));
+    expect(isInvalidated(otherMachineKey)).toBe(false);
+  });
+
   it('logs and ignores malformed JSON', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const source = await mount(origin);
@@ -320,6 +362,12 @@ describe('backend chat event fixture', () => {
     if (event.kind === 'channel_renamed') {
       queryClient.setQueryData(queryKeys.channel(event.channel_id), {});
     }
+    if (event.kind === 'slash_commands_updated') {
+      queryClient.setQueryData(
+        queryKeys.machine.workspaceResources(LOCAL_MACHINE_ID, event.workspace_id),
+        {},
+      );
+    }
     const source = await mount(local);
 
     source.emit(JSON.stringify(event));
@@ -343,6 +391,11 @@ describe('backend chat event fixture', () => {
       case 'channel_renamed':
         expect(isInvalidated(local.channelsKey)).toBe(true);
         expect(isInvalidated(queryKeys.channel(event.channel_id))).toBe(true);
+        break;
+      case 'slash_commands_updated':
+        expect(
+          isInvalidated(queryKeys.machine.workspaceResources(LOCAL_MACHINE_ID, event.workspace_id)),
+        ).toBe(true);
         break;
     }
   });

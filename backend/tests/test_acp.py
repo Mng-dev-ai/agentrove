@@ -27,7 +27,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.constants import REDIS_KEY_CHAT_QUEUE, REDIS_KEY_USER_STREAMS_LIVE
+from app.constants import (
+    REDIS_KEY_CHAT_QUEUE,
+    REDIS_KEY_USER_CHATS_LIVE,
+    REDIS_KEY_USER_STREAMS_LIVE,
+)
 import app.main as main_module
 from app.core.config import Settings, get_settings
 from app.core.security import authenticate_websocket_user, create_mcp_access_token
@@ -68,6 +72,7 @@ from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.session_registry import SessionRegistry
+from app.services.slash_commands import slash_command_store
 from app.services.streaming import runtime as runtime_module
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.streaming.images import MAX_TOOL_IMAGE_BYTES
@@ -5065,3 +5070,192 @@ async def test_deleting_a_chat_tombstones_it_clears_its_queue_and_ends_its_sessi
     assert await endpoint_cache.store.get(queue_key) is None
     assert chat["id"] not in session_registry._sessions
     assert not session.acp_session.is_alive()
+
+
+async def advertised_names(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    workspace_id: UUID | str,
+    kind: str = "claude",
+) -> list[str]:
+    response = await client.get(
+        f"/api/v1/workspaces/{workspace_id}/resources", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return [
+        command["value"] for command in response.json()["builtin_slash_commands"][kind]
+    ]
+
+
+def mentions_advertised_commands(message: dict[str, Any]) -> bool:
+    return "Review the current changes" in json.dumps(message["content_render"])
+
+
+async def test_commands_advertised_before_new_session_returns_are_stored(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_cache: EndpointCache,
+) -> None:
+    headers, workspace = auth_workspace
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_before_new_session")
+    chat = await create_chat(client, headers, workspace, model_id="sonnet")
+    channel = REDIS_KEY_USER_CHATS_LIVE.format(user_id=workspace.user_id)
+    pubsub = endpoint_cache.store.pubsub()
+    await pubsub.subscribe(channel)
+
+    message = await run_chat_turn(client, headers, chat["id"], "first")
+
+    assert await wait_for_published_envelope(pubsub, "slash_commands_updated") == {
+        "kind": "slash_commands_updated",
+        "workspace_id": str(workspace.id),
+        "agent_kind": "claude",
+    }
+    await pubsub.unsubscribe(channel)
+    assert message["stream_status"] == "completed"
+    assert not mentions_advertised_commands(message)
+    response = await client.get(
+        f"/api/v1/workspaces/{workspace.id}/resources", headers=headers
+    )
+    assert response.json()["builtin_slash_commands"]["claude"] == [
+        {
+            "value": "/review",
+            "label": "review",
+            "description": "Review the current changes",
+            "hint": "[focus]",
+        },
+        {
+            "value": "/compact",
+            "label": "compact",
+            "description": "Compact the conversation",
+            "hint": None,
+        },
+    ]
+
+
+async def test_commands_advertised_during_a_muted_load_are_stored(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    chat = await create_chat(client, headers, workspace, model_id="sonnet")
+    await run_chat_turn(client, headers, chat["id"], "first")
+    assert await advertised_names(client, headers, workspace.id) == []
+
+    await session_registry.close_idle_sessions(ttl_seconds=0)
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_during_load")
+    message = await run_chat_turn(client, headers, chat["id"], "second")
+
+    assert fake_agent.events_of("load_session")
+    assert message["stream_status"] == "completed"
+    assert not mentions_advertised_commands(message)
+    assert await advertised_names(client, headers, workspace.id) == [
+        "/review",
+        "/compact",
+    ]
+
+
+async def test_commands_tagged_with_another_session_id_are_not_stored(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_waves")
+    chat = await create_chat(client, headers, workspace, model_id="sonnet")
+
+    await run_chat_turn(client, headers, chat["id"], "first")
+
+    assert await advertised_names(client, headers, workspace.id) == [
+        "/review",
+        "/compact",
+        "/init",
+    ]
+
+
+async def test_a_session_that_fails_to_start_stores_no_commands(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_then_crash_new_session")
+    chat = await create_chat(client, headers, workspace, model_id="sonnet")
+
+    message = await run_chat_turn(client, headers, chat["id"], "first")
+
+    assert message["stream_status"] == "failed"
+    assert fake_agent.events_of("new_session")
+    assert await advertised_names(client, headers, workspace.id) == []
+    await slash_command_store.reset()
+    assert slash_command_store.get(workspace.id, AgentKind.CLAUDE) == []
+
+
+async def test_one_shot_and_fork_sessions_store_no_commands(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    source = await create_chat(client, headers, workspace, model_id="sonnet")
+    await run_chat_turn(client, headers, source["id"], "source turn")
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_before_new_session")
+
+    enhanced = await enhance_prompt(client, headers, prompt="hi", model_id="sonnet")
+    forked = await fork_chat(client, headers, source["id"])
+
+    assert enhanced.status_code == 200, enhanced.text
+    assert forked.status_code == 201, forked.text
+    assert fake_agent.events_of("fork_session")
+    assert await advertised_names(client, headers, workspace.id) == []
+
+
+async def test_channel_member_turn_stores_commands_and_notifies_the_owner(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_cache: EndpointCache,
+) -> None:
+    monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.1)
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "commands_before_new_session")
+    headers, workspace = auth_workspace
+    channel = await client.post(
+        "/api/v1/channels",
+        json={
+            "name": "Review",
+            "workspace_id": str(workspace.id),
+            "members": [{"model_id": "sonnet", "display_name": "alice"}],
+        },
+        headers=headers,
+    )
+    assert channel.status_code == 201, channel.text
+    channel_id = channel.json()["id"]
+    live = REDIS_KEY_USER_CHATS_LIVE.format(user_id=workspace.user_id)
+    pubsub = endpoint_cache.store.pubsub()
+    await pubsub.subscribe(live)
+
+    posted = await client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        data={"content": "hello"},
+        headers=headers,
+    )
+
+    assert posted.status_code == 201, posted.text
+    event = await wait_for_published_envelope(pubsub, "slash_commands_updated")
+    await pubsub.unsubscribe(live)
+    assert event["workspace_id"] == str(workspace.id)
+    assert await advertised_names(client, headers, workspace.id) == [
+        "/review",
+        "/compact",
+    ]
+    await wait_for_channel_activity(
+        client, headers, channel_id, lambda activity: not activity["member_ids"]
+    )
+    await client.delete(f"/api/v1/channels/{channel_id}", headers=headers)

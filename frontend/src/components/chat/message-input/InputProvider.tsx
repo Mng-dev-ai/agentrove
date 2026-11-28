@@ -20,7 +20,7 @@ import {
 } from './InputContext';
 import type { InputProps } from './Input';
 import { getAgentKindForModelId, supportsUsageUpdates, type Chat } from '@/types/chat.types';
-import { canAskSideQuestion, SIDE_QUESTION_SLASH_COMMAND } from '@/utils/sideQuestion';
+import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
 // Stable fallback so chat-less composers (New thread) don't churn the selector.
 const NO_SELECTIONS: ComposerSelection[] = [];
@@ -63,7 +63,7 @@ export function InputProvider({
       sideQuestionAvailable
         ? {
             ...builtinSlashCommands,
-            [agentKind]: [SIDE_QUESTION_SLASH_COMMAND, ...builtinSlashCommands[agentKind]],
+            [agentKind]: withSideQuestionCommand(builtinSlashCommands[agentKind]),
           }
         : builtinSlashCommands,
     [sideQuestionAvailable, builtinSlashCommands, agentKind],

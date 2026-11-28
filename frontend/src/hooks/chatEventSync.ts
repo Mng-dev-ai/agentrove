@@ -58,6 +58,13 @@ function applyChatEvent(
     return;
   }
 
+  if (parsed.kind === 'slash_commands_updated') {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.machine.workspaceResources(origin.machineId, parsed.workspace_id),
+    });
+    return;
+  }
+
   if (parsed.kind === 'chat_created') {
     origin.applyCreatedChat(parsed.chat);
     useUIStore.getState().openChatTab(parsed.chat.id);

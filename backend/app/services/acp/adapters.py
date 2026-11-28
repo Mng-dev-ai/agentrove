@@ -134,6 +134,8 @@ class AgentAdapter:
     # agent; anything outside `session_modes` maps to `fallback_session_mode`.
     session_modes: frozenset[str] = frozenset()
     fallback_session_mode = "default"
+    # Advertised commands kept out of the composer's autocomplete.
+    hidden_slash_commands: frozenset[str] = frozenset()
     default_thinking_mode = "medium"
     # Session config option that takes the reasoning effort, for agents that
     # expose one; None = effort is delivered another way (or not at all).
@@ -418,6 +420,17 @@ class AgentAdapter:
 
 class ClaudeAgentAdapter(AgentAdapter):
     session_modes = frozenset({"default", "acceptEdits", "plan", "bypassPermissions"})
+    hidden_slash_commands = frozenset(
+        {
+            "config",
+            "color",
+            "focus",
+            "output-style",
+            "heapdump",
+            "workflow-launch-exec",
+            "remote-control",
+        }
+    )
     binary = "claude-agent-acp"
     effort_config_id = "effort"
     supports_fork = True
@@ -581,6 +594,7 @@ class CopilotCliAdapter(AgentAdapter):
     model_id_namespace = "copilot:"
     supports_usage_updates = False
     session_modes = frozenset({"agent", "plan", "autopilot"})
+    hidden_slash_commands = frozenset({"share", "remote"})
     fallback_session_mode = "agent"
     default_thinking_mode = "high"
     effort_config_id = "reasoning_effort"

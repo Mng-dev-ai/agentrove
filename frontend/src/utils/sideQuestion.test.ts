@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Chat, Model } from '@/types/chat.types';
-import { canAskSideQuestion, sideQuestionIntent } from './sideQuestion';
+import { canAskSideQuestion, sideQuestionIntent, withSideQuestionCommand } from './sideQuestion';
 
 const sonnet: Model = {
   model_id: 'sonnet',
@@ -87,5 +87,18 @@ describe('canAskSideQuestion', () => {
     ['a chat with no finished turn', { ...claudeChat, session_agent_kind: null }, false],
   ])('offers /btw in %s: %s', (_label, chat, offered) => {
     expect(canAskSideQuestion(chat, models.get(chat?.last_model_id ?? ''))).toBe(offered);
+  });
+});
+
+describe('withSideQuestionCommand', () => {
+  it('lists /btw once, first, even when the agent advertises it too', () => {
+    const compact = { value: '/compact', label: 'compact', description: 'Compact' };
+    const advertised = { value: '/btw', label: 'btw', description: 'Ask a quick side question' };
+
+    const commands = withSideQuestionCommand([advertised, compact]);
+
+    expect(commands.map((command) => command.value)).toEqual(['/btw', '/compact']);
+    expect(commands[0].description).toBe('Ask a side question without interrupting this turn');
+    expect(withSideQuestionCommand(undefined).map((command) => command.value)).toEqual(['/btw']);
   });
 });

@@ -16,6 +16,8 @@ from acp.schema import (
     AgentPlanUpdate,
     AgentThoughtChunk,
     AllowedOutcome,
+    AvailableCommand,
+    AvailableCommandsUpdate,
     CancelElicitationResponse,
     CreateTerminalResponse,
     CreateElicitationResponse,
@@ -127,6 +129,11 @@ class AcpClientHandler:
         self.muted: bool = False
         # Set by the owning AcpSession to track modes the agent switches itself.
         self.on_mode_update: Callable[[str], None] = lambda mode_id: None
+        # By ACP session id; a list can arrive before session/new returns.
+        self.advertised_commands: dict[str, list[AvailableCommand]] = {}
+        self.on_commands_update: Callable[[str, list[AvailableCommand]], None] = (
+            lambda session_id, commands: None
+        )
 
     def on_connect(self, conn: Any) -> None:
         pass
@@ -252,6 +259,10 @@ class AcpClientHandler:
     def apply_session_update(self, session_id: str, update: Any) -> None:
         if isinstance(update, CurrentModeUpdate):
             self.on_mode_update(update.current_mode_id)
+            return
+        if isinstance(update, AvailableCommandsUpdate):
+            self.advertised_commands[session_id] = update.available_commands
+            self.on_commands_update(session_id, update.available_commands)
             return
         if self.muted:
             return

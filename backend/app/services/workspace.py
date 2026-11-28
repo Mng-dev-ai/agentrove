@@ -13,7 +13,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog import BUILTIN_SLASH_COMMANDS
 from app.core.config import get_settings
 from app.models.db_models.automation import Automation
 from app.models.db_models.chat import Chat
@@ -21,7 +20,6 @@ from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.pagination import PaginatedResponse, PaginationParams
 from app.models.schemas.workspace import (
-    BuiltinSlashCommand,
     Workspace as WorkspaceSchema,
     WorkspaceCreate,
     WorkspaceResources,
@@ -34,6 +32,7 @@ from app.services.db import BaseDbService, SessionFactoryType
 from app.services.exceptions import ErrorCode, WorkspaceException
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers.base import SandboxProvider
+from app.services.slash_commands import slash_command_store
 from app.services.terminal import teardown_workspace_sandbox
 from app.services.user import UserService
 
@@ -258,10 +257,9 @@ class WorkspaceService(BaseDbService[Workspace]):
         await self.get_workspace(workspace_id, user)
         return WorkspaceResources(
             builtin_slash_commands={
-                kind.value: [
-                    BuiltinSlashCommand(**cmd)
-                    for cmd in BUILTIN_SLASH_COMMANDS.get(kind, [])
-                ]
+                kind.value: slash_command_store.visible(
+                    kind, slash_command_store.get(workspace_id, kind)
+                )
                 for kind in AgentKind
             },
         )
@@ -317,6 +315,7 @@ class WorkspaceService(BaseDbService[Workspace]):
             # soft-delete; it needs the sandbox, so it goes before the teardown.
             for channel in await channel_service.list_channels(user, workspace_id):
                 await channel_service.delete(channel, parent_deleted=True)
+            slash_command_store.forget(workspace_id)
 
             if workspace.sandbox_id:
                 provider = SandboxProvider.create_provider(

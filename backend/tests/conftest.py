@@ -26,6 +26,7 @@ from app.services.email import email_service
 from app.services.push import PushService
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
+from app.services.slash_commands import slash_command_store
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils import cache as cache_module
 from tests.helpers import EndpointCache
@@ -187,6 +188,7 @@ async def terminate_agent_sessions(anyio_backend: str) -> AsyncIterator[None]:
     clear_runtime_state()
     yield
     await session_registry.terminate_all()
+    await slash_command_store.reset()
     clear_runtime_state()
 
 
