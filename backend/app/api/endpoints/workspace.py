@@ -14,7 +14,6 @@ from app.models.schemas.workspace import (
     WorkspaceResources,
     WorkspaceUpdate,
 )
-from app.services.exceptions import WorkspaceException
 from app.services.workspace import WorkspaceService
 
 router = APIRouter()
@@ -33,8 +32,6 @@ async def create_workspace(
 ) -> WorkspaceSchema:
     try:
         return await workspace_service.create_workspace(current_user, data)
-    except WorkspaceException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error creating workspace: %s", e, exc_info=True)
         raise HTTPException(
@@ -57,10 +54,7 @@ async def get_workspace(
     current_user: User = Depends(get_current_user),
     workspace_service: WorkspaceService = Depends(get_workspace_service),
 ) -> WorkspaceSchema:
-    try:
-        return await workspace_service.get_workspace(workspace_id, current_user)
-    except WorkspaceException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return await workspace_service.get_workspace(workspace_id, current_user)
 
 
 @router.patch("/{workspace_id}", response_model=WorkspaceSchema)
@@ -70,12 +64,7 @@ async def update_workspace(
     current_user: User = Depends(get_current_user),
     workspace_service: WorkspaceService = Depends(get_workspace_service),
 ) -> WorkspaceSchema:
-    try:
-        return await workspace_service.update_workspace(
-            workspace_id, current_user, data
-        )
-    except WorkspaceException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return await workspace_service.update_workspace(workspace_id, current_user, data)
 
 
 @router.get("/{workspace_id}/resources", response_model=WorkspaceResources)
@@ -84,12 +73,7 @@ async def get_workspace_resources(
     current_user: User = Depends(get_current_user),
     workspace_service: WorkspaceService = Depends(get_workspace_service),
 ) -> WorkspaceResources:
-    try:
-        return await workspace_service.get_workspace_resources(
-            workspace_id, current_user
-        )
-    except WorkspaceException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return await workspace_service.get_workspace_resources(workspace_id, current_user)
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -98,7 +82,4 @@ async def delete_workspace(
     current_user: User = Depends(get_current_user),
     workspace_service: WorkspaceService = Depends(get_workspace_service),
 ) -> None:
-    try:
-        await workspace_service.delete_workspace(workspace_id, current_user)
-    except WorkspaceException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    await workspace_service.delete_workspace(workspace_id, current_user)

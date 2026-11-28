@@ -58,11 +58,6 @@ async def get_files_metadata(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except SandboxException as e:
-        raise HTTPException(
-            status_code=e.status_code,
-            detail=str(e),
-        )
 
 
 @router.get(

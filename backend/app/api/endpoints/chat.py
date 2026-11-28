@@ -83,10 +83,7 @@ from app.services.sandbox_providers import SandboxProviderType
 from app.services.device_session import DeviceSession
 from app.services.agent import AgentService
 from app.services.exceptions import (
-    AgentException,
     ChatException,
-    SandboxException,
-    StorageException,
 )
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
@@ -125,8 +122,6 @@ async def create_chat(
 ) -> ChatSchema:
     try:
         return await chat_service.create_chat(current_user, chat_data)
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error creating chat: %s", e, exc_info=True)
         raise HTTPException(
@@ -226,8 +221,6 @@ async def send_message(
         }
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 
 
 @router.post("/enhance-prompt", response_model=EnhancePromptResponse)
@@ -237,12 +230,7 @@ async def enhance_prompt(
     ai_service: AgentService = Depends(get_agent_service),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, str]:
-    try:
-        enhanced_prompt = await ai_service.enhance_prompt(
-            prompt, model_id, current_user
-        )
-    except AgentException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    enhanced_prompt = await ai_service.enhance_prompt(prompt, model_id, current_user)
     return {"enhanced_prompt": enhanced_prompt}
 
 
@@ -278,20 +266,17 @@ async def ask_about_code(
     ai_service: AgentService = Depends(get_agent_service),
 ) -> dict[str, str]:
     # Inline editor Q&A — no turn/message rows; chat is for workspace access only.
-    try:
-        answer = await ai_service.answer_code_question(
-            request.question,
-            request.code,
-            request.file_path,
-            request.language,
-            request.start_line,
-            request.end_line,
-            request.model_id,
-            current_user,
-            chat=chat,
-        )
-    except AgentException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    answer = await ai_service.answer_code_question(
+        request.question,
+        request.code,
+        request.file_path,
+        request.language,
+        request.start_line,
+        request.end_line,
+        request.model_id,
+        current_user,
+        chat=chat,
+    )
     return {"answer": answer}
 
 
@@ -431,8 +416,6 @@ async def get_sub_threads(
 ) -> list[ChatSchema]:
     try:
         return await chat_service.get_sub_threads(chat_id, current_user)
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error retrieving sub-threads: %s", e, exc_info=True)
         raise HTTPException(
@@ -457,8 +440,6 @@ async def get_chat_detail(
             chat_id, current_user
         )
         return chat
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error retrieving chat: %s", e, exc_info=True)
         raise HTTPException(
@@ -527,8 +508,6 @@ async def update_chat(
 ) -> ChatSchema:
     try:
         return await chat_service.update_chat(chat_id, chat_update, current_user)
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error updating chat: %s", e, exc_info=True)
         raise HTTPException(
@@ -683,10 +662,6 @@ async def restore_message_checkpoint(
 ) -> GitCommandResponse:
     try:
         return await chat_service.restore_checkpoint_all(message_id, current_user)
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
-    except SandboxException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -714,12 +689,9 @@ async def _attach_to_current_message(
             status_code=status.HTTP_409_CONFLICT,
             detail="No assistant turn is in progress for this chat",
         )
-    try:
-        attachment_data = await StorageService(
-            ChatService.sandbox_for_workspace(chat.workspace)
-        ).save_file(file, agent_kind=None, user_id=str(user.id))
-    except StorageException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    attachment_data = await StorageService(
+        ChatService.sandbox_for_workspace(chat.workspace)
+    ).save_file(file, agent_kind=None, user_id=str(user.id))
     attachment = await message_service.create_attachment(message.id, attachment_data)
     await channel_engine.attachment_saved(chat, message.id)
     return attachment
@@ -997,9 +969,6 @@ async def send_now_queued_message(
     chat_service: ChatService = Depends(get_chat_service),
     queue_service: QueueService = Depends(get_queue_service),
 ) -> None:
-    try:
-        await chat_service.send_queued_now(
-            chat_id, message_id, current_user.device_ids, queue_service
-        )
-    except ChatException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    await chat_service.send_queued_now(
+        chat_id, message_id, current_user.device_ids, queue_service
+    )

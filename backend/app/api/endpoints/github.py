@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import get_agent_service, get_github_service
 from app.core.security import get_current_user
@@ -17,7 +17,6 @@ from app.models.schemas.github import (
     GitHubReposResponse,
 )
 from app.services.agent import AgentService
-from app.services.exceptions import AgentException, GitHubException
 from app.services.github import GitHubService
 
 router = APIRouter()
@@ -31,10 +30,7 @@ async def list_repositories(
     _current_user: User = Depends(get_current_user),
     github: GitHubService = Depends(get_github_service),
 ) -> GitHubReposResponse:
-    try:
-        return await github.list_repositories(q, page, per_page)
-    except GitHubException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await github.list_repositories(q, page, per_page)
 
 
 @router.get("/pulls", response_model=GitHubPRListResponse)
@@ -46,10 +42,7 @@ async def list_pull_requests(
     _current_user: User = Depends(get_current_user),
     github: GitHubService = Depends(get_github_service),
 ) -> GitHubPRListResponse:
-    try:
-        return await github.list_pull_requests(owner, repo, head, state)
-    except GitHubException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await github.list_pull_requests(owner, repo, head, state)
 
 
 @router.post("/pulls", response_model=CreatePullRequestResponse)
@@ -58,10 +51,7 @@ async def create_pull_request(
     _current_user: User = Depends(get_current_user),
     github: GitHubService = Depends(get_github_service),
 ) -> CreatePullRequestResponse:
-    try:
-        return await github.create_pull_request(request)
-    except GitHubException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await github.create_pull_request(request)
 
 
 @router.post(
@@ -73,12 +63,9 @@ async def generate_pr_description(
     current_user: User = Depends(get_current_user),
     ai_service: AgentService = Depends(get_agent_service),
 ) -> GeneratePRDescriptionResponse:
-    try:
-        description = await ai_service.generate_pr_description(
-            request.title, request.diff, request.model_id, current_user
-        )
-    except AgentException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    description = await ai_service.generate_pr_description(
+        request.title, request.diff, request.model_id, current_user
+    )
     return GeneratePRDescriptionResponse(description=description)
 
 
@@ -91,12 +78,9 @@ async def generate_commit_message(
     current_user: User = Depends(get_current_user),
     ai_service: AgentService = Depends(get_agent_service),
 ) -> GenerateCommitMessageResponse:
-    try:
-        message = await ai_service.generate_commit_message(
-            request.diff, request.model_id, current_user
-        )
-    except AgentException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    message = await ai_service.generate_commit_message(
+        request.diff, request.model_id, current_user
+    )
     return GenerateCommitMessageResponse(message=message)
 
 
@@ -107,7 +91,4 @@ async def list_collaborators(
     _current_user: User = Depends(get_current_user),
     github: GitHubService = Depends(get_github_service),
 ) -> list[GitHubCollaborator]:
-    try:
-        return await github.list_collaborators(owner, repo)
-    except GitHubException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await github.list_collaborators(owner, repo)
