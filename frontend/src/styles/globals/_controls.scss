@@ -190,8 +190,8 @@
   display: inline-flex;
   height: var(--space-7);
   min-width: 0;
-  max-width: var(--space-64);
-  flex-shrink: 0;
+  // The footer row shrinks the pill wrappers, so the trigger must follow its wrapper
+  max-width: min(100%, var(--space-64));
   align-items: center;
   gap: var(--space-1-5);
   border: 1px solid var(--theme-border);
