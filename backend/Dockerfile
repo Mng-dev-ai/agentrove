@@ -46,55 +46,23 @@ RUN npm install -g playwright@1.64.1 && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# ACP provider CLI pins: each install below sources this file, and `${VAR:?}`
-# fails the build on a missing or empty pin.
+# ACP provider CLIs: the installer reads every pin from the manifest and fails
+# the build on a missing or empty one.
 COPY scripts/acp-providers.env /opt/acp-providers.env
+COPY scripts/install-acp-provider.sh /opt/install-acp-provider.sh
 
-RUN . /opt/acp-providers.env && \
-    npm install -g \
-    "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION:?}" \
-    "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION:?}" \
-    "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION:?}" \
-    "@openai/codex@${CODEX_VERSION:?}" \
-    "@github/copilot@${COPILOT_VERSION:?}"
+RUN /opt/install-acp-provider.sh npm
 
 # OpenCode CLI — used for the OpenCode ACP server (`opencode acp`); installs to
-# /root/.opencode/bin. Pinned for reproducible builds.
-RUN . /opt/acp-providers.env && \
-    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION:?}" && \
+# /root/.opencode/bin.
+RUN /opt/install-acp-provider.sh opencode && \
     cp /root/.opencode/bin/opencode /usr/local/bin/opencode && \
     chmod +x /usr/local/bin/opencode
 
 # Grok Build CLI — used for the Grok ACP server (`grok agent stdio`).
-# Download the static binary directly: install.sh symlinks into /usr/local/bin
-# then our old `cp -L` treats src/dest as the same file and exits 1.
-RUN set -eux; \
-    . /opt/acp-providers.env; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-      x86_64|amd64) arch=x86_64 ;; \
-      aarch64|arm64) arch=aarch64 ;; \
-      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL "https://x.ai/cli/grok-${GROK_VERSION:?}-linux-${arch}" -o /usr/local/bin/grok; \
-    chmod +x /usr/local/bin/grok
+RUN /opt/install-acp-provider.sh grok /usr/local/bin/grok
 
-RUN set -eux; \
-    . /opt/acp-providers.env; \
-    case "$(uname -m)" in \
-      x86_64|amd64) arch=x86_64 ;; \
-      aarch64|arm64) arch=arm64 ;; \
-      *) exit 1 ;; \
-    esac; \
-    mkdir -p /opt/antigravity; \
-    curl -fsSL "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-${ANTIGRAVITY_VERSION:?}-linux-${arch}.zip" \
-      -o /tmp/antigravity.zip; \
-    unzip /tmp/antigravity.zip -d /opt/antigravity; \
-    rm /tmp/antigravity.zip; \
-    chmod +x /opt/antigravity/agy_acp_server.par /opt/antigravity/localharness_external; \
-    printf '#!/bin/sh\nexec /opt/antigravity/agy_acp_server.par --uid= "$@"\n' \
-      > /usr/local/bin/agy-acp-server; \
-    chmod +x /usr/local/bin/agy-acp-server
+RUN /opt/install-acp-provider.sh antigravity /usr/local/bin/agy-acp-server
 
 # Install uv package manager
 RUN curl -LsSf https://astral.sh/uv/install.sh | bash
