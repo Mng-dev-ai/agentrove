@@ -7,6 +7,7 @@ on:
       - 'sandbox/docker/Dockerfile'
       - 'scripts/acp-providers.env'
       - 'scripts/bump-acp-providers.sh'
+      - 'scripts/install-acp-provider.sh'
       - '.github/actions/docker-smoke/**'
       - '.github/workflows/docker-smoke.yml'
 

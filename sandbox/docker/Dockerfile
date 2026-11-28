@@ -80,26 +80,12 @@ RUN useradd -m -s /bin/bash -u 1000 user && \
 
 COPY --chmod=755 sandbox/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-# ACP provider CLI pins: each install below sources this file, and `${VAR:?}`
-# fails the build on a missing or empty pin.
+# ACP provider CLIs: the installer reads every pin from the manifest and fails
+# the build on a missing or empty one.
 COPY scripts/acp-providers.env /opt/acp-providers.env
+COPY scripts/install-acp-provider.sh /opt/install-acp-provider.sh
 
-RUN set -eux; \
-    . /opt/acp-providers.env; \
-    case "$(uname -m)" in \
-      x86_64|amd64) arch=x86_64 ;; \
-      aarch64|arm64) arch=arm64 ;; \
-      *) exit 1 ;; \
-    esac; \
-    mkdir -p /opt/antigravity /home/user/.local/bin; \
-    curl -fsSL "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-${ANTIGRAVITY_VERSION:?}-linux-${arch}.zip" \
-      -o /tmp/antigravity.zip; \
-    unzip /tmp/antigravity.zip -d /opt/antigravity; \
-    rm /tmp/antigravity.zip; \
-    chmod +x /opt/antigravity/agy_acp_server.par /opt/antigravity/localharness_external; \
-    printf '#!/bin/sh\nexec /opt/antigravity/agy_acp_server.par --uid= "$@"\n' \
-      > /home/user/.local/bin/agy-acp-server; \
-    chmod +x /home/user/.local/bin/agy-acp-server; \
+RUN /opt/install-acp-provider.sh antigravity /home/user/.local/bin/agy-acp-server && \
     chown -R user:user /opt/antigravity /home/user/.local
 
 EXPOSE 3000 3001 5000 8000 8080 5173 4200 8888 4321 3030 5500 1234 4000
@@ -114,34 +100,16 @@ RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | b
     nvm alias default $NODE_VERSION
 
 RUN . "$NVM_DIR/nvm.sh" && \
-    . /opt/acp-providers.env && \
-    npm install -g \
-    "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION:?}" \
-    "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION:?}" \
-    "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION:?}" \
-    "@openai/codex@${CODEX_VERSION:?}" \
-    "@github/copilot@${COPILOT_VERSION:?}"
+    /opt/install-acp-provider.sh npm
 
 # OpenCode CLI (installs `opencode` to ~/.opencode/bin; symlink into ~/.local/bin
-# so the ACP binary resolves without modifying PATH). Pinned for reproducible builds.
-RUN . /opt/acp-providers.env && \
-    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION:?}" && \
+# so the ACP binary resolves without modifying PATH).
+RUN /opt/install-acp-provider.sh opencode && \
     mkdir -p /home/user/.local/bin && \
     ln -sf /home/user/.opencode/bin/opencode /home/user/.local/bin/opencode
 
-# Grok Build CLI — download static binary into ~/.local/bin (already on PATH).
-# Avoid install.sh: it targets ~/.grok/bin and is awkward under non-root USER.
-RUN set -eux; \
-    . /opt/acp-providers.env; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-      x86_64|amd64) arch=x86_64 ;; \
-      aarch64|arm64) arch=aarch64 ;; \
-      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
-    esac; \
-    mkdir -p /home/user/.local/bin; \
-    curl -fsSL "https://x.ai/cli/grok-${GROK_VERSION:?}-linux-${arch}" -o /home/user/.local/bin/grok; \
-    chmod +x /home/user/.local/bin/grok
+# Grok Build CLI — static binary in ~/.local/bin (already on PATH).
+RUN /opt/install-acp-provider.sh grok /home/user/.local/bin/grok
 
 RUN python3 -m pip install --user --upgrade pip && \
     python3 -m pip install --user \

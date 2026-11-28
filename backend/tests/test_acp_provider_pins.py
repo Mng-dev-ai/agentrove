@@ -8,6 +8,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = REPO_ROOT / "scripts" / "acp-providers.env"
 BUMP_SCRIPT = REPO_ROOT / "scripts" / "bump-acp-providers.sh"
+INSTALLER = "scripts/install-acp-provider.sh"
+PROVIDERS = ("npm", "opencode", "grok", "antigravity")
 DOCKERFILES = ("backend/Dockerfile", "sandbox/docker/Dockerfile")
 DESKTOP_BUILD = "desktop/run_build.mjs"
 # Manifest key -> the text every consumer writes directly before that version.
@@ -45,16 +47,32 @@ def test_manifest_holds_a_version_for_every_provider() -> None:
         assert re.fullmatch(r"[0-9][0-9A-Za-z.-]*", version), key
 
 
+def test_installer_reads_every_pin_from_the_manifest() -> None:
+    text = (REPO_ROOT / INSTALLER).read_text()
+
+    assert "\n. /opt/acp-providers.env\n" in text
+    for key in PIN_PREFIXES:
+        assert text.count(key) == text.count(f"${{{key}:?}}"), (
+            f"{INSTALLER} sets {key} instead of only reading it"
+        )
+    assert_pins_come_from_manifest(INSTALLER, tuple(PIN_PREFIXES), "${{{key}:?}}")
+
+
 @pytest.mark.parametrize("dockerfile", DOCKERFILES)
-def test_dockerfile_reads_every_pin_from_the_manifest(dockerfile: str) -> None:
+def test_dockerfile_installs_every_provider_through_the_installer(
+    dockerfile: str,
+) -> None:
     text = (REPO_ROOT / dockerfile).read_text()
 
     assert "COPY scripts/acp-providers.env /opt/acp-providers.env\n" in text
-    for key in PIN_PREFIXES:
-        assert text.count(key) == text.count(f"${{{key}:?}}"), (
-            f"{dockerfile} sets {key} instead of only reading it"
+    assert f"COPY {INSTALLER} /opt/install-acp-provider.sh\n" in text
+    for provider in PROVIDERS:
+        assert re.search(rf"/opt/install-acp-provider\.sh {provider}\b", text), (
+            f"{dockerfile} does not install {provider} through {INSTALLER}"
         )
-    assert_pins_come_from_manifest(dockerfile, tuple(PIN_PREFIXES), "${{{key}:?}}")
+    for key, prefix in PIN_PREFIXES.items():
+        assert key not in text, f"{dockerfile} names {key}"
+        assert prefix not in text, f"{dockerfile} installs {key} itself"
 
 
 def test_desktop_build_reads_its_pins_from_the_manifest() -> None:
