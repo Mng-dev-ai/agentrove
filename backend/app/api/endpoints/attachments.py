@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +9,6 @@ from app.core.deps import get_attachment_service
 from app.db.session import get_db
 from app.models.db_models.user import User
 from app.services.attachment import AttachmentService
-from app.services.exceptions import AttachmentException
 
 router = APIRouter()
 
@@ -21,10 +20,7 @@ async def preview_temp_attachment(
     db: AsyncSession = Depends(get_db),
     attachment_service: AttachmentService = Depends(get_attachment_service),
 ) -> FileResponse:
-    try:
-        response = await attachment_service.get_temp_preview(path, current_user.id)
-    except AttachmentException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    response = await attachment_service.get_temp_preview(path, current_user.id)
     # Body streams after return while yield deps stay open — release DB first.
     await db.close()
     return response
@@ -37,12 +33,7 @@ async def preview_attachment(
     db: AsyncSession = Depends(get_db),
     attachment_service: AttachmentService = Depends(get_attachment_service),
 ) -> FileResponse:
-    try:
-        response = await attachment_service.get_preview(
-            attachment_id, current_user.id, db
-        )
-    except AttachmentException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    response = await attachment_service.get_preview(attachment_id, current_user.id, db)
     # Release before the body streams — see preview_temp_attachment.
     await db.close()
     return response
@@ -55,12 +46,7 @@ async def download_attachment(
     db: AsyncSession = Depends(get_db),
     attachment_service: AttachmentService = Depends(get_attachment_service),
 ) -> FileResponse:
-    try:
-        response = await attachment_service.get_download(
-            attachment_id, current_user.id, db
-        )
-    except AttachmentException as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    response = await attachment_service.get_download(attachment_id, current_user.id, db)
     # Release before the body streams — see preview_temp_attachment.
     await db.close()
     return response

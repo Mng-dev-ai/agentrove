@@ -35,7 +35,6 @@ from app.models.schemas.queue import (
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.queue import ChannelQueueService
-from app.services.exceptions import ChatException, StorageException, SandboxException
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -45,10 +44,7 @@ router = APIRouter()
 async def create_channel(
     data: ChannelCreate, user: User = Depends(get_current_user)
 ) -> ChannelRead:
-    try:
-        channel = await channel_service.create(user, data)
-    except (ChatException, SandboxException) as exc:
-        raise HTTPException(exc.status_code, str(exc)) from exc
+    channel = await channel_service.create(user, data)
     return channel_service.read(channel)
 
 
@@ -122,10 +118,7 @@ async def post_message(
         raise HTTPException(
             403, "Only the channel's parent chat can set report_to_parent"
         )
-    try:
-        attachments = await channel_service.save_attachments(channel, attached_files)
-    except (StorageException, SandboxException) as exc:
-        raise HTTPException(exc.status_code, str(exc)) from exc
+    attachments = await channel_service.save_attachments(channel, attached_files)
     response: ChannelMessageRead = ChannelMessageRead.model_validate(
         await channel_engine.post(
             channel,
@@ -150,10 +143,7 @@ async def queue_message(
     queue_service: ChannelQueueService = Depends(get_channel_queue_service),
 ) -> QueueAddResponse:
     channel = await channel_service.get(channel_id, user)
-    try:
-        attachments = await channel_service.save_attachments(channel, attached_files)
-    except (StorageException, SandboxException) as exc:
-        raise HTTPException(exc.status_code, str(exc)) from exc
+    attachments = await channel_service.save_attachments(channel, attached_files)
     response = await queue_service.add_message(
         str(channel_id),
         QueuedMessageEdit(content=content, device_ids=user.device_ids),

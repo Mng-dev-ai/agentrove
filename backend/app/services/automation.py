@@ -396,8 +396,6 @@ class AutomationService(BaseDbService[Automation]):
         members: list[dict[str, Any]],
         device_ids: frozenset[UUID],
     ) -> AutomationRunResponse:
-        async with self.session_factory() as db:
-            await self._validate_workspace(db, automation.workspace_id, user.id)
         channel = await channel_service.create(
             user,
             ChannelCreate(

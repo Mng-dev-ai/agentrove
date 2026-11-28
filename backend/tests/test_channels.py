@@ -1940,6 +1940,15 @@ async def test_activity_requires_a_live_agent_message_with_a_source(
     assert response.status_code == 404
 
 
+async def test_missing_channel_returns_typed_service_error(
+    client: AsyncClient, owner: tuple[dict[str, str], User, Workspace]
+) -> None:
+    response = await client.get(f"/api/v1/channels/{uuid4()}", headers=owner[0])
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Channel not found"
+    assert response.json()["error_code"] == "CHANNEL_NOT_FOUND"
+
+
 async def test_member_permission_response_allows_only_the_owner(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

@@ -14,7 +14,6 @@ from app.models.schemas.automation import (
     AutomationUpdate,
 )
 from app.services.automation import AutomationService
-from app.services.exceptions import AutomationException, ChatException
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -34,8 +33,6 @@ async def create_automation(
         return await automation_service.create_automation(
             current_user, current_user.device_ids, data
         )
-    except AutomationException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except SQLAlchemyError as e:
         logger.error("Database error creating automation: %s", e, exc_info=True)
         raise HTTPException(
@@ -59,12 +56,9 @@ async def update_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> AutomationSchema:
-    try:
-        return await automation_service.update_automation(
-            automation_id, current_user, current_user.device_ids, data
-        )
-    except AutomationException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return await automation_service.update_automation(
+        automation_id, current_user, current_user.device_ids, data
+    )
 
 
 @router.delete("/{automation_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -73,10 +67,7 @@ async def delete_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> None:
-    try:
-        await automation_service.delete_automation(automation_id, current_user)
-    except AutomationException as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    await automation_service.delete_automation(automation_id, current_user)
 
 
 @router.post("/{automation_id}/run", response_model=AutomationRunResponse)
@@ -85,9 +76,6 @@ async def run_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> AutomationRunResponse:
-    try:
-        return await automation_service.run_automation(
-            automation_id, current_user, current_user.device_ids
-        )
-    except (AutomationException, ChatException) as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return await automation_service.run_automation(
+        automation_id, current_user, current_user.device_ids
+    )

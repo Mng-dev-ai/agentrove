@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.deps import get_memory_service
 from app.core.security import get_current_user
@@ -8,7 +8,6 @@ from app.models.db_models.memory import Memory
 from app.models.db_models.user import User
 from app.models.schemas.memory import Memory as MemorySchema
 from app.models.schemas.memory import MemoryCreate, MemoryUpdate
-from app.services.exceptions import ServiceException
 from app.services.memory import MemoryService
 
 router = APIRouter()
@@ -31,10 +30,7 @@ async def create_memory(
     current_user: User = Depends(get_current_user),
     memory_service: MemoryService = Depends(get_memory_service),
 ) -> Memory:
-    try:
-        return await memory_service.create_memory(current_user, data)
-    except ServiceException as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message) from e
+    return await memory_service.create_memory(current_user, data)
 
 
 @router.patch("/{memory_id}", response_model=MemorySchema)
@@ -44,10 +40,7 @@ async def update_memory(
     current_user: User = Depends(get_current_user),
     memory_service: MemoryService = Depends(get_memory_service),
 ) -> Memory:
-    try:
-        return await memory_service.update_memory(memory_id, current_user, data)
-    except ServiceException as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message) from e
+    return await memory_service.update_memory(memory_id, current_user, data)
 
 
 @router.delete("/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -56,7 +49,4 @@ async def delete_memory(
     current_user: User = Depends(get_current_user),
     memory_service: MemoryService = Depends(get_memory_service),
 ) -> None:
-    try:
-        await memory_service.delete_memory(memory_id, current_user)
-    except ServiceException as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message) from e
+    await memory_service.delete_memory(memory_id, current_user)

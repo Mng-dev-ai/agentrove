@@ -1,5 +1,7 @@
+import ast
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from pathlib import Path
 
 import httpx
 import pytest
@@ -9,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.main as main_module
+import app.services
 from app.core.config import get_settings
 from app.core.security import get_password_hash, verify_password
 from app.models.db_models.user import User
@@ -17,6 +20,8 @@ from tests.conftest import UserFactory
 
 
 pytestmark = pytest.mark.anyio
+
+SERVICES_DIR = Path(app.services.__file__).parent
 
 
 class FakePingStore:
@@ -318,3 +323,15 @@ async def test_lifespan_shutdown_terminates_terminal_sessions(
         assert terminal_recorder.calls == 0
 
     assert terminal_recorder.calls == 1
+
+
+def test_services_never_import_http_exception() -> None:
+    offenders = [
+        str(path.relative_to(SERVICES_DIR))
+        for path in sorted(SERVICES_DIR.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").split(".")[0] in {"fastapi", "starlette"}
+        and any(alias.name == "HTTPException" for alias in node.names)
+    ]
+    assert offenders == []
