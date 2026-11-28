@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { generatePaletteCss, generateDiffPaletteCss } from './src/styles/generatePaletteCss';
-import { PALETTES } from './src/styles/palettes';
+import { BASE_PALETTES, PALETTES } from './src/styles/palettes';
 import { generateDiffSyntaxCss } from './src/styles/generateDiffSyntaxCss';
 
 // CSS generated from the hex palette source (src/styles/palettes.ts) at build time, so
@@ -27,7 +27,11 @@ function paletteCssPlugin(): Plugin {
     name: 'agentrove:palette-css',
     resolveId: (id) => (id in VIRTUAL_CSS ? `\0${id}` : null),
     load: (id) => (id.startsWith('\0') ? (VIRTUAL_CSS[id.slice(1)]?.() ?? null) : null),
-    transformIndexHtml: (html) => html.replace('__DARK_THEMES__', JSON.stringify(DARK_THEMES)),
+    transformIndexHtml: (html) =>
+      html
+        .replace('__DARK_THEMES__', JSON.stringify(DARK_THEMES))
+        .replaceAll('__DARK_SURFACE__', BASE_PALETTES.dark.surface)
+        .replaceAll('__LIGHT_SURFACE__', BASE_PALETTES.light.surface),
   };
 }
 

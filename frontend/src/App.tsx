@@ -31,7 +31,7 @@ import { authStorage } from '@/utils/storage';
 import { useNotificationPermissionPrompt } from '@/hooks/useNotificationPermissionPrompt';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { isPairingHash } from '@/utils/machineUrl';
-import { PALETTES } from '@/styles/palettes';
+import { PALETTE_TOKENS } from '@/utils/theme';
 import { attachDesktopUpdate } from '@/services/desktopUpdateService';
 import { DesktopDragRegion } from '@/components/layout/TitleBar/TitleBar';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary/ErrorBoundary';
@@ -257,13 +257,7 @@ export default function App() {
     // data-palette selects CSS-var overrides; light/dark have no override block.
     document.documentElement.setAttribute('data-palette', palette);
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-    if (metaThemeColor) {
-      const paletteDef = palette === 'light' || palette === 'dark' ? null : PALETTES[palette];
-      metaThemeColor.setAttribute(
-        'content',
-        paletteDef?.surface ?? (resolvedTheme === 'dark' ? '#111111' : '#f5f5f5'),
-      );
-    }
+    metaThemeColor?.setAttribute('content', PALETTE_TOKENS[palette].surface);
   }, [resolvedTheme, palette]);
 
   useEffect(() => {

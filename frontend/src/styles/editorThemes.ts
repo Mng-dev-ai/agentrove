@@ -1,7 +1,7 @@
 // Editor syntax colours and the contrast floor shared by the Monaco theme and the diff view.
 import type * as monaco from 'monaco-editor';
 import type { PaletteDef, PaletteKey } from './palettes';
-import { PALETTES } from './palettes';
+import { BASE_PALETTES, PALETTES } from './palettes';
 
 type Rgb = [number, number, number];
 type Matrix = [Rgb, Rgb, Rgb];
@@ -54,16 +54,15 @@ const DARK_SYNTAX: Syntax = {
   function: '#C8C8C8',
 };
 
-// --text-primary / --text-dark-primary in _colors.scss; palettes carry their own.
-const LIGHT_TEXT = '#0F172A';
-const DARK_TEXT = '#FFFFFF';
+const LIGHT_TEXT = BASE_PALETTES.light.textPrimary;
+const DARK_TEXT = BASE_PALETTES.dark.textPrimary;
 
 // Monaco's own bracket pair colours (on by default), kept under the same floor.
 const LIGHT_BRACKETS = ['#0431FA', '#319331', '#7B3814'];
 const DARK_BRACKETS = ['#FFD700', '#DA70D6', '#179FFF'];
 
 const LIGHT_COLORS: monaco.editor.IColors = {
-  'editor.background': '#f9f9f9',
+  'editor.background': BASE_PALETTES.light.surfaceSecondary,
   'editor.foreground': '#24292E',
   'editorLineNumber.foreground': '#C0C0C0',
   'editorLineNumber.activeForeground': '#8B8B8B',
@@ -110,7 +109,7 @@ const LIGHT_COLORS: monaco.editor.IColors = {
 };
 
 const DARK_COLORS: monaco.editor.IColors = {
-  'editor.background': '#141414',
+  'editor.background': BASE_PALETTES.dark.surfaceSecondary,
   'editor.foreground': '#B0B0B0',
   'editorLineNumber.foreground': '#3A3A3A',
   'editorLineNumber.activeForeground': '#606060',

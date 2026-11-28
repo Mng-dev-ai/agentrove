@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import type { Palette, Theme } from '@/types/ui.types';
 import type { PaletteDef, PaletteKey } from '@/styles/palettes';
-import { PALETTES } from '@/styles/palettes';
+import { BASE_PALETTES, PALETTES } from '@/styles/palettes';
 
 export type CustomPalette = Exclude<Palette, 'light' | 'dark'>;
 
@@ -145,35 +145,6 @@ const toTokens = (def: PaletteDef): PaletteTokens => ({
 });
 
 // Hex tokens for xterm and sandboxed frames (they can't read CSS vars).
-export const CUSTOM_PALETTE_TOKENS = Object.fromEntries(
-  CUSTOM_PALETTE_KEYS.map((p) => [p, toTokens(PALETTES[p])]),
-) as Record<CustomPalette, PaletteTokens>;
-
-// The plain bases' --surface*/--border-hover/--text-* channels in styles/globals/_colors.scss.
-const BASE_PALETTE_TOKENS: Record<'light' | 'dark', PaletteTokens> = {
-  light: {
-    surface: '#f5f5f5',
-    surfaceSecondary: '#f9f9f9',
-    surfaceTertiary: '#f3f3f3',
-    surfaceActive: '#d8d8d8',
-    borderHover: '#9a9a9a',
-    textPrimary: '#0f172a',
-    textSecondary: '#475569',
-    textTertiary: '#64748b',
-  },
-  dark: {
-    surface: '#111111',
-    surfaceSecondary: '#141414',
-    surfaceTertiary: '#1e1e1e',
-    surfaceActive: '#323232',
-    borderHover: '#404040',
-    textPrimary: '#ffffff',
-    textSecondary: '#e0e0e0',
-    textTertiary: '#c0c0c0',
-  },
-};
-
-export const PALETTE_TOKENS: Record<Palette, PaletteTokens> = {
-  ...BASE_PALETTE_TOKENS,
-  ...CUSTOM_PALETTE_TOKENS,
-};
+export const PALETTE_TOKENS = Object.fromEntries(
+  Object.entries({ ...BASE_PALETTES, ...PALETTES }).map(([p, def]) => [p, toTokens(def)]),
+) as Record<Palette, PaletteTokens>;

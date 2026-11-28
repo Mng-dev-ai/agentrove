@@ -1,10 +1,8 @@
-import type { CustomPalette } from '@/utils/theme';
-import { CUSTOM_PALETTE_TOKENS } from '@/utils/theme';
+import { PALETTE_TOKENS } from '@/utils/theme';
 import type { Palette } from '@/types/ui.types';
 
-// Hex values mirror tailwind.config.js design tokens — kept in sync manually
-// because sandboxed frames are separate documents with no Tailwind context.
-// Names follow the MCP Apps standard host style variables.
+// Sandboxed frames are separate documents that can't read the app's CSS vars, so they
+// get hex values. Names follow the MCP Apps standard host style variables.
 const SHARED_VARS: Record<string, string> = {
   '--font-sans': 'system-ui, -apple-system, sans-serif',
   '--font-serif': "Georgia, 'Times New Roman', serif",
@@ -15,16 +13,10 @@ const SHARED_VARS: Record<string, string> = {
 };
 
 const DARK_VARS: Record<string, string> = {
-  '--color-text-primary': '#ffffff',
-  '--color-text-secondary': '#e0e0e0',
-  '--color-text-tertiary': '#c0c0c0',
   '--color-text-info': '#60a5fa',
   '--color-text-success': '#4ade80',
   '--color-text-warning': '#fbbf24',
   '--color-text-danger': '#f87171',
-  '--color-background-primary': '#0a0a0a',
-  '--color-background-secondary': '#141414',
-  '--color-background-tertiary': '#1e1e1e',
   '--color-background-info': '#1e3a8a',
   '--color-background-success': '#14532d',
   '--color-background-warning': '#78350f',
@@ -37,16 +29,10 @@ const DARK_VARS: Record<string, string> = {
 };
 
 const LIGHT_VARS: Record<string, string> = {
-  '--color-text-primary': '#0f172a',
-  '--color-text-secondary': '#475569',
-  '--color-text-tertiary': '#64748b',
   '--color-text-info': '#2563eb',
   '--color-text-success': '#16a34a',
   '--color-text-warning': '#d97706',
   '--color-text-danger': '#dc2626',
-  '--color-background-primary': '#f5f5f5',
-  '--color-background-secondary': '#f9f9f9',
-  '--color-background-tertiary': '#f3f3f3',
   '--color-background-info': '#eff6ff',
   '--color-background-success': '#f0fdf4',
   '--color-background-warning': '#fffbeb',
@@ -57,25 +43,6 @@ const LIGHT_VARS: Record<string, string> = {
   '--color-border-info': '#2563eb',
   ...SHARED_VARS,
 };
-
-// Custom palettes only diverge in the structural surface/text tokens — they inherit
-// the base dark/light semantic colors and borders.
-const PALETTE_OVERRIDES = Object.fromEntries(
-  (Object.keys(CUSTOM_PALETTE_TOKENS) as CustomPalette[]).map((palette) => {
-    const t = CUSTOM_PALETTE_TOKENS[palette];
-    return [
-      palette,
-      {
-        '--color-text-primary': t.textPrimary,
-        '--color-text-secondary': t.textSecondary,
-        '--color-text-tertiary': t.textTertiary,
-        '--color-background-primary': t.surface,
-        '--color-background-secondary': t.surfaceSecondary,
-        '--color-background-tertiary': t.surfaceTertiary,
-      },
-    ];
-  }),
-) as Partial<Record<Palette, Record<string, string>>>;
 
 export const FRAME_BASE_CSS = `
   button { background: transparent; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 6px 14px; font-size: 13px; color: var(--color-text-primary); cursor: pointer; font-family: var(--font-sans); }
@@ -91,7 +58,15 @@ export const FRAME_BASE_CSS = `
 export const getFrameThemeVariables = (
   isDark: boolean,
   palette: Palette,
-): Record<string, string> => ({
-  ...(isDark ? DARK_VARS : LIGHT_VARS),
-  ...PALETTE_OVERRIDES[palette],
-});
+): Record<string, string> => {
+  const t = PALETTE_TOKENS[palette];
+  return {
+    ...(isDark ? DARK_VARS : LIGHT_VARS),
+    '--color-text-primary': t.textPrimary,
+    '--color-text-secondary': t.textSecondary,
+    '--color-text-tertiary': t.textTertiary,
+    '--color-background-primary': t.surface,
+    '--color-background-secondary': t.surfaceSecondary,
+    '--color-background-tertiary': t.surfaceTertiary,
+  };
+};

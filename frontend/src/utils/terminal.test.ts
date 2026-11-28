@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildTerminalTheme, terminalStorageKey, clearTerminalStorage } from './terminal';
-import { CUSTOM_PALETTE_TOKENS } from '@/utils/theme';
+import { PALETTE_TOKENS } from '@/utils/theme';
 
 describe('buildTerminalTheme', () => {
   it('overrides the ANSI colors only for light palettes', () => {
@@ -30,8 +30,8 @@ describe('buildTerminalTheme', () => {
     const theme = buildTerminalTheme(palette);
     const baseTheme = buildTerminalTheme(base);
 
-    expect(theme?.background).toBe(CUSTOM_PALETTE_TOKENS[palette].surfaceSecondary);
-    expect(theme?.foreground).toBe(CUSTOM_PALETTE_TOKENS[palette].textPrimary);
+    expect(theme?.background).toBe(PALETTE_TOKENS[palette].surfaceSecondary);
+    expect(theme?.foreground).toBe(PALETTE_TOKENS[palette].textPrimary);
     expect(theme?.cursorAccent).toBe(baseTheme?.cursorAccent);
     expect(theme?.selectionBackground).toBe(baseTheme?.selectionBackground);
     expect(theme?.white).toBe(baseTheme?.white);

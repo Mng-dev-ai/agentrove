@@ -12,14 +12,14 @@
     <!-- Raster fallback for Safari, which doesn't reliably render SVG favicons -->
     <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#111111" />
+    <meta name="theme-color" content="__DARK_SURFACE__" />
     <meta name="color-scheme" content="light dark" />
     <title>Agentrove</title>
   </head>
   <body>
     <script>
-      // Mirrors useAppliedPalette + App's theme effect. vite.config.ts
-      // injects DARK_THEMES, the app's dark set derived from src/styles/palettes.ts.
+      // Mirrors useAppliedPalette + App's theme effect. vite.config.ts injects
+      // DARK_THEMES and the base surfaces from src/styles/palettes.ts.
       (function initTheme() {
         var DARK_THEMES = __DARK_THEMES__;
         var root = document.documentElement;
@@ -47,7 +47,7 @@
         if (meta) {
           var surface = window.getComputedStyle(root).backgroundColor;
           var styled = surface && surface !== 'transparent' && surface !== 'rgba(0, 0, 0, 0)';
-          var fallback = resolved === 'dark' ? '#111111' : '#f5f5f5';
+          var fallback = resolved === 'dark' ? '__DARK_SURFACE__' : '__LIGHT_SURFACE__';
           meta.setAttribute('content', styled ? surface : fallback);
         }
       })();
