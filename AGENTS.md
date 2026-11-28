@@ -54,6 +54,8 @@ Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend
 
 Docker Smoke (`.github/workflows/docker-smoke.yml`, runs when either Dockerfile, `scripts/acp-providers.env`, `scripts/bump-acp-providers.sh` or `.github/actions/docker-smoke/` change): builds `backend/Dockerfile` and `sandbox/docker/Dockerfile` for linux/amd64 without pushing, then runs `--version` of every bundled agent CLI in each image (`.github/actions/docker-smoke/`). The daily bump workflow runs the same action before opening its PR, because `pull_request` runs on its `github.token` PRs wait for manual approval; the PR job is skipped on `bot/bump-acp-providers`.
 
+Production Web Smoke (`.github/workflows/production-web-smoke.yml`, runs when `frontend/Dockerfile.production`, `frontend/nginx-production.conf`, `docker-compose-production.yml` or the workflow change): runs `docker compose -f docker-compose-production.yml config --quiet` with a dummy `SECRET_KEY`, builds `frontend/Dockerfile.production` (context `./frontend`) for linux/amd64 without pushing, then runs `nginx -T` in it with `API_HOST=api-pr-42` through the image entrypoint (which renders the template with envsubst) and fails unless every `set $api_upstream` line reads `api-pr-42` and no `${API_HOST}` is left.
+
 Frontend (`.github/workflows/frontend-checks.yml`, Node 20, runs when `frontend/` changes). From `frontend/`, after `npm ci --legacy-peer-deps`:
 
 - `npm run lint`, `npm run format:check` (`prettier --check .`), `npm run typecheck`, `npm test` (`vitest run`, all tests), `npm run build`.
