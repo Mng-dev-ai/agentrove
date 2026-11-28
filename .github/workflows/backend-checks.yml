@@ -127,4 +127,12 @@ jobs:
           TEST_REDIS_URL: redis://localhost:6379/0
         run: |
           cd backend
-          pytest tests -n auto --cov=app --cov-report=term-missing:skip-covered --cov-fail-under=85 --durations=20
+          pytest tests -n auto --cov=app --cov=../mcp-server --cov-report= --durations=20
+
+      - name: Gate backend coverage
+        working-directory: backend
+        run: coverage report --include='app/*' --show-missing --skip-covered --fail-under=85
+
+      - name: Gate MCP server coverage
+        working-directory: backend
+        run: coverage report --include='*/mcp-server/*' --show-missing --skip-covered --fail-under=87

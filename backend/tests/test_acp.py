@@ -70,6 +70,7 @@ from app.services.queue import QueueService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.session_registry import SessionRegistry
 from app.services.slash_commands import slash_command_store
@@ -3339,6 +3340,437 @@ async def test_create_automation_tool_refuses_a_backend_without_new_channels(
     assert refused["isError"], refused
     assert "does not support new-channel targets" in refused["content"][0]["text"]
     assert (await db_session.scalars(select(Automation))).all() == []
+
+
+async def route_sandbox_client_to_app_as_host(
+    monkeypatch: pytest.MonkeyPatch,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    rivals: list[dict[str, str]],
+) -> None:
+    headers, workspace = auth_workspace
+    user = await db_session.get_one(User, workspace.user_id)
+    host_token = create_mcp_access_token(
+        str(user.id), user.hashed_password, frozenset(), None
+    )
+
+    async def send_via_app(
+        agent: _SandboxClient, method: str, path: str, **kwargs: Any
+    ) -> httpx.Response:
+        if (method, path) == ("PATCH", "/settings/") and rivals:
+            current = await client.get("/api/v1/settings/", headers=headers)
+            raced = await client.patch(
+                "/api/v1/settings/",
+                json={"personas": [*(current.json()["personas"] or []), rivals.pop(0)]},
+                headers=headers,
+            )
+            assert raced.status_code == 200, raced.text
+        return await client.request(
+            method,
+            f"/api/v1{path}",
+            headers={"Authorization": f"Bearer {host_token}"},
+            **kwargs,
+        )
+
+    monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
+
+
+async def settings_personas(
+    client: httpx.AsyncClient, headers: dict[str, str]
+) -> list[dict[str, str]]:
+    response = await client.get("/api/v1/settings/", headers=headers)
+    assert response.status_code == 200, response.text
+    return list(response.json()["personas"] or [])
+
+
+async def test_persona_tools_create_read_update_and_delete_through_settings(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    await route_sandbox_client_to_app_as_host(
+        monkeypatch, client, db_session, auth_workspace, []
+    )
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client, authorization, "create_persona", name="Reviewer", content="Bugs"
+        )
+        after_create = await settings_personas(client, headers)
+        listed = await mcp_call_tool(client, authorization, "list_personas")
+        fetched = await mcp_call_tool(
+            client, authorization, "get_persona", name="Reviewer"
+        )
+        updated = await mcp_call_tool(
+            client, authorization, "update_persona", name="Reviewer", content="Risks"
+        )
+        after_update = await settings_personas(client, headers)
+        deleted = await mcp_call_tool(
+            client, authorization, "delete_persona", name="Reviewer"
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert created["structuredContent"] == {"persona": {"name": "Reviewer"}}
+    assert after_create == [{"name": "Reviewer", "content": "Bugs"}]
+    assert listed["structuredContent"] == {"personas": after_create}
+    assert fetched["structuredContent"] == {"persona": after_create[0]}
+    assert updated["structuredContent"] == {"persona": {"name": "Reviewer"}}
+    assert after_update == [{"name": "Reviewer", "content": "Risks"}]
+    assert deleted["structuredContent"] == {"deleted": True}
+    assert await settings_personas(client, headers) == []
+
+
+async def test_persona_write_retries_once_after_a_concurrent_settings_write(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    rivals = [{"name": "Rival", "content": "Theirs"}]
+    await route_sandbox_client_to_app_as_host(
+        monkeypatch, client, db_session, auth_workspace, rivals
+    )
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client, authorization, "create_persona", name="Reviewer", content="Mine"
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert rivals == []
+    assert created["structuredContent"] == {"persona": {"name": "Reviewer"}}
+    assert await settings_personas(client, headers) == [
+        {"name": "Rival", "content": "Theirs"},
+        {"name": "Reviewer", "content": "Mine"},
+    ]
+
+
+async def test_persona_write_gives_up_when_both_attempts_conflict(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    rivals = [{"name": f"Rival {i}", "content": "Theirs"} for i in range(2)]
+    await route_sandbox_client_to_app_as_host(
+        monkeypatch, client, db_session, auth_workspace, rivals
+    )
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        refused = await mcp_call_tool(
+            client, authorization, "create_persona", name="Reviewer", content="Mine"
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert rivals == []
+    assert refused["isError"], refused
+    assert (
+        "Personas were changed concurrently; try again."
+        in refused["content"][0]["text"]
+    )
+    assert [p["name"] for p in await settings_personas(client, headers)] == [
+        "Rival 0",
+        "Rival 1",
+    ]
+
+
+async def test_memory_tools_read_and_forget_memories_by_id(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    memory_ids = []
+    for title, workspace_id in (("Local", str(workspace.id)), ("Global", None)):
+        created = await client.post(
+            "/api/v1/memories",
+            json={"title": title, "content": "fact", "workspace_id": workspace_id},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        memory_ids.append(created.json()["id"])
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        read = await mcp_call_tool(
+            client, authorization, "read_memories", memory_ids=memory_ids
+        )
+        forgotten = await mcp_call_tool(
+            client, authorization, "forget", memory_id=memory_ids[0]
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert sorted(
+        (m["id"], m["scope"], m["title"]) for m in read["structuredContent"]["result"]
+    ) == sorted(
+        [(memory_ids[0], "workspace", "Local"), (memory_ids[1], "global", "Global")]
+    )
+    assert forgotten["structuredContent"] == {"deleted": True}
+    remaining = await client.get(
+        "/api/v1/memories", params={"ids": memory_ids}, headers=headers
+    )
+    assert [m["id"] for m in remaining.json()] == [memory_ids[1]]
+
+
+async def test_lookup_tools_list_workspaces_models_and_chats_and_search_chats(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    caller = await db_session.scalar(
+        select(Chat).where(Chat.user_id == workspace.user_id)
+    )
+    assert caller is not None
+    db_session.add(
+        Message(
+            chat_id=caller.id,
+            role=MessageRole.USER,
+            content_text="find the lookup-needle here",
+            stream_status=MessageStreamStatus.COMPLETED,
+        )
+    )
+    await db_session.commit()
+    async with main_module.mcp_endpoint.run():
+        workspaces = await mcp_call_tool(client, authorization, "list_workspaces")
+        models = await mcp_call_tool(
+            client, authorization, "list_models", agent_kind="claude"
+        )
+        chats = await mcp_call_tool(client, authorization, "list_chats")
+        found = await mcp_call_tool(
+            client, authorization, "search_chats", query="lookup-needle"
+        )
+        rendered = await mcp_call_tool(
+            client, authorization, "render_ui", title="Chart", html="<p>hi</p>"
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert workspaces["structuredContent"] == {
+        "workspaces": [{"id": str(workspace.id), "name": workspace.name}]
+    }
+    served = await client.get(
+        "/api/v1/models/", params={"agent_kind": "claude"}, headers=headers
+    )
+    assert [m["model_id"] for m in models["structuredContent"]["models"]] == [
+        m["model_id"] for m in served.json()
+    ]
+    assert {m["agent_kind"] for m in models["structuredContent"]["models"]} == {
+        "claude"
+    }
+    assert chats["structuredContent"]["total"] == 1
+    [chat] = chats["structuredContent"]["chats"]
+    assert (chat["id"], chat["title"], chat["parent_chat_id"]) == (
+        str(caller.id),
+        caller.title,
+        None,
+    )
+    [result] = found["structuredContent"]["results"]
+    assert result["chat_id"] == str(caller.id)
+    assert result["workspace_name"] == workspace.name
+    assert result["matches"][0]["snippet"] == "find the lookup-needle here"
+    assert found["structuredContent"]["truncated"] is False
+    assert rendered["structuredContent"] == {"rendered": True, "title": "Chart"}
+
+
+async def test_channel_tools_list_post_read_and_stop_a_linked_channel(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 3600)
+    headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        current = await mcp_call_tool(client, authorization, "get_current_chat")
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_channel",
+            name="Review",
+            members=[{"model_id": "sonnet", "display_name": "alice"}],
+            parent_chat_id=current["structuredContent"]["chat_id"],
+        )
+        channel = created["structuredContent"]["channel"]
+        listed = await mcp_call_tool(
+            client, authorization, "list_channels", workspace_id=str(workspace.id)
+        )
+        posted = await mcp_call_tool(
+            client,
+            authorization,
+            "post_channel_message",
+            channel_id=channel["id"],
+            content="Review the diff",
+        )
+        read = await mcp_call_tool(
+            client, authorization, "get_channel_messages", channel_id=channel["id"]
+        )
+        stopped = await mcp_call_tool(
+            client, authorization, "stop_channel", channel_id=channel["id"]
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert listed["structuredContent"] == {"channels": [channel]}
+    message_id = posted["structuredContent"]["message_id"]
+    assert posted["structuredContent"] == {
+        "message_id": message_id,
+        "channel_id": channel["id"],
+        "seq": 1,
+        "status": "completed",
+    }
+    [message] = read["structuredContent"]["messages"]
+    assert (message["id"], message["author"], message["content"]) == (
+        message_id,
+        "user",
+        "Review the diff",
+    )
+    [member] = read["structuredContent"]["members"]
+    assert (member["display_name"], member["chat_id"]) == (
+        "alice",
+        channel["members"][0]["chat_id"],
+    )
+    assert stopped["structuredContent"] == {"stopped": True}
+    delivered = await db_session.scalars(
+        select(ChannelDelivery.message_id).where(
+            ChannelDelivery.member_id == UUID(channel["members"][0]["id"])
+        )
+    )
+    assert [str(m) for m in delivered] == [message_id]
+    await client.delete(f"/api/v1/channels/{channel['id']}", headers=headers)
+
+
+async def test_automation_tools_list_run_and_delete_a_channel_automation(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 3600)
+    headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Digest",
+            prompt="Review yesterday's changes",
+            cron_expression="0 9 * * *",
+            channel_members=[{"model_id": "sonnet", "display_name": "alice"}],
+        )
+        automation = created["structuredContent"]["automation"]
+        listed = await mcp_call_tool(client, authorization, "list_automations")
+        run = await mcp_call_tool(
+            client, authorization, "run_automation", automation_id=automation["id"]
+        )
+        deleted = await mcp_call_tool(
+            client, authorization, "delete_automation", automation_id=automation["id"]
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert listed["structuredContent"] == {"automations": [automation]}
+    channel_id = run["structuredContent"]["channel_id"]
+    assert run["structuredContent"] == {"channel_id": channel_id}
+    messages = await client.get(
+        f"/api/v1/channels/{channel_id}/messages", headers=headers
+    )
+    assert [m["content"] for m in messages.json()] == ["Review yesterday's changes"]
+    assert deleted["structuredContent"] == {"deleted": True}
+    assert (await db_session.scalars(select(Automation))).all() == []
+    await client.delete(f"/api/v1/channels/{channel_id}", headers=headers)
+
+
+async def test_chat_tools_notify_attach_and_stop_another_chats_turn(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    other = await create_chat(client, headers, workspace, model_id="sonnet")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=other["id"],
+        model_id="sonnet",
+        prompt=f"{MARKER_ELICITATION} choose",
+    )
+    other_message_id = sent.json()["message_id"]
+    await wait_for_message_event(
+        client, headers, message_id=other_message_id, event_type="elicitation_request"
+    )
+    reads: list[tuple[str, str]] = []
+
+    async def read_sandbox_file(
+        provider: LocalDockerProvider, sandbox_id: str, path: str, max_bytes: int
+    ) -> bytes:
+        reads.append((sandbox_id, path))
+        return base64.b64decode(TINY_PNG_BASE64)
+
+    monkeypatch.setattr(LocalDockerProvider, "read_file_bytes", read_sandbox_file)
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    caller = await db_session.scalar(
+        select(Chat).where(
+            Chat.user_id == workspace.user_id, Chat.id != UUID(other["id"])
+        )
+    )
+    assert caller is not None
+    turn = Message(
+        chat_id=caller.id,
+        role=MessageRole.ASSISTANT,
+        content_text="",
+        model_id="sonnet",
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(turn)
+    await db_session.commit()
+    async with main_module.mcp_endpoint.run():
+        notified = await mcp_call_tool(
+            client, authorization, "notify_user", title="Blocked", body="Need a key"
+        )
+        attached = await mcp_call_tool(
+            client, authorization, "attach_file", path="out/shot.png"
+        )
+        stopped = await mcp_call_tool(
+            client, authorization, "stop_chat", chat_id=other["id"]
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert notified["structuredContent"]["chat_id"] == str(caller.id)
+    inbox = await client.get("/api/v1/inbox", headers=headers)
+    assert [(i["id"], i["title"], i["body"]) for i in inbox.json()["items"]] == [
+        (notified["structuredContent"]["id"], "Blocked", "Need a key")
+    ]
+    assert reads == [(workspace.sandbox_id, "/home/user/workspace/out/shot.png")]
+    assert attached["structuredContent"]["message_id"] == str(turn.id)
+    assert attached["structuredContent"]["filename"] == "shot.png"
+    assert attached["structuredContent"]["file_type"] == "image"
+    assert stopped["structuredContent"] == {"stopped": True}
+    message = await wait_for_message(
+        client, headers, chat_id=other["id"], message_id=other_message_id
+    )
+    assert message["stream_status"] == "interrupted"
 
 
 @pytest.mark.parametrize("tier", ["ultra", "none", "minimal"])
