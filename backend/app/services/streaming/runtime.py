@@ -1353,6 +1353,7 @@ class ChatStreamRuntime:
                     session, _ = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
+                        workspace_id=runtime.chat.workspace_id,
                     )
                 except RequestError as exc:
                     # The agent no longer has the resumed session (claude-agent-acp
@@ -1382,6 +1383,7 @@ class ChatStreamRuntime:
                     session, _ = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
+                        workspace_id=runtime.chat.workspace_id,
                     )
                 # Slash commands go to the agent verbatim, so there's no room for
                 # the transcript; anchoring on one would drop the handoff for good.

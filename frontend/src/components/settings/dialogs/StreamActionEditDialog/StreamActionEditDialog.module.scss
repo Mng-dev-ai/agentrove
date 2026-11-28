@@ -46,10 +46,6 @@
   }
 }
 
-.command-wrap {
-  position: relative;
-}
-
 .command-textarea {
   @include type.type-mono;
   // TODO(refactor): off-scale fixed min-height (was min-h-[120px]) — no space token matches

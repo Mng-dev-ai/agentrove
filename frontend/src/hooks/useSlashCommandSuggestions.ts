@@ -4,6 +4,8 @@ import { parseTokenQuery } from '@/utils/mentionParser';
 import type { SlashCommand } from '@/types/ui.types';
 import type { AgentKind } from '@/types/chat.types';
 
+const NO_COMMANDS: SlashCommand[] = [];
+
 interface UseSlashCommandOptions {
   message: string;
   cursorPosition: number;
@@ -19,7 +21,7 @@ export const useSlashCommandSuggestions = ({
   builtinSlashCommands,
   agentKind,
 }: UseSlashCommandOptions) => {
-  const allCommands = builtinSlashCommands[agentKind];
+  const allCommands = builtinSlashCommands[agentKind] ?? NO_COMMANDS;
 
   const { isActive, query, tokenStartPos, tokenEndPos } = parseTokenQuery(
     message,

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat, Message
 from app.models.db_models.enums import MessageRole
+from app.models.types import AgentKind
 from app.services import chat_events as chat_events_module
 from app.services.agent import AgentService
 from app.services.chat import ChatService
@@ -168,6 +169,18 @@ async def test_titling_a_new_chat_publishes_the_fixture_title_updated(
             request=request, session_factory=SessionLocal, cache=cache
         )
         await runtime._generate_title()
+
+    assert published.raw == [json.dumps(entry)]
+
+
+async def test_slash_commands_update_publishes_the_fixture_entry(
+    published: PublishedEvents,
+) -> None:
+    entry = event_of("slash_commands_updated")
+
+    await ChatEventPublisher.publish_slash_commands_updated(
+        uuid4(), UUID(entry["workspace_id"]), AgentKind(entry["agent_kind"])
+    )
 
     assert published.raw == [json.dumps(entry)]
 

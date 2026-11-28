@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { Brain, Shield } from 'lucide-react';
 import type { Persona, StreamActionForm } from '@/types/user.types';
-import type { SlashCommand } from '@/types/ui.types';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Label } from '@/components/ui/primitives/Label/Label';
 import { Select } from '@/components/ui/primitives/Select/Select';
@@ -12,7 +11,6 @@ import { ModalHeader } from '@/components/ui/shared/ModalHeader/ModalHeader';
 import { DialogFooter } from '@/components/ui/shared/DialogFooter/DialogFooter';
 import { DialogError } from '@/components/ui/shared/DialogError/DialogError';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
-import { SlashCommandsPanel } from '@/components/chat/message-input/SlashCommandsPanel';
 import {
   getThinkingModesForAgent,
   getThinkingModeOption,
@@ -22,10 +20,6 @@ import {
   getPermissionModeOption,
 } from '@/components/chat/permission-mode-selector/permissionModes';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
-import { useWorkspacesList, useWorkspaceResourcesQuery } from '@/hooks/queries/useWorkspaceQueries';
-import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
-import { insertToken } from '@/utils/mentionParser';
-import { EMPTY_BUILTIN_COMMANDS } from '@/config/constants';
 import { DEFAULT_PERSONA } from '@/store/chatSettingsStore';
 import styles from './StreamActionEditDialog.module.scss';
 
@@ -55,9 +49,6 @@ export function StreamActionEditDialog({
   onActionChange,
 }: StreamActionEditDialogProps) {
   const { data: models = [] } = useModelsQuery({ machineId: action.machineId });
-  const workspaceId = useWorkspacesList({ machineId: action.machineId })[0]?.id;
-  const { data: resources } = useWorkspaceResourcesQuery(action.machineId, workspaceId);
-  const builtinSlashCommands = resources?.builtin_slash_commands ?? EMPTY_BUILTIN_COMMANDS;
 
   // Seed model when missing/left registry. Effect: onActionChange writes parent state.
   useEffect(() => {
@@ -77,43 +68,6 @@ export function StreamActionEditDialog({
     agentKind,
     selectedModel,
   );
-
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [cursorPosition, setCursorPosition] = useState(0);
-
-  const handleCursorChange = useCallback((e: React.SyntheticEvent<HTMLTextAreaElement>) => {
-    setCursorPosition(e.currentTarget.selectionStart);
-  }, []);
-
-  const handleSlashCommandSelect = useCallback(
-    (command: SlashCommand, startPos: number, endPos: number) => {
-      const { text, cursor } = insertToken(action.command, command.value, startPos, endPos);
-      onActionChange('command', text);
-      setTimeout(() => {
-        const textarea = textareaRef.current;
-        if (textarea) {
-          textarea.focus();
-          textarea.setSelectionRange(cursor, cursor);
-        }
-        setCursorPosition(cursor);
-      }, 0);
-    },
-    [action.command, onActionChange],
-  );
-
-  const {
-    filteredCommands,
-    highlightedIndex,
-    hasSuggestions,
-    selectCommand,
-    handleKeyDown: handleSlashKeyDown,
-  } = useSlashCommandSuggestions({
-    message: action.command,
-    cursorPosition,
-    onSelect: handleSlashCommandSelect,
-    builtinSlashCommands,
-    agentKind,
-  });
 
   return (
     <BaseModal isOpen={isOpen} onClose={onClose} size="sm" className={styles.dialog}>
@@ -220,30 +174,13 @@ export function StreamActionEditDialog({
 
           <div>
             <Label className={styles.label}>Command</Label>
-            <div className={styles['command-wrap']}>
-              {hasSuggestions && (
-                <SlashCommandsPanel
-                  suggestions={filteredCommands}
-                  highlightedIndex={highlightedIndex}
-                  onSelect={selectCommand}
-                />
-              )}
-              <Textarea
-                ref={textareaRef}
-                value={action.command}
-                onChange={(e) => {
-                  onActionChange('command', e.target.value);
-                  setCursorPosition(e.target.selectionStart);
-                }}
-                onKeyDown={handleSlashKeyDown}
-                onKeyUp={handleCursorChange}
-                onClick={handleCursorChange}
-                onSelect={handleCursorChange}
-                placeholder="/quality-review"
-                className={styles['command-textarea']}
-                rows={5}
-              />
-            </div>
+            <Textarea
+              value={action.command}
+              onChange={(e) => onActionChange('command', e.target.value)}
+              placeholder="/quality-review"
+              className={styles['command-textarea']}
+              rows={5}
+            />
             <p className={styles.hint}>
               A slash command or prompt — sent verbatim to the sub-thread.
             </p>

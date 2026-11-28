@@ -83,5 +83,10 @@
     "kind": "channel_renamed",
     "channel_id": "00000000-0000-4000-8000-000000000008",
     "name": "Release plan"
+  },
+  {
+    "kind": "slash_commands_updated",
+    "workspace_id": "00000000-0000-4000-8000-000000000007",
+    "agent_kind": "codex"
   }
 ]

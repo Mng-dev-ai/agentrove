@@ -6,10 +6,16 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal
+from uuid import UUID
 
+from acp.schema import AvailableCommand
+
+from app.models.types import AgentKind
 from app.services.acp.adapters import AGENT_ADAPTERS
 from app.services.acp.session import AcpSession, AcpSessionConfig
+from app.services.slash_commands import slash_command_store
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +63,7 @@ class SessionRegistry:
         *,
         chat_id: str,
         config: AcpSessionConfig,
+        workspace_id: UUID,
     ) -> tuple[ChatSession, bool]:
         session = self._sessions.get(chat_id)
         fingerprint = self._compute_fingerprint(config)
@@ -83,6 +90,7 @@ class SessionRegistry:
             except BaseException:
                 del self._mcp_sessions[config.mcp_session_id]
                 raise
+            self._wire_slash_commands(acp_session, config, workspace_id)
             session = ChatSession(
                 chat_id=chat_id,
                 acp_session=acp_session,
@@ -95,6 +103,35 @@ class SessionRegistry:
         assert session is not None
         session.last_used_at = time.monotonic()
         return session, created
+
+    @staticmethod
+    def _wire_slash_commands(
+        acp_session: AcpSession, config: AcpSessionConfig, workspace_id: UUID
+    ) -> None:
+        store_commands = partial(
+            SessionRegistry._store_slash_commands,
+            acp_session.acp_session_id,
+            workspace_id,
+            config.agent_kind,
+            UUID(config.user_id),
+        )
+        handler = acp_session.handler
+        handler.on_commands_update = store_commands
+        buffered = handler.advertised_commands.get(acp_session.acp_session_id)
+        if buffered is not None:
+            store_commands(acp_session.acp_session_id, buffered)
+
+    @staticmethod
+    def _store_slash_commands(
+        acp_session_id: str,
+        workspace_id: UUID,
+        kind: AgentKind,
+        owner: UUID,
+        session_id: str,
+        commands: list[AvailableCommand],
+    ) -> None:
+        if session_id == acp_session_id:
+            slash_command_store.submit(workspace_id, kind, owner, commands)
 
     async def cancel_generation(
         self, chat_id: str, *, persistent: bool = False

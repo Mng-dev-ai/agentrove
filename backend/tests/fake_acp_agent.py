@@ -15,7 +15,10 @@ from acp.schema import (
     AgentMessageChunk,
     AgentPlanUpdate,
     AgentThoughtChunk,
+    AvailableCommand,
+    AvailableCommandInput,
     AvailableCommandsUpdate,
+    ConfigOptionUpdate,
     ContentToolCallContent,
     CurrentModeUpdate,
     Cost,
@@ -75,6 +78,21 @@ EFFORT_CONFIG_OPTIONS = [
         options=[SessionConfigSelectOption(value=v, name=v) for v in EFFORT_TIERS],
     )
     for config_id in ("effort", "reasoning_effort")
+]
+ADVERTISED_COMMANDS = [
+    AvailableCommand(
+        name="review",
+        description="Review the current changes",
+        input=AvailableCommandInput.model_validate({"hint": "[focus]"}),
+    ),
+    AvailableCommand(name="compact", description="Compact the conversation"),
+]
+ADVERTISED_COMMANDS_B = [
+    *ADVERTISED_COMMANDS,
+    AvailableCommand(name="init", description="Write an AGENTS.md"),
+]
+OTHER_COMMANDS = [
+    AvailableCommand(name="other-session", description="Another session's command")
 ]
 
 # Prompt markers select per-turn behavior so one fake covers all branches.
@@ -201,9 +219,15 @@ class FakeAgent:
         )
         if SCENARIO == "crash_new_session":
             raise RuntimeError("simulated new_session failure")
+        session_id = f"fake-acp-session-{uuid4().hex}"
+        if SCENARIO in ("commands_before_new_session", "commands_waves"):
+            await self._advertise_commands(session_id, ADVERTISED_COMMANDS)
+        if SCENARIO == "commands_then_crash_new_session":
+            await self._advertise_commands(session_id, ADVERTISED_COMMANDS)
+            raise RuntimeError("simulated new_session failure")
         while NEW_SESSION_GATE and not os.path.exists(NEW_SESSION_GATE):
             await asyncio.sleep(0.05)
-        return NewSessionResponse(session_id=f"fake-acp-session-{uuid4().hex}")
+        return NewSessionResponse(session_id=session_id)
 
     async def load_session(
         self,
@@ -225,6 +249,8 @@ class FakeAgent:
         )
         if SCENARIO == "load_session_missing":
             raise RequestError.resource_not_found(session_id)
+        if SCENARIO == "commands_during_load":
+            await self._advertise_commands(session_id, ADVERTISED_COMMANDS)
         if SCENARIO == "load_session_replay" and self._client is not None:
             # Simulates an agent that replays prior history on resume — the
             # real client must mute these via handler.muted during load_session.
@@ -236,6 +262,18 @@ class FakeAgent:
                 ),
             )
         return LoadSessionResponse()
+
+    async def _advertise_commands(
+        self, session_id: str, commands: list[AvailableCommand]
+    ) -> None:
+        assert self._client is not None
+        await self._client.session_update(
+            session_id=session_id,
+            update=AvailableCommandsUpdate(
+                session_update="available_commands_update",
+                available_commands=commands,
+            ),
+        )
 
     async def list_sessions(
         self, cursor: str | None = None, cwd: str | None = None, **kwargs: Any
@@ -277,7 +315,10 @@ class FakeAgent:
         log_event({"event": "fork_session", "cwd": cwd, "session_id": session_id})
         if SCENARIO == "fork_session_error":
             raise RuntimeError("simulated fork_session failure")
-        return ForkSessionResponse(session_id=f"fake-acp-fork-{uuid4().hex}")
+        fork_id = f"fake-acp-fork-{uuid4().hex}"
+        if SCENARIO == "commands_before_new_session":
+            await self._advertise_commands(fork_id, OTHER_COMMANDS)
+        return ForkSessionResponse(session_id=fork_id)
 
     async def resume_session(
         self,
@@ -325,6 +366,9 @@ class FakeAgent:
 
         if text.startswith(TITLE_PROMPT_PREFIX):
             return await self._run_default_turn(session_id, text)
+        if SCENARIO == "commands_waves":
+            await self._advertise_commands(session_id, ADVERTISED_COMMANDS_B)
+            await self._advertise_commands("fake-acp-other-session", OTHER_COMMANDS)
         # Markers replayed in a provider-handoff transcript must not re-trigger.
         text = text.rpartition("</previous_conversation>")[2]
         if MARKER_CRASH_MID_PROMPT in text:
@@ -690,8 +734,8 @@ class FakeAgent:
         # "Unhandled ACP update type" fallthrough in client.py.
         await client.session_update(
             session_id=session_id,
-            update=AvailableCommandsUpdate(
-                session_update="available_commands_update", available_commands=[]
+            update=ConfigOptionUpdate(
+                session_update="config_option_update", config_options=[]
             ),
         )
         await client.session_update(

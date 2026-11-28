@@ -5,6 +5,7 @@ from uuid import UUID
 
 from app.constants import REDIS_KEY_USER_CHATS_LIVE
 from app.models.db_models.chat import Message
+from app.models.types import AgentKind
 from app.utils.cache import CacheError, cache_connection
 
 logger = logging.getLogger(__name__)
@@ -49,12 +50,19 @@ class ChannelRenamedEvent(TypedDict):
     name: str
 
 
+class SlashCommandsUpdatedEvent(TypedDict):
+    kind: Literal["slash_commands_updated"]
+    workspace_id: str
+    agent_kind: str
+
+
 ChatEvent = (
     ChatCreatedEvent
     | StreamStartedEvent
     | TitleUpdatedEvent
     | ChannelCreatedEvent
     | ChannelRenamedEvent
+    | SlashCommandsUpdatedEvent
 )
 
 
@@ -105,5 +113,18 @@ class ChatEventPublisher:
                 "permission_mode": permission_mode,
                 "selected_persona_name": selected_persona_name,
                 "checkpoint_id": str(checkpoint_id) if checkpoint_id else None,
+            },
+        )
+
+    @classmethod
+    async def publish_slash_commands_updated(
+        cls, user_id: UUID, workspace_id: UUID, agent_kind: AgentKind
+    ) -> None:
+        await cls.publish(
+            user_id,
+            {
+                "kind": "slash_commands_updated",
+                "workspace_id": str(workspace_id),
+                "agent_kind": agent_kind.value,
             },
         )

@@ -9,7 +9,7 @@ import { AGENT_LABELS, type Chat, type Model } from '@/types/chat.types';
 import type { SlashCommand } from '@/types/ui.types';
 
 const SIDE_QUESTION_COMMAND = /^\s*\/btw(?:\s+([\s\S]*))?$/;
-export const SIDE_QUESTION_SLASH_COMMAND: SlashCommand = {
+const SIDE_QUESTION_SLASH_COMMAND: SlashCommand = {
   value: '/btw',
   label: 'Btw',
   description: 'Ask a side question without interrupting this turn',
@@ -43,6 +43,13 @@ export function canForkChat(chat: Chat, chatModel: Model | undefined): boolean {
 
 export function canAskSideQuestion(chat: Chat | undefined, chatModel: Model | undefined): boolean {
   return !!chat && !chat.parent_chat_id && canForkChat(chat, chatModel);
+}
+
+export function withSideQuestionCommand(commands: SlashCommand[] | undefined): SlashCommand[] {
+  return [
+    SIDE_QUESTION_SLASH_COMMAND,
+    ...(commands ?? []).filter((command) => command.value !== SIDE_QUESTION_SLASH_COMMAND.value),
+  ];
 }
 
 export function sideQuestionIntent(

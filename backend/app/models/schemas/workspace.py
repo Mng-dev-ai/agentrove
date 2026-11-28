@@ -11,6 +11,7 @@ class BuiltinSlashCommand(BaseModel):
     value: str
     label: str
     description: str
+    hint: str | None = None
 
 
 class WorkspaceCreate(BaseModel):

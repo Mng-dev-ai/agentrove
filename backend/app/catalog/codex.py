@@ -1,49 +1,6 @@
 from app.catalog.model_info import ModelInfo
 from app.models.types import AgentKind
 
-SLASH_COMMANDS: list[dict[str, str]] = [
-    {
-        "value": "/review",
-        "label": "Review",
-        "description": "Review uncommitted changes, or review with custom instructions",
-    },
-    {
-        "value": "/review-branch",
-        "label": "Review Branch",
-        "description": "Review changes relative to a base branch",
-    },
-    {
-        "value": "/review-commit",
-        "label": "Review Commit",
-        "description": "Review a specific commit",
-    },
-    {
-        "value": "/compact",
-        "label": "Compact",
-        "description": "Summarize conversation to avoid hitting the context limit",
-    },
-    {
-        "value": "/status",
-        "label": "Status",
-        "description": "Display session configuration and token usage",
-    },
-    {
-        "value": "/goal",
-        "label": "Goal",
-        "description": "Set, pause, resume, or clear a task goal",
-    },
-    {
-        "value": "/mcp",
-        "label": "MCP",
-        "description": "List configured Model Context Protocol (MCP) tools",
-    },
-    {
-        "value": "/skills",
-        "label": "Skills",
-        "description": "List available skills",
-    },
-]
-
 MODELS: dict[str, ModelInfo] = {
     # Codex CLI clamps model_context_window to its bundled catalog max — 272k for
     # these slugs — then sessions report ~95% of the resolved window (e.g. 258,400).
