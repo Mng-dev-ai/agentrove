@@ -111,7 +111,7 @@ export interface Chat {
   // Member chats belong to a channel and are only shown through it.
   channel_id: string | null;
   sub_thread_count: number;
-  session_agent_kind: AgentKind | null;
+  session_agent_kind: string | null;
   unread: boolean;
   last_model_id: string | null;
   last_permission_mode?: PermissionMode | null;
@@ -276,12 +276,17 @@ export function resolveAgentKind(
   return modelMap.get(modelId ?? '')?.agent_kind ?? getAgentKindForModelId(modelId);
 }
 
+function isAgentKind(value: string): value is AgentKind {
+  return Object.prototype.hasOwnProperty.call(AGENT_LABELS, value);
+}
+
 export function resolveChatAgentKind(
   modelMap: ReadonlyMap<string, Model>,
-  sessionAgentKind: AgentKind | null | undefined,
+  sessionAgentKind: string | null | undefined,
   modelId: string | null | undefined,
 ): AgentKind | null {
-  return sessionAgentKind ?? (modelId ? resolveAgentKind(modelMap, modelId) : null);
+  if (sessionAgentKind) return isAgentKind(sessionAgentKind) ? sessionAgentKind : null;
+  return modelId ? resolveAgentKind(modelMap, modelId) : null;
 }
 
 export function supportsPersona(model: Model | undefined, agentKind: AgentKind): boolean {
