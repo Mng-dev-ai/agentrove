@@ -1,8 +1,7 @@
 // Color token system.
 //
-// Layer 1 — raw RGB channel vars (--surface, --surface-dark, ...) defined in color-tokens
-// below. These are the SAME vars the data-palette override CSS (generated from
-// src/styles/palettes.ts) re-themes, so palettes keep working with zero changes.
+// Layer 1 — raw RGB channel vars (--surface, --surface-dark, ...). The base light/dark
+// sets and the data-palette overrides are both generated from src/styles/palettes.ts.
 //
 // Layer 2 — semantic theme vars (--theme-*) that resolve to the light or dark channel
 // set based on :root[data-theme]. Components ONLY ever use --theme-* (via var() or the
@@ -161,34 +160,9 @@ $theme-tokens: (
   :root {
     color-scheme: light;
 
-    // Raw channel sets — light + dark both always defined; data-palette overrides
-    // (build-generated) re-theme these without touching any component.
-    --surface: 245 245 245;
-    --surface-secondary: 249 249 249;
-    --surface-tertiary: 243 243 243;
-    --surface-hover: 224 224 224;
-    --surface-active: 216 216 216;
-    --border: 226 226 226;
-    --border-secondary: 209 209 209;
-    --border-hover: 154 154 154;
-    --text-primary: 15 23 42;
-    --text-secondary: 71 85 105;
-    --text-tertiary: 100 116 139;
-    --text-quaternary: 128 140 159;
+    // The --surface*/--border*/--text-* channel sets are generated from
+    // src/styles/palettes.ts (virtual:palette-overrides.css).
     --token-highlight: 180 83 9;
-
-    --surface-dark: 17 17 17;
-    --surface-dark-secondary: 20 20 20;
-    --surface-dark-tertiary: 30 30 30;
-    --surface-dark-hover: 40 40 40;
-    --surface-dark-active: 50 50 50;
-    --border-dark: 42 42 42;
-    --border-dark-secondary: 51 51 51;
-    --border-dark-hover: 64 64 64;
-    --text-dark-primary: 255 255 255;
-    --text-dark-secondary: 224 224 224;
-    --text-dark-tertiary: 192 192 192;
-    --text-dark-quaternary: 160 160 160;
     --token-dark-highlight: 255 184 99;
 
     // macOS traffic lights (desktop title bar only)

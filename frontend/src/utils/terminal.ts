@@ -1,18 +1,12 @@
 import type { ITerminalOptions } from '@xterm/xterm';
 import type { ISearchDecorationOptions } from '@xterm/addon-search';
 import type { Palette } from '@/types/ui.types';
-import { CUSTOM_PALETTE_TOKENS, DARK_PALETTES } from '@/utils/theme';
+import { BASE_TERMINAL_FOREGROUNDS } from '@/styles/palettes';
+import { DARK_PALETTES, PALETTE_TOKENS } from '@/utils/theme';
 
 const TERMINAL_KEY_PREFIX = 'terminal:';
 // Older releases stored pre-chat terminals under this scope; their keys outlive the page.
 export const LANDING_TERMINAL_SCOPE_PREFIX = 'landing-';
-
-// xterm paints its own canvas, so it can't read surface-secondary CSS vars.
-// Light/dark shades mirrored from globals.css; custom palettes use shared tokens.
-const BASE_SURFACE = {
-  light: { background: '#f9f9f9', foreground: '#27272a' },
-  dark: { background: '#141414', foreground: '#e4e4e7' },
-} as const;
 
 // Built-in ANSI 16 assumes dark bg — light canvas makes white/yellow near-invisible.
 // Light palettes use VS Code Light+; dark keeps xterm defaults.
@@ -35,15 +29,14 @@ const LIGHT_ANSI = {
   brightWhite: '#a5a5a5',
 } as const;
 
-function paletteSurface(palette: Palette): { background: string; foreground: string } {
-  if (palette === 'light' || palette === 'dark') return BASE_SURFACE[palette];
-  const t = CUSTOM_PALETTE_TOKENS[palette];
-  return { background: t.surfaceSecondary, foreground: t.textPrimary };
-}
-
 export const buildTerminalTheme = (palette: Palette): ITerminalOptions['theme'] => {
   const isDark = DARK_PALETTES.has(palette);
-  const { background, foreground } = paletteSurface(palette);
+  // xterm paints its own canvas, so it can't read surface-secondary CSS vars.
+  const background = PALETTE_TOKENS[palette].surfaceSecondary;
+  const foreground =
+    palette === 'light' || palette === 'dark'
+      ? BASE_TERMINAL_FOREGROUNDS[palette]
+      : PALETTE_TOKENS[palette].textPrimary;
   return {
     background,
     foreground,

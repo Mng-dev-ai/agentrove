@@ -13,6 +13,7 @@ import type {
   WorkspaceLayout,
   LastThread,
   TranscriptWidth,
+  Palette,
 } from '@/types/ui.types';
 import { MAX_CHAT_PANES } from '@/types/ui.types';
 import type { DiffMode } from '@/types/sandbox.types';
@@ -35,9 +36,10 @@ import {
   type SidebarActivityKind,
   type SidebarFilters,
 } from '@/store/sidebarFilters';
-import { DARK_PALETTES, THEME_CYCLE, getThemeMeta } from '@/utils/theme';
+import { DARK_PALETTES, PALETTE_TOKENS, THEME_CYCLE, getThemeMeta } from '@/utils/theme';
 
 const SIDEBAR_SECTIONS = ['pinned', 'recents'] as const;
+const PALETTE_KEYS: readonly string[] = Object.keys(PALETTE_TOKENS);
 export const MIN_SIDEBAR_WIDTH = 220;
 export const MAX_SIDEBAR_WIDTH = 560;
 export const DEFAULT_SIDEBAR_WIDTH = 300;
@@ -291,6 +293,10 @@ type SessionPanelState = Pick<
 >;
 
 type ThemeSlots = Pick<ThemeState, 'lightTheme' | 'darkTheme'>;
+
+function isPalette(value: string | undefined): value is Palette {
+  return value !== undefined && PALETTE_KEYS.includes(value);
+}
 
 // An explicitly chosen concrete theme is the user's pick for its base.
 function slotFor(theme: Theme): Partial<ThemeSlots> {
@@ -902,6 +908,11 @@ export const useUIStore = create<UIStoreState>()(
         return {
           ...current,
           ...stored,
+          // Stored themes can name palettes this build doesn't ship (e.g. after a rollback)
+          theme:
+            stored?.theme === 'system' || isPalette(stored?.theme) ? stored.theme : current.theme,
+          lightTheme: isPalette(stored?.lightTheme) ? stored.lightTheme : current.lightTheme,
+          darkTheme: isPalette(stored?.darkTheme) ? stored.darkTheme : current.darkTheme,
           sidebarFilters: { ...EMPTY_SIDEBAR_FILTERS, ...stored?.sidebarFilters },
           // Stored state can name sections the sidebar no longer has
           collapsedSidebarSections: ((stored?.collapsedSidebarSections ?? []) as string[]).filter(

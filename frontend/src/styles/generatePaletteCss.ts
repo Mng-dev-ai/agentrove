@@ -1,5 +1,5 @@
 import type { PaletteDef } from './palettes';
-import { PALETTES } from './palettes';
+import { BASE_PALETTES, PALETTES } from './palettes';
 
 // Color fields of PaletteDef mapped to their CSS custom-property name (light-base form).
 // Dark-base palettes insert `-dark` after the first segment: surface → surface-dark,
@@ -51,18 +51,20 @@ const toDarkVar = (name: string): string => {
   return i === -1 ? `${name}-dark` : `${name.slice(0, i)}-dark${name.slice(i)}`;
 };
 
-// Emit the `:root[data-palette=...]` override blocks from the hex source of truth —
-// the single producer of the RGB-channel CSS the components consume.
-export function generatePaletteCss(): string {
-  const blocks = (Object.keys(PALETTES) as (keyof typeof PALETTES)[]).map((name) => {
-    const def = PALETTES[name];
-    const lines = COLOR_FIELDS.map((field) => {
-      const cssVar = def.base === 'dark' ? toDarkVar(VAR_NAMES[field]) : VAR_NAMES[field];
-      return `  --${cssVar}: ${hexToChannels(def[field])};`;
-    });
-    return `:root[data-palette='${name}'] {\n${lines.join('\n')}\n}`;
+const paletteLines = (def: PaletteDef): string[] =>
+  COLOR_FIELDS.map((field) => {
+    const cssVar = def.base === 'dark' ? toDarkVar(VAR_NAMES[field]) : VAR_NAMES[field];
+    return `  --${cssVar}: ${hexToChannels(def[field])};`;
   });
-  return `${blocks.join('\n\n')}\n`;
+
+// Emit the base `:root` channels and the `:root[data-palette=...]` override blocks from
+// the hex source of truth — the single producer of the RGB-channel CSS components consume.
+export function generatePaletteCss(): string {
+  const base = [...paletteLines(BASE_PALETTES.light), ...paletteLines(BASE_PALETTES.dark)];
+  const blocks = (Object.keys(PALETTES) as (keyof typeof PALETTES)[]).map(
+    (name) => `:root[data-palette='${name}'] {\n${paletteLines(PALETTES[name]).join('\n')}\n}`,
+  );
+  return `${[`:root {\n${base.join('\n')}\n}`, ...blocks].join('\n\n')}\n`;
 }
 
 export function generateDiffPaletteCss(): string {

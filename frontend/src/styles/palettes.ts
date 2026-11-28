@@ -1,4 +1,4 @@
-// Single source of truth for the custom-palette colors. Pure data (hex) with no runtime
+// Single source of truth for the base and custom-palette colors. Pure data (hex) with no runtime
 // deps AND no app path aliases (`@/…`): vite.config imports this file, which pulls it into
 // the Node tsconfig (tsconfig.node.json) that has no alias resolution. So the key type is
 // declared locally instead of importing CustomPalette from theme.ts — theme.ts cross-checks
@@ -65,6 +65,45 @@ export interface PaletteDef {
   textTertiary: string;
   textQuaternary: string;
 }
+
+export const BASE_PALETTES: Record<'light' | 'dark', PaletteDef> = {
+  light: {
+    base: 'light',
+    surface: '#f5f5f5',
+    surfaceSecondary: '#f9f9f9',
+    surfaceTertiary: '#f3f3f3',
+    surfaceHover: '#e0e0e0',
+    surfaceActive: '#d8d8d8',
+    border: '#e2e2e2',
+    borderSecondary: '#d1d1d1',
+    borderHover: '#9a9a9a',
+    textPrimary: '#0f172a',
+    textSecondary: '#475569',
+    textTertiary: '#64748b',
+    textQuaternary: '#808c9f',
+  },
+  dark: {
+    base: 'dark',
+    surface: '#111111',
+    surfaceSecondary: '#141414',
+    surfaceTertiary: '#1e1e1e',
+    surfaceHover: '#282828',
+    surfaceActive: '#323232',
+    border: '#2a2a2a',
+    borderSecondary: '#333333',
+    borderHover: '#404040',
+    textPrimary: '#ffffff',
+    textSecondary: '#e0e0e0',
+    textTertiary: '#c0c0c0',
+    textQuaternary: '#a0a0a0',
+  },
+};
+
+// The base terminals use a softer foreground than textPrimary; custom palettes use textPrimary.
+export const BASE_TERMINAL_FOREGROUNDS: Record<'light' | 'dark', string> = {
+  light: '#27272a',
+  dark: '#e4e4e7',
+};
 
 export const PALETTES: Record<PaletteKey, PaletteDef> = {
   dim: {
