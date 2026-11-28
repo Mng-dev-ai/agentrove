@@ -688,6 +688,27 @@ async def test_due_automation_is_disabled_when_its_workspace_was_deleted(
     assert (await db_session.scalars(select(Chat))).all() == []
 
 
+async def test_due_channel_automation_is_disabled_when_its_workspace_was_deleted(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    automation = await add_due_automation(
+        db_session, user, workspace, channel_members=NEW_CHANNEL_MEMBERS
+    )
+    workspace.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    await AutomationService(FakeChatService()).run_due_automations()
+
+    await db_session.refresh(automation)
+    assert automation.enabled is False
+    assert (await db_session.scalars(select(Channel))).all() == []
+
+
 async def test_due_automation_on_a_retired_model_is_disabled_after_one_slot(
     db_session: AsyncSession,
     create_user: UserFactory,
