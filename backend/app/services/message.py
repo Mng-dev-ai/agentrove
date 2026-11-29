@@ -21,11 +21,16 @@ from app.models.schemas.pagination import CursorPaginatedResponse
 from app.models.types import MessageAttachmentDict
 from app.services.db import BaseDbService, SessionFactoryType
 from app.services.exceptions import ErrorCode, MessageException
+from app.services.streaming.types import (
+    SNAPSHOT_EVENT_KINDS,
+    StreamSnapshotAccumulator,
+)
 from app.utils.attachment_urls import AttachmentURL
 from app.utils.cursor import Cursor, InvalidCursorError
 
 logger = logging.getLogger(__name__)
 OMITTED_TOOL_KEYS = ("result", "images")
+EVENT_REPLAY_PAGE_SIZE = 500
 
 
 class MessageService(BaseDbService[Message]):
@@ -523,6 +528,27 @@ class MessageService(BaseDbService[Message]):
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    @classmethod
+    async def fold_past_checkpoint(
+        cls, db: AsyncSession, message: Message
+    ) -> tuple[StreamSnapshotAccumulator, int]:
+        # Checkpoints lag the event log; fold committed events past the
+        # checkpoint into its render.
+        snapshot = StreamSnapshotAccumulator.from_render(
+            message.content_render.get("events", [])
+        )
+        last_seq = message.last_seq
+        while True:
+            page = await cls.read_message_events_after_seq(
+                db, message.id, last_seq, EVENT_REPLAY_PAGE_SIZE
+            )
+            for event in page:
+                if event.event_type in SNAPSHOT_EVENT_KINDS:
+                    snapshot.add_event(event.event_type, event.render_payload)
+                last_seq = event.seq
+            if len(page) < EVENT_REPLAY_PAGE_SIZE:
+                return snapshot, last_seq
 
     async def get_permission_requests(
         self, message_id: UUID, request_ids: list[str]

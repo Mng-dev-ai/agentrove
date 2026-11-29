@@ -1,30 +1,20 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
-from functools import partial
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.constants import REDIS_KEY_USER_STREAMS_LIVE
-from app.models.db_models.chat import Message, MessageEvent
+from app.models.db_models.chat import Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.services.db import SessionFactoryType
 from app.services.message import MessageService
-from app.services.streaming.types import (
-    SNAPSHOT_EVENT_KINDS,
-    StreamEnvelope,
-    StreamSnapshotAccumulator,
-)
+from app.services.streaming.types import StreamEnvelope, StreamSnapshotAccumulator
 from app.utils.cache import CacheError, cache_connection
 
 logger = logging.getLogger(__name__)
-
-EVENT_REPLAY_PAGE_SIZE = 500
-
-EventPageReader = Callable[[int, int], Awaitable[list[MessageEvent]]]
 
 
 class DeadStreamRecovery:
@@ -84,10 +74,10 @@ class DeadStreamRecovery:
             message = await message_service.get_message(message_uuid)
             if not message:
                 return
-            snapshot, last_seq = await DeadStreamRecovery.fold_past_checkpoint(
-                message,
-                partial(message_service.get_message_events_after_seq, message.id),
-            )
+            async with message_service.session_factory() as db:
+                snapshot, last_seq = await MessageService.fold_past_checkpoint(
+                    db, message
+                )
             content_text = snapshot.content_text
             content_render = snapshot.to_render()
             if error_message is not None:
@@ -127,25 +117,6 @@ class DeadStreamRecovery:
                 assistant_message_id,
                 stream_status.value,
             )
-
-    @staticmethod
-    async def fold_past_checkpoint(
-        message: Message, read_page: EventPageReader
-    ) -> tuple[StreamSnapshotAccumulator, int]:
-        # Checkpoints lag the event log; fold committed events past the
-        # checkpoint into its render.
-        snapshot = StreamSnapshotAccumulator.from_render(
-            message.content_render.get("events", [])
-        )
-        last_seq = message.last_seq
-        while True:
-            page = await read_page(last_seq, EVENT_REPLAY_PAGE_SIZE)
-            for event in page:
-                if event.event_type in SNAPSHOT_EVENT_KINDS:
-                    snapshot.add_event(event.event_type, event.render_payload)
-                last_seq = event.seq
-            if len(page) < EVENT_REPLAY_PAGE_SIZE:
-                return snapshot, last_seq
 
     @staticmethod
     async def _emit_terminal_for_dead_stream(

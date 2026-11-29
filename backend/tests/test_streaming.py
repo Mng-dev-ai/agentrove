@@ -38,7 +38,7 @@ from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.sandbox_providers.types import CommandResult
 from app.services.streaming import event_log as event_log_module
-from app.services.streaming import recovery as recovery_module
+from app.services import message as message_module
 from app.services.streaming import runtime as runtime_module
 from app.services.streaming.event_log import StreamEventLog
 from app.services.streaming.recovery import DeadStreamRecovery
@@ -2157,7 +2157,7 @@ async def test_reconcile_folds_events_past_stale_checkpoint(
 ) -> None:
     # Checkpoints lag the event log; recovery must keep committed output past
     # the checkpoint across replay pages before the terminal prune drops it.
-    monkeypatch.setattr(recovery_module, "EVENT_REPLAY_PAGE_SIZE", 2)
+    monkeypatch.setattr(message_module, "EVENT_REPLAY_PAGE_SIZE", 2)
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
