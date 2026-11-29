@@ -30,7 +30,6 @@ function catchUpPage(channelId: string) {
 async function recoverTurns(channelId: string, generation: number, isCancelled: () => boolean) {
   const accepted = useChannelStore.getState().activity[channelId];
   if (!accepted) return;
-  useChannelTurnStore.getState().dropIdle(channelId, accepted.member_ids);
   const withTurn = new Set(
     Object.values(useChannelTurnStore.getState().turns)
       .filter((turn) => turn.channelId === channelId)

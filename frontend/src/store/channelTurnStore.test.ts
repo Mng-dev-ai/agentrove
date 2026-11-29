@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useChannelStore } from './channelStore';
 import { useChannelTurnStore } from './channelTurnStore';
 import { makeMessage } from '@/test/fixtures';
-import type { ChannelMember } from '@/types/channel.types';
+import type { ChannelMember, ChannelMessage } from '@/types/channel.types';
 import type { StreamEnvelope } from '@/types/stream.types';
 
 const CH = 'ch1';
@@ -56,6 +57,32 @@ const inProgress = (id: string, lastSeq: number, seedText: string) =>
     content_render: { events: [{ type: 'assistant_text', text: seedText }] },
   });
 
+const acceptActivity = (version: number, memberIds: string[]) =>
+  useChannelStore.getState().syncActivity(CH, {
+    epoch: 'e1',
+    version,
+    member_ids: memberIds,
+    waiting_member_ids: [],
+    retrying_member_ids: [],
+  });
+
+const finishedRow = (sourceMessageId: string): ChannelMessage => ({
+  id: 'r1',
+  channel_id: CH,
+  seq: 2,
+  version: 2,
+  author_type: 'agent',
+  member_id: MEMBER.id,
+  source_message_id: sourceMessageId,
+  content: 'Done',
+  status: 'completed',
+  audience: null,
+  attachments: [],
+  tool_call_count: 0,
+  duration_ms: null,
+  created_at: '2026-01-01T00:00:00Z',
+});
+
 describe('channelTurnStore', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -63,6 +90,7 @@ describe('channelTurnStore', () => {
   });
   afterEach(() => {
     store().unregister(CH);
+    useChannelStore.setState({ channels: {}, activity: {} });
     vi.useRealTimers();
   });
 
@@ -134,5 +162,33 @@ describe('channelTurnStore', () => {
     store().settleRecovery(CH, generation);
 
     expect(turn()?.messageId).toBe('a2');
+  });
+
+  it('opens no turn when the member passed while its seed was in flight', () => {
+    useChannelStore.getState().holdChannel(CH);
+    acceptActivity(1, [MEMBER.id]);
+    const generation = store().beginRecovery(CH);
+    store().apply(complete('a1', 6));
+    acceptActivity(2, []);
+    store().seed(CH, generation, MEMBER.id, inProgress('a1', 5, 'S'));
+
+    expect(turn()).toBeUndefined();
+  });
+
+  it('opens no turn from a seed whose row already settled', () => {
+    useChannelStore.getState().holdChannel(CH);
+    const generation = store().beginRecovery(CH);
+    useChannelStore.getState().mergeMessages(CH, [finishedRow('a1')]);
+    store().seed(CH, generation, MEMBER.id, inProgress('a1', 5, 'S'));
+
+    expect(turn()).toBeUndefined();
+  });
+
+  it('drops a rowless turn when activity is accepted through REST', () => {
+    acceptActivity(1, [MEMBER.id]);
+    store().apply(started('a1', 1));
+    acceptActivity(2, []);
+
+    expect(turn()).toBeUndefined();
   });
 });

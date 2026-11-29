@@ -10,11 +10,8 @@ const TRACE_EVENT_TYPES = new Set([
 ]);
 
 // Replays the channel engine's segment rule: the first text after a tool_started
-// restarts the post, so a channel row's content is the text since the last reset.
-export function memberTurnSplit(events: readonly AssistantStreamEvent[]): {
-  trace: AssistantStreamEvent[];
-  post: AssistantStreamEvent[];
-} {
+// restarts the post (the row's content), which is left out of the trace.
+export function memberTurnTrace(events: readonly AssistantStreamEvent[]): AssistantStreamEvent[] {
   let post: AssistantStreamEvent[] = [];
   let resetSegment = false;
   for (const event of events) {
@@ -29,8 +26,5 @@ export function memberTurnSplit(events: readonly AssistantStreamEvent[]): {
     }
   }
   const inPost = new Set(post);
-  return {
-    trace: events.filter((event) => TRACE_EVENT_TYPES.has(event.type) && !inPost.has(event)),
-    post,
-  };
+  return events.filter((event) => TRACE_EVENT_TYPES.has(event.type) && !inPost.has(event));
 }

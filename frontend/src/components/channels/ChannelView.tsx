@@ -73,7 +73,7 @@ import { ChatCopiedMessageProvider } from '@/contexts/ChatCopiedMessageContext';
 import { SetChatInputMessageContext } from '@/contexts/ChatInputMessageContextDefinition';
 import { ChannelComposer } from './ChannelComposer';
 import { channelMentionHandles } from './memberDraft';
-import { memberTurnSplit } from './memberTurn';
+import { memberTurnTrace } from './memberTurn';
 import styles from './ChannelView.module.scss';
 
 const EMPTY_ELICITATIONS: ChannelElicitationRequest[] = [];
@@ -100,7 +100,7 @@ function ChannelMessageActivity({
   durationMs,
 }: ChannelMessageActivityProps) {
   const { data, isPending, isError } = useChannelMessageActivityQuery(channelId, messageId);
-  const events = useMemo(() => data && memberTurnSplit(data.content_render.events).trace, [data]);
+  const events = useMemo(() => data && memberTurnTrace(data.content_render.events), [data]);
 
   if (isError) return <p className={styles['activity-unavailable']}>Activity unavailable</p>;
   if (isPending || !events) return <ToolPlaceholder />;
@@ -142,7 +142,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
   const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
-  const trace = useMemo(() => turn && memberTurnSplit(turn.events).trace, [turn]);
+  const trace = useMemo(() => turn && memberTurnTrace(turn.events), [turn]);
   const createdAt = message ? message.created_at : new Date(turn.startedAt).toISOString();
 
   return (

@@ -207,7 +207,6 @@ class StreamService {
           parsed.kind === 'channel_member_activity' &&
           useChannelStore.getState().activity[parsed.channelId] === parsed.payload
         ) {
-          useChannelTurnStore.getState().dropIdle(parsed.channelId, parsed.payload.member_ids);
           if (parsed.payload.asked) {
             this.channelNoticeListener?.({
               kind: 'channel_asked',

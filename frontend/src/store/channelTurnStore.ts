@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { envelopeToRenderEvent } from '@/hooks/stream/envelopeTranslation';
+import { useChannelStore } from '@/store/channelStore';
 import type { ChannelMember } from '@/types/channel.types';
 import type { AssistantStreamEvent, Message } from '@/types/chat.types';
 import type { StreamEnvelope } from '@/types/stream.types';
@@ -29,7 +30,6 @@ interface ChannelTurnState {
   seed: (channelId: string, generation: number, memberId: string, message: Message | null) => void;
   settleRecovery: (channelId: string, generation: number) => void;
   drop: (chatId: string) => void;
-  dropIdle: (channelId: string, activeMemberIds: readonly string[]) => void;
 }
 
 interface LiveTurn {
@@ -63,6 +63,13 @@ function channelChatIds(channelId: string): string[] {
   return [...live.values()]
     .filter((entry) => entry.turn.channelId === channelId)
     .map((entry) => entry.turn.chatId);
+}
+
+function hasSettledRow(channelId: string, messageId: string): boolean {
+  const messages = useChannelStore.getState().channels[channelId]?.messages ?? {};
+  return Object.values(messages).some(
+    (row) => row.source_message_id === messageId && row.status !== 'streaming',
+  );
 }
 
 function withoutChats(
@@ -193,11 +200,17 @@ export const useChannelTurnStore = create<ChannelTurnState>((set, get) => {
       const chatId = [...owners].find(
         ([, owner]) => owner.channelId === channelId && owner.memberId === memberId,
       )?.[0];
-      if (recovery?.generation !== generation || !chatId) return;
+      if (recovery?.generation !== generation || !chatId || !recovery.pending.has(chatId)) return;
       const held = recovery.held.get(chatId) ?? [];
       recovery.pending.delete(chatId);
       recovery.held.delete(chatId);
-      if (live.has(chatId) || message?.stream_status !== 'in_progress') return;
+      if (
+        live.has(chatId) ||
+        message?.stream_status !== 'in_progress' ||
+        hasSettledRow(channelId, message.id)
+      ) {
+        return;
+      }
       open(
         {
           channelId,
@@ -221,14 +234,28 @@ export const useChannelTurnStore = create<ChannelTurnState>((set, get) => {
     },
 
     drop: (chatId) => removeTurns([chatId]),
-
-    dropIdle: (channelId, activeMemberIds) => {
-      const active = new Set(activeMemberIds);
-      removeTurns(
-        [...live.values()]
-          .filter((entry) => entry.turn.channelId === channelId && !active.has(entry.turn.memberId))
-          .map((entry) => entry.turn.chatId),
-      );
-    },
   };
+});
+
+// Turns follow the activity the channel store accepted, whichever path (SSE or REST) wrote it.
+function dropIdle(channelId: string, activeMemberIds: readonly string[]) {
+  const active = new Set(activeMemberIds);
+  const recovery = recoveries.get(channelId);
+  for (const [chatId, owner] of owners) {
+    if (owner.channelId !== channelId || active.has(owner.memberId)) continue;
+    recovery?.pending.delete(chatId);
+    recovery?.held.delete(chatId);
+  }
+  for (const { turn } of [...live.values()]) {
+    if (turn.channelId === channelId && !active.has(turn.memberId)) {
+      useChannelTurnStore.getState().drop(turn.chatId);
+    }
+  }
+}
+
+useChannelStore.subscribe((state, previous) => {
+  if (state.activity === previous.activity) return;
+  for (const [channelId, activity] of Object.entries(state.activity)) {
+    if (activity !== previous.activity[channelId]) dropIdle(channelId, activity.member_ids);
+  }
 });
