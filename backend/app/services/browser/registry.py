@@ -228,8 +228,7 @@ class BrowserSandbox:
             return
         self.wanted_viewport = {"width": width, "height": height}
         if self.worker is None:
-            if not self._start_lock.locked():
-                self._spawn(self._start_quietly())
+            self._spawn(self._start_quietly())
             return
         if self.wanted_viewport != self.viewport:
             await self.user_input(

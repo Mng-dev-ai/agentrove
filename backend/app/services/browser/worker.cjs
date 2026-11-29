@@ -8,6 +8,7 @@ const CONSOLE_ENTRIES = 100;
 const CONSOLE_BYTES = 64 * 1024;
 const CONSOLE_TEXT_LIMIT = 2000;
 const ACTION_TIMEOUT_MS = 10000;
+const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
 const MUTATING_OPS = new Set(['navigate', 'back', 'forward', 'reload', 'act', 'input', 'tab', 'dialog']);
 
 function loadPlaywright() {
@@ -315,6 +316,7 @@ class Browser {
           x: request.x,
           y: request.y,
           button: request.button || 'none',
+          buttons: request.action === 'up' ? 0 : BUTTON_BITS[request.button] || 0,
           clickCount: request.clickCount || 0,
           modifiers,
         });
