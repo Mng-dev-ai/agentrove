@@ -36,6 +36,7 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
         source_message_id: UUID | None = None,
         tool_call_count: int = 0,
         has_render_ui: bool = False,
+        has_thinking: bool = False,
         *,
         device_ids: frozenset[UUID],
     ) -> ChannelMessage:
@@ -64,6 +65,7 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
                 source_message_id=source_message_id,
                 tool_call_count=tool_call_count,
                 has_render_ui=has_render_ui,
+                has_thinking=has_thinking,
                 content=content,
                 status="streaming" if member_id else "completed",
                 audience=None
@@ -159,6 +161,7 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
                 version=message.version,
                 tool_call_count=message.tool_call_count,
                 has_render_ui=message.has_render_ui,
+                has_thinking=message.has_thinking,
                 duration_ms=message.duration_ms,
                 audience=message.audience,
             )

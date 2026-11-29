@@ -100,6 +100,14 @@ async def message_activity(
     return await channel_service.activity(channel, message_id)
 
 
+@router.get("/{channel_id}/members/{member_id}/turn", response_model=MessageSchema)
+async def member_turn(
+    channel_id: UUID, member_id: UUID, user: User = Depends(get_current_user)
+) -> MessageSchema:
+    channel = await channel_service.get(channel_id, user)
+    return await channel_service.member_turn(channel, member_id)
+
+
 @router.post(
     "/{channel_id}/messages", response_model=ChannelMessageRead, status_code=201
 )

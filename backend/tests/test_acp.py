@@ -1932,6 +1932,69 @@ async def test_unanswered_channel_member_question_is_declined_on_timeout(
     await client.delete(f"/api/v1/channels/{channel_id}", headers=headers)
 
 
+async def test_channel_member_turn_is_published_on_the_users_live_feed(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.1)
+    headers, workspace = auth_workspace
+    channel = await client.post(
+        "/api/v1/channels",
+        json={
+            "name": "Review",
+            "workspace_id": str(workspace.id),
+            "members": [{"model_id": "sonnet", "display_name": "alice"}],
+        },
+        headers=headers,
+    )
+    assert channel.status_code == 201, channel.text
+    channel_id = channel.json()["id"]
+    [member] = channel.json()["members"]
+    pubsub = endpoint_cache.store.pubsub()
+    live_key = REDIS_KEY_USER_STREAMS_LIVE.format(user_id=workspace.user_id)
+    await pubsub.subscribe(live_key)
+    posted = await client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        data={"content": "look into it"},
+        headers=headers,
+    )
+    assert posted.status_code == 201, posted.text
+
+    envelopes: list[dict[str, Any]] = []
+    deadline = time.monotonic() + 10
+    while not envelopes or envelopes[-1]["kind"] not in (
+        "complete",
+        "cancelled",
+        "error",
+    ):
+        assert time.monotonic() < deadline, envelopes
+        published = await pubsub.get_message(timeout=0.25)
+        if published is None:
+            continue
+        envelope = json.loads(published["data"])
+        if envelope.get("chatId") == member["chat_id"]:
+            envelopes.append(envelope)
+    await pubsub.unsubscribe(live_key)
+    await wait_for_channel_activity(
+        client, headers, channel_id, lambda activity: not activity["member_ids"]
+    )
+
+    async with SessionLocal() as db:
+        last_event_seq = await db.scalar(
+            select(Chat.last_event_seq).where(Chat.id == UUID(member["chat_id"]))
+        )
+    seqs = [envelope["seq"] for envelope in envelopes]
+    assert envelopes[0]["kind"] == "stream_started"
+    assert seqs == list(range(seqs[0], last_event_seq + 1))
+    assert {"assistant_thinking", "tool_started", "assistant_text"} <= {
+        envelope["kind"] for envelope in envelopes
+    }
+    await client.delete(f"/api/v1/channels/{channel_id}", headers=headers)
+
+
 @pytest.mark.parametrize(
     "option_id,expect_response",
     [

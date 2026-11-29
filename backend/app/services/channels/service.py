@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,6 +17,7 @@ from app.models.db_models.channel import (
     ChannelMessage,
 )
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
+from app.models.db_models.enums import MessageRole
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.channel import (
@@ -48,6 +49,7 @@ from app.services.storage import StorageService
 from app.services.chat import SEARCH_MAX_ROWS, ChatService
 from app.services.chat_events import ChatEventPublisher
 from app.services.db import BaseDbService
+from app.services.message import MessageService
 from app.services.exceptions import (
     ChannelException,
     ChatException,
@@ -427,6 +429,36 @@ class ChannelService(BaseDbService[Channel]):
             response: MessageSchema = MessageSchema.model_validate(message)
             response.checkpoint_id = checkpoint_id
             return response
+
+    async def member_turn(self, channel: Channel, member_id: UUID) -> MessageSchema:
+        member = next(
+            (member for member in channel.all_members if member.id == member_id),
+            None,
+        )
+        if member is None:
+            raise ChannelException("Channel member not found", status_code=404)
+        async with self.session_factory() as db:
+            # One read snapshot: a finalize between the message read and the
+            # event reads would prune events the checkpoint does not hold yet.
+            await db.execute(text("BEGIN"))
+            message = await db.scalar(
+                select(Message)
+                .options(selectinload(Message.attachments))
+                .where(
+                    Message.chat_id == member.chat_id,
+                    Message.role == MessageRole.ASSISTANT,
+                    Message.deleted_at.is_(None),
+                )
+                .order_by(Message.created_at.desc())
+                .limit(1)
+            )
+            if message is None:
+                raise ChannelException("Member turn not found", status_code=404)
+            snapshot, last_seq = await MessageService.fold_past_checkpoint(db, message)
+            response: MessageSchema = MessageSchema.model_validate(message)
+        response.content_render = snapshot.to_render()
+        response.last_seq = last_seq
+        return response
 
     def read(self, channel: Channel) -> ChannelRead:
         state = self.engine.state(channel)

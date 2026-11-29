@@ -14,12 +14,13 @@ import uvicorn
 from acp.schema import PermissionOption, ToolCallStart, ToolCallUpdate, UsageUpdate
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import event as sa_event
+from sqlalchemy import event as sa_event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_QUEUE, REDIS_KEY_USER_STREAMS_LIVE
 from app.db.session import SessionLocal, engine
+from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, Message, MessageEvent
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.memory import Memory
@@ -29,6 +30,7 @@ from app.services.acp.client import AcpClientHandler
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.exceptions import ChatException
 from app.services.git import GitService
+from app.services.message import MessageService
 from app.services.sandbox import SandboxService
 from app.services.session_registry import session_registry
 from app.services.chat_events import ChatEventPublisher
@@ -36,8 +38,9 @@ from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.sandbox_providers.types import CommandResult
 from app.services.streaming import event_log as event_log_module
-from app.services.streaming import recovery as recovery_module
+from app.services import message as message_module
 from app.services.streaming import runtime as runtime_module
+from app.services.streaming.event_log import StreamEventLog
 from app.services.streaming.recovery import DeadStreamRecovery
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.streaming.scaffold import TurnScaffold
@@ -2154,7 +2157,7 @@ async def test_reconcile_folds_events_past_stale_checkpoint(
 ) -> None:
     # Checkpoints lag the event log; recovery must keep committed output past
     # the checkpoint across replay pages before the terminal prune drops it.
-    monkeypatch.setattr(recovery_module, "EVENT_REPLAY_PAGE_SIZE", 2)
+    monkeypatch.setattr(message_module, "EVENT_REPLAY_PAGE_SIZE", 2)
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -2210,6 +2213,105 @@ async def test_reconcile_folds_events_past_stale_checkpoint(
     assert [(e["event_type"], e["seq"]) for e in events_response.json()] == [
         ("cancelled", 7)
     ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload", "flushed"),
+    [
+        ("tool_started", {"tool": {"id": "grep", "status": "started"}}, True),
+        ("assistant_thinking", {"thinking": "Hmm"}, False),
+    ],
+)
+async def test_flush_snapshot_writes_tool_events_inside_the_debounce_window(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+    kind: Literal["tool_started", "assistant_thinking"],
+    payload: dict[str, Any],
+    flushed: bool,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = Message(
+        chat_id=chat.id,
+        role=MessageRole.ASSISTANT,
+        model_id=TEST_MODEL_ID,
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(message)
+    await db_session.commit()
+    pubsub = endpoint_cache.store.pubsub()
+    await pubsub.subscribe(REDIS_KEY_USER_STREAMS_LIVE.format(user_id=user.id))
+    event_log = StreamEventLog(
+        message_service=MessageService(session_factory=SessionLocal),
+        chat_id=chat.id,
+        assistant_message_id=str(message.id),
+        stream_id=uuid4(),
+        publish_user_id=str(user.id),
+        cache=endpoint_cache.store,
+    )
+
+    await event_log.append(kind, payload, apply_snapshot=True)
+    await event_log.flush_snapshot()
+
+    persisted = await db_session.scalars(
+        select(MessageEvent.event_type).where(MessageEvent.message_id == message.id)
+    )
+    assert list(persisted) == ([kind] if flushed else [])
+    published = await pubsub.get_message(timeout=0.1)
+    assert (published is not None) == flushed
+
+
+async def test_chat_events_after_seq_cover_channel_member_chats(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    channel = Channel(user_id=user.id, workspace_id=workspace.id, name="Review")
+    db_session.add(channel)
+    await db_session.flush()
+    chat = Chat(
+        title="alpha",
+        user_id=user.id,
+        workspace_id=workspace.id,
+        channel_id=channel.id,
+    )
+    db_session.add(chat)
+    await db_session.flush()
+    message = Message(
+        chat_id=chat.id,
+        role=MessageRole.ASSISTANT,
+        model_id=TEST_MODEL_ID,
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(message)
+    await db_session.flush()
+    stream_id = uuid4()
+    for seq in (1, 2, 3):
+        db_session.add(
+            MessageEvent(
+                chat_id=chat.id,
+                message_id=message.id,
+                stream_id=stream_id,
+                seq=seq,
+                event_type="assistant_text",
+                render_payload={"text": str(seq)},
+                audit_payload=None,
+            )
+        )
+    await db_session.commit()
+
+    events = await MessageService(
+        session_factory=SessionLocal
+    ).get_chat_events_after_seq(chat.id, 1)
+
+    assert [event.seq for event in events] == [2, 3]
 
 
 async def test_history_omits_tool_results_only_when_requested(

@@ -12,6 +12,7 @@ from app.models.db_models.enums import MessageStreamStatus
 from app.services.agent import StreamResult
 from app.services.message import MessageService
 from app.services.streaming.types import (
+    IMMEDIATE_FLUSH_EVENT_KINDS,
     SNAPSHOT_EVENT_KINDS,
     StreamEnvelope,
     StreamEnvelopeKind,
@@ -32,7 +33,7 @@ class StreamEventLog:
         chat_id: UUID,
         assistant_message_id: str | None,
         stream_id: UUID,
-        publish_user_id: str | None,
+        publish_user_id: str,
         cache: CacheStore,
     ) -> None:
         self._message_service = message_service
@@ -45,6 +46,7 @@ class StreamEventLog:
         self.snapshot = StreamSnapshotAccumulator()
         self._last_seq: int = 0
         self._pending_since_flush: int = 0
+        self._immediate_flush_pending: bool = False
         self._last_flush_at: float = time.monotonic()
         self._last_checkpoint_at: float = self._last_flush_at
         self._event_buffer: list[
@@ -67,6 +69,8 @@ class StreamEventLog:
             self._event_buffer.append((kind, frozen_payload, audit))
             self.snapshot.add_event(kind, frozen_payload)
             self._pending_since_flush += 1
+            if kind in IMMEDIATE_FLUSH_EVENT_KINDS:
+                self._immediate_flush_pending = True
             return None
 
         await self._flush_event_buffer()
@@ -105,6 +109,7 @@ class StreamEventLog:
             events=batch,
         )
         self._event_buffer = []
+        self._immediate_flush_pending = False
         self._last_seq = seq
 
         start_seq = seq - len(batch) + 1
@@ -129,7 +134,7 @@ class StreamEventLog:
     async def _publish_to_redis(self, events: list[str]) -> None:
         # Envelopes carry chatId, so all of a user's streams share one channel —
         # the multiplexed SSE feed subscribes once and routes client-side.
-        if self._publish_user_id is None or not events:
+        if not events:
             return
         channel = REDIS_KEY_USER_STREAMS_LIVE.format(user_id=self._publish_user_id)
         for raw in events:
@@ -143,13 +148,18 @@ class StreamEventLog:
                 )
 
     async def flush_snapshot(self) -> None:
-        # Events publish every 200ms or 24 events. The full-render checkpoint is
-        # rarer: catch-up replays message_events past its last_seq, and
-        # DeadStreamRecovery.finalize_dead_stream folds those in before pruning.
+        # Events publish every 200ms or 24 events, tool and plan events at once.
+        # The full-render checkpoint is rarer: catch-up replays message_events
+        # past its last_seq, and DeadStreamRecovery.finalize_dead_stream folds
+        # those in before pruning.
         if not self._assistant_message_id or self._pending_since_flush == 0:
             return
         now = time.monotonic()
-        if (now - self._last_flush_at) * 1000 < 200 and self._pending_since_flush < 24:
+        if (
+            not self._immediate_flush_pending
+            and (now - self._last_flush_at) * 1000 < 200
+            and self._pending_since_flush < 24
+        ):
             return
 
         await self._flush_event_buffer()

@@ -170,9 +170,11 @@ class ChannelMessageRead(BaseModel):
     seq: int
     version: int
     member_id: UUID | None
+    source_message_id: UUID | None
     content: str
     tool_call_count: int
     has_render_ui: bool
+    has_thinking: bool
     duration_ms: int | None
     audience: list[UUID] | None
     attachments: list[MessageAttachment]
