@@ -1,7 +1,6 @@
 import asyncio
 import re
 from datetime import datetime, timezone
-from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -58,7 +57,6 @@ from app.services.exceptions import (
     WorkspaceException,
 )
 from app.services.session_registry import session_registry
-from app.services.streaming.recovery import DeadStreamRecovery
 
 NEWCOMER_HISTORY = 20
 
@@ -456,10 +454,7 @@ class ChannelService(BaseDbService[Channel]):
             )
             if message is None:
                 raise ChannelException("Member turn not found", status_code=404)
-            snapshot, last_seq = await DeadStreamRecovery.fold_past_checkpoint(
-                message,
-                partial(MessageService.read_message_events_after_seq, db, message.id),
-            )
+            snapshot, last_seq = await MessageService.fold_past_checkpoint(db, message)
             response: MessageSchema = MessageSchema.model_validate(message)
         response.content_render = snapshot.to_render()
         response.last_seq = last_seq
