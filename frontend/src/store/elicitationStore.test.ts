@@ -70,10 +70,8 @@ describe('resolveElicitationRequest', () => {
   });
 });
 
-const reconcile = (requests: ElicitationRequest[]) =>
-  useElicitationStore
-    .getState()
-    .reconcileElicitationRequests('c1', requests, new Set(['elicit-1', 'elicit-2']));
+const reconcile = (requests: ElicitationRequest[], knownIds = idsOf('c1') ?? []) =>
+  useElicitationStore.getState().reconcileElicitationRequests('c1', requests, new Set(knownIds));
 
 describe('reconcileElicitationRequests', () => {
   it('appends server-listed forms the queue does not have, oldest first', () => {
@@ -114,5 +112,21 @@ describe('reconcileElicitationRequests', () => {
   it('seeds a chat that has no local queue at all', () => {
     reconcile([request('elicit-7'), request('elicit-8')]);
     expect(idsOf('c1')).toEqual(['elicit-7', 'elicit-8']);
+  });
+
+  it('does not re-add a known form resolved locally during the poll', () => {
+    useElicitationStore.getState().enqueueElicitationRequest('c1', request('elicit-1'));
+    const knownIds = idsOf('c1');
+    useElicitationStore.getState().resolveElicitationRequest('c1', 'elicit-1');
+    reconcile([request('elicit-1')], knownIds);
+    expect(useElicitationStore.getState().pendingRequests.has('c1')).toBe(false);
+  });
+
+  it('keeps a form enqueued after the poll started that the server does not list yet', () => {
+    useElicitationStore.getState().enqueueElicitationRequest('c1', request('elicit-1'));
+    const knownIds = idsOf('c1');
+    useElicitationStore.getState().enqueueElicitationRequest('c1', request('elicit-2'));
+    reconcile([request('elicit-1')], knownIds);
+    expect(idsOf('c1')).toEqual(['elicit-1', 'elicit-2']);
   });
 });

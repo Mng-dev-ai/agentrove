@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ElicitationRequest } from '@/types/chat.types';
+import { reconcilePendingRequests } from '@/store/pendingRequestQueue';
 
 interface ElicitationState {
   // FIFO per chat — MCP-server elicitations are not serialized, so a single slot
@@ -65,17 +66,8 @@ export const useElicitationStore = create<ElicitationState>((set, get) => ({
   ) => {
     set((state) => {
       const queue = state.pendingRequests.get(chatId) ?? [];
-      const serverIds = new Set(requests.map((r) => r.request_id));
-      // Keep the local entries the server still lists, in queue order, by identity —
-      // the head must stay the same object so unsubmitted answers survive.
-      const kept = queue.filter((r) => serverIds.has(r.request_id) || !knownIds.has(r.request_id));
-      const keptIds = new Set(kept.map((r) => r.request_id));
-      const added = requests.filter((r) => !keptIds.has(r.request_id));
-      const nextQueue = [...kept, ...added];
-
-      if (nextQueue.length === queue.length && nextQueue.every((r, i) => r === queue[i])) {
-        return state;
-      }
+      const nextQueue = reconcilePendingRequests(queue, requests, knownIds);
+      if (nextQueue === queue) return state;
       return { pendingRequests: writeQueue(state.pendingRequests, chatId, nextQueue) };
     });
   },
