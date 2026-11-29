@@ -1,0 +1,184 @@
+import asyncio
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import pytest
+
+from app.services.browser import launch
+from app.services.browser.control import BrowserError
+from app.services.browser.process import BrowserWorker
+from app.services.sandbox_providers import SandboxProviderType
+
+NODE = shutil.which("node")
+PLAYWRIGHT_AVAILABLE = (
+    NODE is not None
+    and subprocess.run(
+        [
+            NODE,
+            "-e",
+            "try { require('playwright-core') } catch { require('playwright') }",
+        ],
+        capture_output=True,
+    ).returncode
+    == 0
+)
+
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.skipif(
+        not PLAYWRIGHT_AVAILABLE, reason="needs node and Playwright on this machine"
+    ),
+]
+
+
+@dataclass
+class RealWorker:
+    worker: BrowserWorker
+    process: asyncio.subprocess.Process
+    profile: Path
+    events: list[dict[str, Any]]
+
+    async def open(self, html: str) -> str:
+        url = "data:text/html," + quote(f"<!doctype html><title>Page</title>{html}")
+        await self.worker.request({"op": "navigate", "url": url})
+        await self.worker.request({"op": "wait_load", "timeout_ms": 5000})
+        snapshot = await self.worker.request({"op": "snapshot"})
+        return str(snapshot["snapshot"])
+
+
+def ref_of(snapshot: str, element: str) -> str:
+    match = re.search(rf"{re.escape(element)}.*?\[ref=(\w+)\]", snapshot)
+    assert match, snapshot
+    return match.group(1)
+
+
+def live_processes_using(profile: Path) -> list[int]:
+    pids = []
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if str(profile).encode() in cmdline.read_bytes():
+                pids.append(int(cmdline.parent.name))
+        except OSError:
+            continue
+    return pids
+
+
+@pytest.fixture
+async def real_worker(
+    anyio_backend: str, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[RealWorker]:
+    # The worker may run as appuser, so the profile must sit under a directory
+    # that account can traverse; pytest's tmp_path is private to root.
+    storage = Path(tempfile.mkdtemp(prefix="agentrove-browser-"))
+    storage.chmod(0o755)
+    monkeypatch.setattr(launch.settings, "STORAGE_PATH", str(storage))
+    profile = launch.profile_dir("real-worker")
+    events: list[dict[str, Any]] = []
+    worker = await BrowserWorker.spawn(
+        launch.spawn_command(SandboxProviderType.HOST),
+        on_event=lambda _worker, event: events.append(event),
+        on_exit=lambda _worker: None,
+    )
+    await worker.request(
+        {
+            "op": "start",
+            "profile_dir": str(profile),
+            "viewport": {"width": 800, "height": 600},
+            "sandbox": True,
+        },
+        timeout=60,
+    )
+    yield RealWorker(worker, worker._process, profile, events)
+    await worker.close()
+    shutil.rmtree(storage, ignore_errors=True)
+
+
+async def test_stale_ref_fails_fast(real_worker: RealWorker) -> None:
+    await real_worker.open("<button>Go</button>")
+
+    started = time.monotonic()
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request({"op": "act", "kind": "click", "ref": "e99"})
+
+    assert error.value.code == "stale_ref"
+    assert time.monotonic() - started < 1
+
+
+async def test_cancel_aborts_a_pending_click(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        "<button id=b disabled onclick=\"document.title='clicked'\">Go</button>"
+        "<script>setTimeout(() => { b.disabled = false }, 1500)</script>"
+    )
+    request_id, reply = real_worker.worker.submit(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Go"')}
+    )
+    await asyncio.sleep(0.3)
+
+    await real_worker.worker.request({"op": "cancel", "target": request_id})
+    with pytest.raises(BrowserError) as error:
+        await reply
+    await asyncio.sleep(1.7)
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert error.value.code == "cancelled"
+    assert after["title"] == "Page"
+
+
+async def test_a_popup_becomes_the_active_tab(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        "<button onclick=\"window.open('about:blank')\">Open</button>"
+    )
+
+    await real_worker.worker.request(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Open"')}
+    )
+    deadline = time.monotonic() + 5
+    while not any(
+        len(e["tabs"]) == 2 and e["active"] == e["tabs"][1]["id"]
+        for e in real_worker.events
+        if e["event"] == "state"
+    ):
+        assert time.monotonic() < deadline, real_worker.events
+        await asyncio.sleep(0.05)
+    popup = await real_worker.worker.request({"op": "snapshot"})
+
+    assert popup["url"] == "about:blank"
+
+
+async def test_select_sets_the_value(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        '<select onchange="document.title = this.value">'
+        "<option value=a>Apple</option><option value=b>Banana</option></select>"
+    )
+
+    await real_worker.worker.request(
+        {
+            "op": "act",
+            "kind": "select",
+            "ref": ref_of(snapshot, "combobox"),
+            "values": ["Banana"],
+        }
+    )
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert after["title"] == "b"
+
+
+async def test_closing_stdin_ends_the_worker_and_chromium(
+    real_worker: RealWorker,
+) -> None:
+    assert live_processes_using(real_worker.profile)
+    assert real_worker.process.stdin is not None
+
+    real_worker.process.stdin.close()
+    await asyncio.wait_for(real_worker.process.wait(), 5)
+
+    assert live_processes_using(real_worker.profile) == []

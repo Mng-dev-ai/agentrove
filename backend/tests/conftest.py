@@ -1,6 +1,9 @@
 import asyncio
+import json
+import sys
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,8 +25,11 @@ from app.db.session import SessionLocal, engine
 from app.main import create_application
 from app.models.db_models.user import User, UserSettings
 from app.services import push as push_module
+from app.services.browser import registry as browser_registry_module
+from app.services.browser.registry import browser_registry
 from app.services.email import email_service
 from app.services.push import PushService
+from app.services.sandbox_providers import SandboxProviderType
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
@@ -32,6 +38,7 @@ from app.utils import cache as cache_module
 from tests.helpers import EndpointCache
 
 TEST_DIR = tests.bootstrap.TEST_DIR
+FAKE_BROWSER_SCRIPT = Path(__file__).resolve().parent / "fake_browser_worker.py"
 
 
 @dataclass
@@ -128,6 +135,23 @@ class LoginClient:
         )
         assert response.status_code == 200
         return response.json()
+
+
+@dataclass
+class FakeBrowserWorker:
+    log_path: Path
+    gate_path: Path
+
+    def entries(self) -> list[dict[str, Any]]:
+        if not self.log_path.exists():
+            return []
+        return [json.loads(line) for line in self.log_path.read_text().splitlines()]
+
+    def ops(self, op: str) -> list[dict[str, Any]]:
+        return [entry for entry in self.entries() if entry.get("op") == op]
+
+    def release(self) -> None:
+        self.gate_path.touch()
 
 
 class FakeApns:
@@ -282,3 +306,22 @@ def apns(monkeypatch: pytest.MonkeyPatch) -> FakeApns:
         SimpleNamespace(AsyncClient=fake.client, HTTPError=httpx.HTTPError),
     )
     return fake
+
+
+@pytest.fixture
+async def fake_browser(
+    anyio_backend: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> AsyncIterator[FakeBrowserWorker]:
+    fake = FakeBrowserWorker(tmp_path / "browser.jsonl", tmp_path / "browser.gate")
+    monkeypatch.setenv("FAKE_BROWSER_LOG", str(fake.log_path))
+    monkeypatch.setenv("FAKE_BROWSER_GATE", str(fake.gate_path))
+    spawn_command = browser_registry_module.spawn_command
+
+    def spawn_fake(provider: SandboxProviderType) -> list[str]:
+        if provider != SandboxProviderType.HOST:
+            return spawn_command(provider)
+        return [sys.executable, str(FAKE_BROWSER_SCRIPT)]
+
+    monkeypatch.setattr(browser_registry_module, "spawn_command", spawn_fake)
+    yield fake
+    await browser_registry.terminate_all()

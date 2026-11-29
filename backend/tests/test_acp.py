@@ -82,7 +82,12 @@ from app.services.subthread_wake import SubThreadWake
 from app.services.user import UserService
 from app.utils.cache import CachePubSub
 from server import _SandboxClient
-from tests.conftest import EmailCapture, LoginClient, UserFactory
+from tests.conftest import (
+    EmailCapture,
+    FakeBrowserWorker,
+    LoginClient,
+    UserFactory,
+)
 from tests.fake_acp_agent import (
     ELICITATION_REQUESTED_SCHEMA,
     MARKER_AGENT_EXIT_MID_PROMPT,
@@ -3411,11 +3416,13 @@ async def route_sandbox_client_to_app_as_host(
     db_session: AsyncSession,
     auth_workspace: tuple[dict[str, str], Workspace],
     rivals: list[dict[str, str]],
+    *,
+    chat_id: str | None = None,
 ) -> None:
     headers, workspace = auth_workspace
     user = await db_session.get_one(User, workspace.user_id)
     host_token = create_mcp_access_token(
-        str(user.id), user.hashed_password, frozenset(), None
+        str(user.id), user.hashed_password, frozenset(), chat_id
     )
 
     async def send_via_app(
@@ -3437,6 +3444,129 @@ async def route_sandbox_client_to_app_as_host(
         )
 
     monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
+
+
+async def browser_mcp_authorization(
+    monkeypatch: pytest.MonkeyPatch,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+) -> dict[str, str]:
+    # The MCP handshake needs a Docker sandbox token, but the browser acts on a
+    # host workspace: REST calls carry a host token bound to that workspace's chat.
+    _headers, host_workspace = auth_workspace
+    user = await db_session.get_one(User, host_workspace.user_id)
+    host_chat = await create_chat_row(db_session, user, host_workspace)
+    docker_workspace = Workspace(
+        name="Docker Workspace",
+        user_id=user.id,
+        sandbox_id="sandbox-docker",
+        sandbox_provider="docker",
+        workspace_path=f"{host_workspace.workspace_path}-docker",
+        source_type="empty",
+    )
+    db_session.add(docker_workspace)
+    await db_session.commit()
+    await route_sandbox_client_to_app_as_host(
+        monkeypatch, client, db_session, auth_workspace, [], chat_id=str(host_chat.id)
+    )
+    return await docker_chat_authorization(db_session, docker_workspace, monkeypatch)
+
+
+async def test_browser_tools_surface_backend_errors(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    authorization = await browser_mcp_authorization(
+        monkeypatch, client, db_session, auth_workspace
+    )
+    async with main_module.mcp_endpoint.run():
+        clicked = await mcp_call_tool(client, authorization, "browser_click", ref="e9")
+
+    [start] = fake_browser.ops("start")
+    assert Path(start["profile_dir"]).name == auth_workspace[1].sandbox_id
+    assert [(op["kind"], op["ref"]) for op in fake_browser.ops("act")] == [
+        ("click", "e9")
+    ]
+    assert clicked["isError"], clicked
+    assert "Take a new browser_snapshot" in clicked["content"][0]["text"]
+
+
+async def test_browser_screenshot_returns_text_and_a_jpeg(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    authorization = await browser_mcp_authorization(
+        monkeypatch, client, db_session, auth_workspace
+    )
+    async with main_module.mcp_endpoint.run():
+        shot = await mcp_call_tool(client, authorization, "browser_screenshot")
+
+    assert not shot.get("isError"), shot
+    [text, image] = shot["content"]
+    assert text["type"] == "text"
+    assert text["text"] == "about:blank · Fake · 1280×800"
+    assert (image["type"], image["mimeType"]) == ("image", "image/jpeg")
+    assert base64.b64decode(image["data"]) == b"\xff\xd8fake-jpeg"
+
+
+async def test_browser_tools_reach_the_worker(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    authorization = await browser_mcp_authorization(
+        monkeypatch, client, db_session, auth_workspace
+    )
+    calls: list[tuple[str, dict[str, Any]]] = [
+        ("browser_navigate", {"url": "localhost:3000"}),
+        ("browser_snapshot", {}),
+        ("browser_type", {"ref": "e1", "text": "hi", "submit": True}),
+        ("browser_press_key", {"key": "Enter"}),
+        ("browser_scroll", {"dy": 300}),
+        ("browser_back", {}),
+        ("browser_select", {"ref": "e2", "values": ["b"]}),
+        ("browser_tabs", {"action": "new"}),
+        ("browser_dialog", {"accept": True}),
+        ("browser_wait_for", {"text": "Done", "seconds": 1}),
+        ("browser_console", {"clear": True}),
+    ]
+    async with main_module.mcp_endpoint.run():
+        results = [
+            await mcp_call_tool(client, authorization, name, **arguments)
+            for name, arguments in calls
+        ]
+
+    assert [r.get("isError") for r in results] == [False] * len(calls), results
+    assert results[1]["structuredContent"]["snapshot"] == "- button [ref=e1]"
+    assert results[-1]["structuredContent"]["entries"][0]["text"] == "hi"
+    worker_ops = [
+        entry["op"]
+        for entry in fake_browser.entries()
+        if entry.get("op") not in (None, "start", "snapshot", "screencast")
+    ]
+    assert worker_ops == [
+        "navigate",
+        "wait_load",
+        "act",
+        "act",
+        "act",
+        "back",
+        "act",
+        "tab",
+        "dialog",
+        "wait_for",
+        "console",
+    ]
+    assert fake_browser.ops("navigate")[0]["url"] == "http://localhost:3000"
 
 
 async def settings_personas(
