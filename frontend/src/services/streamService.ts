@@ -6,11 +6,13 @@ import { useElicitationStore } from '@/store/elicitationStore';
 import { usePermissionStore } from '@/store/permissionStore';
 import { useChannelQueueStore, useMessageQueueStore } from '@/store/messageQueueStore';
 import { useChannelStore } from '@/store/channelStore';
+import { useChannelTurnStore } from '@/store/channelTurnStore';
 import { channelMachineId } from '@/store/machineOrigin';
 import {
   isChannelEnvelope,
   type ChannelCompletion,
   type ChannelEnvelope,
+  type ChannelMessage,
 } from '@/types/channel.types';
 import type { ChatRequest } from '@/types/chat.types';
 import type {
@@ -186,6 +188,13 @@ class StreamService {
     }
   }
 
+  private dropFinishedTurn(message: ChannelMessage): void {
+    const turn = Object.values(useChannelTurnStore.getState().turns).find(
+      (candidate) => candidate.messageId === message.source_message_id,
+    );
+    if (turn) useChannelTurnStore.getState().drop(turn.chatId);
+  }
+
   private handleEnvelopeData(raw: string): void {
     const parsed = this.parseStreamEvent<StreamEnvelope | ChannelEnvelope>(raw);
     if (isChannelEnvelope(parsed)) {
@@ -218,6 +227,7 @@ class StreamService {
           parsed.payload.message.author_type === 'agent' &&
           parsed.payload.message.status !== 'streaming'
         ) {
+          this.dropFinishedTurn(parsed.payload.message);
           this.handleChannelReply(parsed.channelId);
         }
       }
@@ -225,6 +235,12 @@ class StreamService {
     }
     if (!parsed?.chatId) return;
     const chatId = parsed.chatId;
+
+    // Channel member chats render in their channel's feed, never as a chat stream.
+    if (useChannelTurnStore.getState().owns(chatId)) {
+      useChannelTurnStore.getState().apply(parsed);
+      return;
+    }
 
     // Ignore unregistered chats (e.g. sub-threads) — advancing their cursor would skip content on later replay.
     const currentStream = useStreamStore.getState().getStreamByChat(chatId);

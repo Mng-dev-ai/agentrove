@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 const AT_BOTTOM_THRESHOLD_PX = 200;
@@ -46,6 +46,22 @@ export function headAnchorId(
   }
   const kept = new Set(nextIds);
   return renderedIds.slice(firstVisibleIndex).find((id) => kept.has(id)) ?? null;
+}
+
+interface AnchorInputs {
+  headId: string | undefined;
+  replyStreams: boolean;
+  streamingTurnIds: ReadonlySet<string> | undefined;
+}
+
+// The commits that change the height of content above a reader: the head of the list
+// changing, a finished reply's work trace collapsing, and a live turn ending.
+export function anchorTriggered(committed: AnchorInputs, next: AnchorInputs): boolean {
+  return (
+    committed.headId !== next.headId ||
+    (committed.replyStreams && !next.replyStreams) ||
+    [...(committed.streamingTurnIds ?? [])].some((id) => !next.streamingTurnIds?.has(id))
+  );
 }
 
 function messageRow(scroller: HTMLElement, id: string) {
@@ -104,6 +120,7 @@ interface UseChatScrollParams {
   chatId: string | undefined;
   messages: readonly { id: string }[];
   lastReplyStreams: boolean;
+  streamingTurnIds?: ReadonlySet<string>;
   pendingUserMessageId: string | null;
   latestUserMessageId: string | null;
   hasNextPage: boolean;
@@ -116,6 +133,7 @@ export function useChatScroll({
   chatId,
   messages,
   lastReplyStreams,
+  streamingTurnIds,
   pendingUserMessageId,
   latestUserMessageId,
   hasNextPage,
@@ -236,22 +254,21 @@ export function useChatScroll({
     return () => cancelAnimationFrame(raf);
   }, [messages]);
 
-  const committedMessagesRef = useRef(messages);
-  const committedReplyStreamsRef = useRef(lastReplyStreams);
+  const headId = messages[0]?.id;
+  const anchorInputs = useMemo<AnchorInputs>(
+    () => ({ headId, replyStreams: lastReplyStreams, streamingTurnIds }),
+    [headId, lastReplyStreams, streamingTurnIds],
+  );
+  const committedAnchorInputsRef = useRef(anchorInputs);
   const headRoundingRef = useRef(0);
-  // The two commits that change the height of content above a reader: the head of the list
-  // changing, and a finished reply's work trace collapsing.
-  const anchor =
-    committedMessagesRef.current[0]?.id !== messages[0]?.id ||
-    (committedReplyStreamsRef.current && !lastReplyStreams)
-      ? captureAnchor(scrollerRef.current, messages)
-      : null;
+  const anchor = anchorTriggered(committedAnchorInputsRef.current, anchorInputs)
+    ? captureAnchor(scrollerRef.current, messages)
+    : null;
 
   // Engines without scroll anchoring leave scrollTop alone when the content above the
   // reader changes height; a pinned reader is kept at the bottom by the observer instead.
   useLayoutEffect(() => {
-    committedMessagesRef.current = messages;
-    committedReplyStreamsRef.current = lastReplyStreams;
+    committedAnchorInputsRef.current = anchorInputs;
     const scroller = scrollerRef.current;
     if (!anchor || !scroller || isAtBottomRef.current) return;
     const held = anchor.elements.find(({ element }) => element.isConnected);
@@ -269,7 +286,7 @@ export function useChatScroll({
     writeScrollTop(scroller, target, lastScrollTopRef);
     const dropped = target - scroller.scrollTop;
     headRoundingRef.current = Math.abs(dropped) < 1 ? dropped : 0;
-  }, [messages, lastReplyStreams, anchor]);
+  }, [anchorInputs, anchor]);
 
   useLayoutEffect(() => {
     // Send anchor, step 1 of a two-commit handshake: reserve a viewport of space under

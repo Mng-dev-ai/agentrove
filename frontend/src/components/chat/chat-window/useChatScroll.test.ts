@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { headAnchorId } from './useChatScroll';
+import { anchorTriggered, headAnchorId } from './useChatScroll';
 
 describe('headAnchorId', () => {
   it('holds nothing while the head is unchanged, however the tail grows', () => {
@@ -22,5 +22,21 @@ describe('headAnchorId', () => {
     expect(headAnchorId(['u1', 'a1'], ['x1', 'x2'], 0)).toBeNull();
     expect(headAnchorId(['u1', 'a1'], ['u0', 'u1', 'a1'], -1)).toBeNull();
     expect(headAnchorId([], ['u1'], -1)).toBeNull();
+  });
+});
+
+describe('anchorTriggered', () => {
+  const inputs = (streamingTurnIds: string[]) => ({
+    headId: 'u1',
+    replyStreams: false,
+    streamingTurnIds: new Set(streamingTurnIds),
+  });
+
+  it('holds the reader when a live turn ends in the same commit another starts', () => {
+    expect(anchorTriggered(inputs(['a', 'b']), inputs(['b', 'c']))).toBe(true);
+  });
+
+  it('holds nothing when live turns only start', () => {
+    expect(anchorTriggered(inputs(['a']), inputs(['a', 'c']))).toBe(false);
   });
 });

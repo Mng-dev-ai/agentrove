@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { MarkDown } from '@/components/ui/markdown/MarkDown';
 import { Tooltip } from '@/components/ui/Tooltip/Tooltip';
 import { ProviderIcon } from '@/components/ui/icons/ProviderIcon';
@@ -34,6 +35,7 @@ import { WorkedRollup } from '@/components/chat/message-bubble/WorkedRollup';
 import { useChannelMessageActivityQuery } from '@/hooks/queries/useChannelQueries';
 import { useModelMap } from '@/hooks/queries/useModelQueries';
 import { useChannelLive } from '@/hooks/useChannelLive';
+import { useChannelTurnStore, type MemberTurn } from '@/store/channelTurnStore';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useSmoothText } from '@/hooks/useSmoothText';
 import { useMountEffect } from '@/hooks/useMountEffect';
@@ -71,18 +73,11 @@ import { ChatCopiedMessageProvider } from '@/contexts/ChatCopiedMessageContext';
 import { SetChatInputMessageContext } from '@/contexts/ChatInputMessageContextDefinition';
 import { ChannelComposer } from './ChannelComposer';
 import { channelMentionHandles } from './memberDraft';
+import { memberTurnTrace } from './memberTurn';
 import styles from './ChannelView.module.scss';
 
 const EMPTY_ELICITATIONS: ChannelElicitationRequest[] = [];
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
-
-const ACTIVITY_EVENT_TYPES = new Set([
-  'assistant_thinking',
-  'tool_started',
-  'tool_completed',
-  'tool_failed',
-  'plan',
-]);
 
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names.join('');
@@ -105,10 +100,7 @@ function ChannelMessageActivity({
   durationMs,
 }: ChannelMessageActivityProps) {
   const { data, isPending, isError } = useChannelMessageActivityQuery(channelId, messageId);
-  const events = useMemo(
-    () => data?.content_render.events.filter((event) => ACTIVITY_EVENT_TYPES.has(event.type)),
-    [data],
-  );
+  const events = useMemo(() => data && memberTurnTrace(data.content_render.events), [data]);
 
   if (isError) return <p className={styles['activity-unavailable']}>Activity unavailable</p>;
   if (isPending || !events) return <ToolPlaceholder />;
@@ -123,28 +115,34 @@ function ChannelMessageActivity({
   );
 }
 
-interface AgentChannelMessageProps {
-  message: ChannelMessage;
+type AgentChannelItem =
+  | { message: ChannelMessage; turn: MemberTurn | undefined }
+  | { message: undefined; turn: MemberTurn };
+
+type AgentChannelMessageProps = AgentChannelItem & {
   member: ChannelMember | undefined;
   chatId: string;
   isLatest: boolean;
   isGrouped: boolean;
   mentionHandles: ReadonlySet<string>;
-}
+};
 
 const AgentChannelMessage = memo(function AgentChannelMessage({
   message,
+  turn,
   member,
   chatId,
   isLatest,
   isGrouped,
   mentionHandles,
 }: AgentChannelMessageProps) {
-  const isStreaming = message.status === 'streaming';
-  const isInterrupted = message.status === 'cancelled';
+  const isStreaming = message?.status === 'streaming';
+  const isInterrupted = message?.status === 'cancelled';
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
-  const [content, isRevealing] = useSmoothText(message.content, isStreaming, true);
+  const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
+  const trace = useMemo(() => turn && memberTurnTrace(turn.events), [turn]);
+  const createdAt = message ? message.created_at : new Date(turn.startedAt).toISOString();
 
   return (
     <MessageRow isLatest={isLatest}>
@@ -152,8 +150,8 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
         <div className={styles.author}>
           <ProviderIcon agentKind={agentKind} className={styles['author-icon']} />
           <span className={styles['author-name']}>{member?.display_name ?? 'agent'}</span>
-          <Tooltip content={formatFullTimestamp(message.created_at)} position="bottom">
-            <span className={styles['author-meta']}>{formatRelativeTime(message.created_at)}</span>
+          <Tooltip content={formatFullTimestamp(createdAt)} position="bottom">
+            <span className={styles['author-meta']}>{formatRelativeTime(createdAt)}</span>
           </Tooltip>
           {isInterrupted && (
             <>
@@ -163,7 +161,16 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
           )}
         </div>
       )}
-      {!isStreaming &&
+      {trace ? (
+        <MessageRenderer
+          events={trace}
+          chatId={turn?.chatId}
+          agentKind={agentKind}
+          isStreaming={!turn?.terminal}
+        />
+      ) : (
+        message &&
+        !isStreaming &&
         (message.has_render_ui ? (
           <ChannelMessageActivity
             channelId={message.channel_id}
@@ -173,7 +180,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
             durationMs={message.duration_ms}
           />
         ) : (
-          message.tool_call_count > 0 && (
+          (message.tool_call_count > 0 || message.has_thinking) && (
             <WorkedRollup durationMs={message.duration_ms}>
               <ChannelMessageActivity
                 channelId={message.channel_id}
@@ -182,23 +189,37 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
               />
             </WorkedRollup>
           )
-        ))}
-      <MessageText>
-        <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
-      </MessageText>
-      <MessageAttachments
-        attachments={message.attachments}
-        chatId={chatId}
-        className={styles['agent-attachments']}
-      />
-      {!isStreaming && message.content.trim() && (
-        <AgentActions>
-          <MessageActions messageId={message.id} contentText={message.content} />
-        </AgentActions>
+        ))
+      )}
+      {message && (
+        <>
+          <MessageText>
+            <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
+          </MessageText>
+          <MessageAttachments
+            attachments={message.attachments}
+            chatId={chatId}
+            className={styles['agent-attachments']}
+          />
+          {!isStreaming && message.content.trim() && (
+            <AgentActions>
+              <MessageActions messageId={message.id} contentText={message.content} />
+            </AgentActions>
+          )}
+        </>
       )}
     </MessageRow>
   );
 });
+
+interface FeedItem {
+  entry: AgentChannelItem;
+  isGrouped: boolean;
+}
+
+function feedKey({ message, turn }: AgentChannelItem): string {
+  return message ? (message.source_message_id ?? message.id) : turn.messageId;
+}
 
 function isGroupedWithPrevious(message: ChannelMessage, previous: ChannelMessage | undefined) {
   return (
@@ -388,7 +409,10 @@ function ChannelEmptyState({ channel }: { channel: Channel }) {
 }
 
 export function ChannelView({ channel }: { channel: Channel }) {
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = useChannelLive(channel.id);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = useChannelLive(
+    channel.id,
+    channel.members,
+  );
   const machineId = useChatMachineId(channel.anchor_chat_id);
   const machineOnline = useMachineStatus(machineId) === 'online';
   const machineLabel = useMachineName(machineId);
@@ -438,9 +462,29 @@ export function ChannelView({ channel }: { channel: Channel }) {
         .sort((a, b) => a.seq - b.seq),
     [messagesById],
   );
+  const turns = useChannelTurnStore((state) => state.turns);
+  const channelTurns = useMemo(
+    () => Object.values(turns).filter((turn) => turn.channelId === channel.id),
+    [turns, channel.id],
+  );
+  const turnMessageIds = useChannelTurnStore(
+    useShallow((state) =>
+      Object.values(state.turns).flatMap((turn) =>
+        turn.channelId === channel.id ? [turn.messageId] : [],
+      ),
+    ),
+  );
+  const streamingTurnIds = useMemo(() => new Set(turnMessageIds), [turnMessageIds]);
   const visibleMessages = useMemo(
-    () => messages.filter((m) => m.status !== 'streaming' || m.content || m.attachments.length),
-    [messages],
+    () =>
+      messages.filter(
+        (m) =>
+          m.status !== 'streaming' ||
+          m.content ||
+          m.attachments.length ||
+          (m.source_message_id && streamingTurnIds.has(m.source_message_id)),
+      ),
+    [messages, streamingTurnIds],
   );
   const mentionHandles = useMemo(
     () => new Set(channelMentionHandles(channel.members).map((name) => name.toLowerCase())),
@@ -498,6 +542,44 @@ export function ChannelView({ channel }: { channel: Channel }) {
     waitingMembers.length > 0 ||
     answeringMembers.length > 0 ||
     retryingMembers.length > 0;
+  const feed = useMemo<FeedItem[]>(() => {
+    const turnsByMessageId = new Map(channelTurns.map((turn) => [turn.messageId, turn]));
+    const rowSources = new Set(messages.map((message) => message.source_message_id));
+    const pending = channelTurns
+      .filter((turn) => !rowSources.has(turn.messageId) && memberTurnTrace(turn.events).length > 0)
+      .sort((a, b) => a.startedAt - b.startedAt || a.memberId.localeCompare(b.memberId));
+    return [
+      ...visibleMessages.map((message, index) => ({
+        entry: {
+          message,
+          turn: message.source_message_id
+            ? turnsByMessageId.get(message.source_message_id)
+            : undefined,
+        },
+        isGrouped: isGroupedWithPrevious(message, visibleMessages[index - 1]),
+      })),
+      ...pending.map((turn) => ({ entry: { message: undefined, turn }, isGrouped: false })),
+    ];
+  }, [channelTurns, messages, visibleMessages]);
+  const shownMemberKey = feed
+    .flatMap(({ entry }) => (entry.turn ? [entry.turn.memberId] : []))
+    .join(',');
+  const shownMemberIds = useMemo(() => new Set(shownMemberKey.split(',')), [shownMemberKey]);
+  const statusThinking = useMemo(
+    () => thinkingMembers.filter((member) => !shownMemberIds.has(member.id)),
+    [thinkingMembers, shownMemberIds],
+  );
+  const statusTyping = useMemo(
+    () => typingMembers.filter((member) => !shownMemberIds.has(member.id)),
+    [typingMembers, shownMemberIds],
+  );
+  const showStatusRow =
+    statusThinking.length > 0 ||
+    statusTyping.length > 0 ||
+    waitingMembers.length > 0 ||
+    answeringMembers.length > 0 ||
+    retryingMembers.length > 0 ||
+    unavailableMembers.length > 0;
 
   const trailMessages = useMemo<TrailMessage[]>(
     () =>
@@ -513,6 +595,7 @@ export function ChannelView({ channel }: { channel: Channel }) {
     chatId: channel.id,
     messages: visibleMessages,
     lastReplyStreams: false,
+    streamingTurnIds,
     pendingUserMessageId: null,
     latestUserMessageId: null,
     hasNextPage,
@@ -559,43 +642,46 @@ export function ChannelView({ channel }: { channel: Channel }) {
                   hasNextPage={hasNextPage}
                   isFetchingNextPage={isFetchingNextPage}
                 />
-                {visibleMessages.map((message, index) => (
-                  <div key={message.id} data-message-id={message.id}>
-                    <ConversationColumn>
-                      {message.author_type === 'user' ? (
-                        <MessageRow isLatest={index === visibleMessages.length - 1}>
-                          <UserBubble>
-                            <MessageAttachments
-                              attachments={message.attachments}
-                              chatId={channel.anchor_chat_id}
-                              className={styles.attachments}
-                            />
-                            <MarkDown content={message.content} mentions="all" />
-                          </UserBubble>
-                          {message.content.trim() && (
-                            <UserActions>
-                              <MessageActions
-                                messageId={message.id}
-                                contentText={message.content}
+                {feed.map(({ entry, isGrouped }, index) => {
+                  const { message } = entry;
+                  const isLatest = index === feed.length - 1;
+                  const memberId = message ? message.member_id : entry.turn.memberId;
+                  return (
+                    <div key={feedKey(entry)} data-message-id={message?.id}>
+                      <ConversationColumn>
+                        {message?.author_type === 'user' ? (
+                          <MessageRow isLatest={isLatest}>
+                            <UserBubble>
+                              <MessageAttachments
+                                attachments={message.attachments}
+                                chatId={channel.anchor_chat_id}
+                                className={styles.attachments}
                               />
-                            </UserActions>
-                          )}
-                        </MessageRow>
-                      ) : (
-                        <AgentChannelMessage
-                          message={message}
-                          member={
-                            message.member_id ? membersById.get(message.member_id) : undefined
-                          }
-                          chatId={channel.anchor_chat_id}
-                          isLatest={index === visibleMessages.length - 1}
-                          isGrouped={isGroupedWithPrevious(message, visibleMessages[index - 1])}
-                          mentionHandles={mentionHandles}
-                        />
-                      )}
-                    </ConversationColumn>
-                  </div>
-                ))}
+                              <MarkDown content={message.content} mentions="all" />
+                            </UserBubble>
+                            {message.content.trim() && (
+                              <UserActions>
+                                <MessageActions
+                                  messageId={message.id}
+                                  contentText={message.content}
+                                />
+                              </UserActions>
+                            )}
+                          </MessageRow>
+                        ) : (
+                          <AgentChannelMessage
+                            {...entry}
+                            member={memberId ? membersById.get(memberId) : undefined}
+                            chatId={channel.anchor_chat_id}
+                            isLatest={isLatest}
+                            isGrouped={isGrouped}
+                            mentionHandles={mentionHandles}
+                          />
+                        )}
+                      </ConversationColumn>
+                    </div>
+                  );
+                })}
                 {permissions.map((permission) => (
                   <ConversationColumn
                     key={`${permission.member_id}:${permission.request.request_id}`}
@@ -617,11 +703,11 @@ export function ChannelView({ channel }: { channel: Channel }) {
                     />
                   </ConversationColumn>
                 ))}
-                {(isBusy || unavailableMembers.length > 0) && (
+                {showStatusRow && (
                   <ConversationColumn>
                     <ChannelTypingRow
-                      thinking={thinkingMembers}
-                      typing={typingMembers}
+                      thinking={statusThinking}
+                      typing={statusTyping}
                       waiting={waitingMembers}
                       answering={answeringMembers}
                       retrying={retryingMembers}
