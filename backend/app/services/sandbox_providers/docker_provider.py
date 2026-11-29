@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 DOCKER_SANDBOX_CONTAINER_PREFIX = "agentrove-sandbox-"
 DOCKER_KILL_TIMEOUT = 5
 DOCKER_READ_TIMEOUT = 30
+DOCKER_ACP_MANIFEST_PATH = Path("/opt/acp-providers.env")
 # Prints the pid of the bash that runs the command ($1) before it starts: exec
 # keeps the pid, and the exec'd process leads its own process group.
 DOCKER_COMMAND_WRAPPER = 'echo $$; exec bash -c "$1"'
@@ -211,8 +212,46 @@ class LocalDockerProvider(SandboxProvider):
             )
             if workspace_path:
                 await self._fix_workspace_ownership(container, workspace_path)
+            await self._warn_on_acp_manifest_mismatch(container)
             self._containers[sandbox_id] = container
             return sandbox_id
+
+    async def _warn_on_acp_manifest_mismatch(self, container: Any) -> None:
+        if not DOCKER_ACP_MANIFEST_PATH.is_file():
+            return
+        backend = self._parse_acp_manifest(DOCKER_ACP_MANIFEST_PATH.read_text())
+        try:
+            exec_obj = await container.exec(cmd=["cat", str(DOCKER_ACP_MANIFEST_PATH)])
+            exit_code, output = await self._collect_exec_output(exec_obj)
+        except (
+            aiodocker.exceptions.DockerError,
+            aiohttp.ClientError,
+            asyncio.TimeoutError,
+        ) as e:
+            logger.warning("Failed to read the sandbox ACP provider manifest: %s", e)
+            return
+        sandbox = self._parse_acp_manifest(output) if exit_code == 0 else {}
+        differing = [
+            f"{key} backend={backend.get(key, 'missing')} "
+            f"sandbox={sandbox.get(key, 'missing')}"
+            for key in sorted(backend.keys() | sandbox.keys())
+            if backend.get(key) != sandbox.get(key)
+        ]
+        if differing:
+            logger.warning(
+                "Sandbox image %s ACP provider pins differ from the backend: %s",
+                self.config.image,
+                ", ".join(differing),
+            )
+
+    @staticmethod
+    def _parse_acp_manifest(text: str) -> dict[str, str]:
+        manifest: dict[str, str] = {}
+        for line in text.splitlines():
+            key, _, value = line.partition("=")
+            if key.strip():
+                manifest[key.strip()] = value.strip()
+        return manifest
 
     async def _fix_workspace_ownership(
         self, container: Any, workspace_path: str
