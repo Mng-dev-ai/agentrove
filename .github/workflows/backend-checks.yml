@@ -10,6 +10,7 @@ on:
       - 'mcp-server/**'
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
+      - 'desktop/entry.py'
       - 'frontend/src/test/agentPermissionModes.json'
       - 'frontend/src/test/channelMentions.json'
       - 'frontend/src/test/streamEnvelopes.json'
@@ -25,6 +26,7 @@ on:
       - 'mcp-server/**'
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
+      - 'desktop/entry.py'
       - 'frontend/src/test/agentPermissionModes.json'
       - 'frontend/src/test/channelMentions.json'
       - 'frontend/src/test/streamEnvelopes.json'
@@ -60,18 +62,18 @@ jobs:
       - name: Run ruff linting
         run: |
           cd backend
-          ruff check . ../mcp-server
+          ruff check . ../mcp-server ../desktop/entry.py
 
       - name: Run ruff formatting check
         run: |
           cd backend
-          ruff format --check . ../mcp-server
+          ruff format --check . ../mcp-server ../desktop/entry.py
 
       - name: Run mypy type checking
         run: |
           cd backend
           mypy app/
-          mypy --config-file pyproject.toml ../mcp-server
+          mypy --config-file pyproject.toml ../mcp-server ../desktop/entry.py
 
       - name: Run deptry dependency checks
         run: |

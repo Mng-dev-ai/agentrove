@@ -12,7 +12,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def check_and_run_migrations():
+def check_and_run_migrations() -> None:
     settings = get_settings()
     db_url = settings.DATABASE_URL.replace("sqlite+aiosqlite://", "sqlite://", 1)
     is_production = settings.ENVIRONMENT.lower() == "production"
