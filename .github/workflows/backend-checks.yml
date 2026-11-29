@@ -11,11 +11,7 @@ on:
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
       - 'desktop/entry.py'
-      - 'frontend/src/test/agentPermissionModes.json'
-      - 'frontend/src/test/channelMentions.json'
-      - 'frontend/src/test/streamEnvelopes.json'
-      - 'frontend/src/test/channelEnvelopes.json'
-      - 'frontend/src/test/chatEvents.json'
+      - 'frontend/src/test/*.json'
       - '.github/workflows/backend-checks.yml'
   pull_request:
     branches: [main]
@@ -27,11 +23,7 @@ on:
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
       - 'desktop/entry.py'
-      - 'frontend/src/test/agentPermissionModes.json'
-      - 'frontend/src/test/channelMentions.json'
-      - 'frontend/src/test/streamEnvelopes.json'
-      - 'frontend/src/test/channelEnvelopes.json'
-      - 'frontend/src/test/chatEvents.json'
+      - 'frontend/src/test/*.json'
       - '.github/workflows/backend-checks.yml'
 
 jobs:
