@@ -36,6 +36,7 @@ from app.services.channels.state import (
     MemberTurn,
     RoundProgress,
     TurnStatus,
+    TurnSummary,
 )
 from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
@@ -55,7 +56,6 @@ DEBOUNCE_SECONDS = 2.5
 QUEUE_RETRY_SECONDS = 5
 REASON_LIMIT = 300
 MAX_ATTEMPTS = 5
-RENDER_UI_TOOL = "mcp__agentrove__render_ui"
 
 INTRODUCTION = (
     "You are {name}, a member of a group chat channel with the user and {others}. "
@@ -697,9 +697,7 @@ class ChannelEngine(BaseDbService[Channel]):
             await self.begin_speaking(state, turn)
         else:
             async with self.session_factory() as db:
-                turn.message.tool_call_count = len(turn.tool_call_ids)
-                turn.message.has_render_ui = turn.has_render_ui
-                turn.message.has_thinking = turn.has_thinking
+                turn.summary.apply(turn.message)
                 await self.messages.write_message(
                     db,
                     turn.message,
@@ -716,9 +714,7 @@ class ChannelEngine(BaseDbService[Channel]):
             "" if self.is_silent(turn.text) else turn.text,
             turn.member.id,
             source_message_id=turn.source_message_id,
-            tool_call_count=len(turn.tool_call_ids),
-            has_render_ui=turn.has_render_ui,
-            has_thinking=turn.has_thinking,
+            summary=turn.summary,
             device_ids=turn.device_ids,
         )
         async with self.session_factory() as db:
@@ -765,25 +761,12 @@ class ChannelEngine(BaseDbService[Channel]):
                 snapshot, _ = await MessageService.fold_past_checkpoint(db, source)
                 events = snapshot.events
         if reply is None:
-            tools = [
-                event
-                for event in events
-                if event["type"] in ("tool_started", "tool_completed", "tool_failed")
-            ]
             reply = await self.messages.new_message(
                 state,
                 "",
                 member_id,
                 source_message_id=source_message_id,
-                tool_call_count=len({event["tool"]["id"] for event in tools}),
-                has_render_ui=any(
-                    event["type"] == "tool_completed"
-                    and event["tool"].get("name") == RENDER_UI_TOOL
-                    for event in tools
-                ),
-                has_thinking=any(
-                    event["type"] == "assistant_thinking" for event in events
-                ),
+                summary=TurnSummary.of(events),
                 device_ids=frozenset(),
             )
             reply.duration_ms = (
@@ -827,9 +810,7 @@ class ChannelEngine(BaseDbService[Channel]):
                     for message in turn.batch
                 )
             if message is not None:
-                message.tool_call_count = len(turn.tool_call_ids)
-                message.has_render_ui = turn.has_render_ui
-                message.has_thinking = turn.has_thinking
+                turn.summary.apply(message)
                 await self.messages.promote_attachments(db, message)
                 # A PASS that attached files stays visible: the user should see them.
                 silent = silent and not message.attachments
@@ -1078,19 +1059,14 @@ class ChannelEngine(BaseDbService[Channel]):
                 )
         elif kind == "assistant_text":
             await self.text(state, turn, payload["text"])
-        elif kind == "assistant_thinking" and not turn.has_thinking:
+        elif kind == "assistant_thinking" and not turn.summary.has_thinking:
             async with state.lock:
                 if turn.status is TurnStatus.RUNNING:
-                    turn.has_thinking = True
+                    turn.summary.record(kind, payload)
         elif kind in ("tool_started", "tool_completed", "tool_failed"):
             async with state.lock:
                 if turn.status is TurnStatus.RUNNING:
-                    turn.tool_call_ids.add(payload["tool"]["id"])
-                    if (
-                        kind == "tool_completed"
-                        and payload["tool"].get("name") == RENDER_UI_TOOL
-                    ):
-                        turn.has_render_ui = True
+                    turn.summary.record(kind, payload)
                     if kind == "tool_started":
                         turn.reset_segment = True
         elif kind == "error" and turn.status is TurnStatus.RUNNING:
