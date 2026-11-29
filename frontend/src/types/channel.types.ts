@@ -71,6 +71,7 @@ export interface ChannelMessage {
   tool_call_count: number;
   // Absent from backends that predate the field.
   has_render_ui?: boolean;
+  has_thinking?: boolean;
   duration_ms: number | null;
   created_at: string;
 }

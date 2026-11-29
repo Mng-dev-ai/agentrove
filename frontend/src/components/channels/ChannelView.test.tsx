@@ -129,29 +129,29 @@ const activity = (memberIds: string[]): ChannelEnvelope => ({
   },
 });
 
+const agentRow = (overrides: Partial<ChannelMessage>): ChannelMessage => ({
+  id: 'r1',
+  channel_id: CH,
+  seq: 2,
+  version: 1,
+  author_type: 'agent',
+  member_id: ADA.id,
+  source_message_id: 'a1',
+  content: 'Hello',
+  status: 'streaming',
+  audience: null,
+  attachments: [],
+  tool_call_count: 1,
+  has_render_ui: false,
+  duration_ms: null,
+  created_at: '2026-01-01T00:01:00Z',
+  ...overrides,
+});
+
 const row = (overrides: Partial<ChannelMessage>): ChannelEnvelope => ({
   channelId: CH,
   kind: 'channel_message',
-  payload: {
-    message: {
-      id: 'r1',
-      channel_id: CH,
-      seq: 2,
-      version: 1,
-      author_type: 'agent',
-      member_id: ADA.id,
-      source_message_id: 'a1',
-      content: 'Hello',
-      status: 'streaming',
-      audience: null,
-      attachments: [],
-      tool_call_count: 1,
-      has_render_ui: false,
-      duration_ms: null,
-      created_at: '2026-01-01T00:01:00Z',
-      ...overrides,
-    },
-  },
+  payload: { message: agentRow(overrides) },
 });
 
 const userRow: ChannelMessage = {
@@ -218,15 +218,26 @@ describe('ChannelView live member turns', () => {
     vi.useRealTimers();
   });
 
-  it('carries one item from card to row to finished rollup', () => {
+  it('shows no item until the turn has a trace event, then moves the member out of the status row', () => {
+    renderView();
+    deliver(activity([ADA.id]));
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'stream_started'));
+
+    expect(screen.queryByText('Ada')).toBeNull();
+    expect(screen.getByText(/Ada is thinking/)).toBeTruthy();
+
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'tool_started'));
+    expect(screen.getByText('Ada')).toBeTruthy();
+    expect(screen.queryByText(/Ada is thinking/)).toBeNull();
+  });
+
+  it('carries one open live item from card to row to finished rollup', () => {
     renderView();
     deliver(activity([ADA.id]));
     startTool(ADA.chat_id, 'a1');
 
     expect(renderers()).toHaveLength(1);
     expect(renderers()[0].textContent).toBe('tool_started');
-    expect(screen.getByText('working…')).toBeTruthy();
-    expect(screen.queryByText(/Ada is thinking/)).toBeNull();
 
     deliver(row({}));
     expect(renderers()).toHaveLength(1);
@@ -238,7 +249,6 @@ describe('ChannelView live member turns', () => {
     expect(renderers()).toHaveLength(1);
 
     deliver(memberEnvelope(ADA.chat_id, 'a1', 'complete'));
-    expect(screen.queryByText('working…')).toBeNull();
     expect(renderers()).toHaveLength(1);
 
     deliver(row({ version: 3, content: 'Done', status: 'completed', duration_ms: 1000 }));
@@ -270,5 +280,20 @@ describe('ChannelView live member turns', () => {
 
     deliver(row({ id: 'r2', member_id: BOB.id, source_message_id: 'b1' }));
     expect(renderers().map((node) => node.dataset.chat)).toEqual([BOB.chat_id, ADA.chat_id]);
+  });
+
+  it.each([
+    { name: 'thinking only', flags: { has_thinking: true }, rollups: 1 },
+    { name: 'no trace', flags: { has_thinking: false, has_render_ui: false }, rollups: 0 },
+  ])('gives a finished row with $name the matching rollup', ({ flags, rollups }) => {
+    useChannelStore
+      .getState()
+      .mergeMessages(CH, [
+        agentRow({ status: 'completed', content: 'Done', tool_call_count: 0, ...flags }),
+      ]);
+    renderView();
+
+    expect(screen.queryAllByRole('button', { name: /Worked/ })).toHaveLength(rollups);
+    expect(h.getMessageActivity).not.toHaveBeenCalled();
   });
 });

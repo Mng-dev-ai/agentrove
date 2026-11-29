@@ -138,7 +138,6 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
 }: AgentChannelMessageProps) {
   const isStreaming = message?.status === 'streaming';
   const isInterrupted = message?.status === 'cancelled';
-  const isWorking = turn !== undefined && !turn.terminal;
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
   const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
@@ -147,14 +146,13 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
 
   return (
     <MessageRow isLatest={isLatest}>
-      {(!isGrouped || isInterrupted || isWorking) && (
+      {(!isGrouped || isInterrupted) && (
         <div className={styles.author}>
           <ProviderIcon agentKind={agentKind} className={styles['author-icon']} />
           <span className={styles['author-name']}>{member?.display_name ?? 'agent'}</span>
           <Tooltip content={formatFullTimestamp(createdAt)} position="bottom">
             <span className={styles['author-meta']}>{formatRelativeTime(createdAt)}</span>
           </Tooltip>
-          {isWorking && <span className={styles['author-meta']}>working…</span>}
           {isInterrupted && (
             <>
               <span className={styles['author-meta']}>·</span>
@@ -168,7 +166,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
           events={trace}
           chatId={turn?.chatId}
           agentKind={agentKind}
-          isStreaming={isWorking}
+          isStreaming={!turn?.terminal}
         />
       ) : (
         message &&
@@ -182,7 +180,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
             durationMs={message.duration_ms}
           />
         ) : (
-          message.tool_call_count > 0 && (
+          (message.tool_call_count > 0 || message.has_thinking) && (
             <WorkedRollup durationMs={message.duration_ms}>
               <ChannelMessageActivity
                 channelId={message.channel_id}
@@ -476,15 +474,7 @@ export function ChannelView({ channel }: { channel: Channel }) {
       ),
     ),
   );
-  const turnMemberIds = useChannelTurnStore(
-    useShallow((state) =>
-      Object.values(state.turns).flatMap((turn) =>
-        turn.channelId === channel.id ? [turn.memberId] : [],
-      ),
-    ),
-  );
   const streamingTurnIds = useMemo(() => new Set(turnMessageIds), [turnMessageIds]);
-  const liveMemberIds = useMemo(() => new Set(turnMemberIds), [turnMemberIds]);
   const visibleMessages = useMemo(
     () =>
       messages.filter(
@@ -552,27 +542,11 @@ export function ChannelView({ channel }: { channel: Channel }) {
     waitingMembers.length > 0 ||
     answeringMembers.length > 0 ||
     retryingMembers.length > 0;
-  const statusThinking = useMemo(
-    () => thinkingMembers.filter((member) => !liveMemberIds.has(member.id)),
-    [thinkingMembers, liveMemberIds],
-  );
-  const statusTyping = useMemo(
-    () => typingMembers.filter((member) => !liveMemberIds.has(member.id)),
-    [typingMembers, liveMemberIds],
-  );
-  const showStatusRow =
-    statusThinking.length > 0 ||
-    statusTyping.length > 0 ||
-    waitingMembers.length > 0 ||
-    answeringMembers.length > 0 ||
-    retryingMembers.length > 0 ||
-    unavailableMembers.length > 0;
-
   const feed = useMemo<FeedItem[]>(() => {
     const turnsByMessageId = new Map(channelTurns.map((turn) => [turn.messageId, turn]));
     const rowSources = new Set(messages.map((message) => message.source_message_id));
     const pending = channelTurns
-      .filter((turn) => !rowSources.has(turn.messageId))
+      .filter((turn) => !rowSources.has(turn.messageId) && memberTurnTrace(turn.events).length > 0)
       .sort((a, b) => a.startedAt - b.startedAt || a.memberId.localeCompare(b.memberId));
     return [
       ...visibleMessages.map((message, index) => ({
@@ -587,6 +561,25 @@ export function ChannelView({ channel }: { channel: Channel }) {
       ...pending.map((turn) => ({ entry: { message: undefined, turn }, isGrouped: false })),
     ];
   }, [channelTurns, messages, visibleMessages]);
+  const shownMemberKey = feed
+    .flatMap(({ entry }) => (entry.turn ? [entry.turn.memberId] : []))
+    .join(',');
+  const shownMemberIds = useMemo(() => new Set(shownMemberKey.split(',')), [shownMemberKey]);
+  const statusThinking = useMemo(
+    () => thinkingMembers.filter((member) => !shownMemberIds.has(member.id)),
+    [thinkingMembers, shownMemberIds],
+  );
+  const statusTyping = useMemo(
+    () => typingMembers.filter((member) => !shownMemberIds.has(member.id)),
+    [typingMembers, shownMemberIds],
+  );
+  const showStatusRow =
+    statusThinking.length > 0 ||
+    statusTyping.length > 0 ||
+    waitingMembers.length > 0 ||
+    answeringMembers.length > 0 ||
+    retryingMembers.length > 0 ||
+    unavailableMembers.length > 0;
 
   const trailMessages = useMemo<TrailMessage[]>(
     () =>
