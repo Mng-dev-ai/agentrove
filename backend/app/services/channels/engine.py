@@ -40,6 +40,7 @@ from app.services.channels.state import (
 from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
 from app.services.exceptions import ChannelException, ChatException
+from app.services.message import MessageService
 from app.services.push import PushService
 from app.services.queue import ChannelQueueService
 from app.services.session_registry import session_registry
@@ -758,16 +759,35 @@ class ChannelEngine(BaseDbService[Channel]):
                     ChannelMessage.source_message_id == source_message_id
                 )
             )
-            stream_status = await db.scalar(
-                select(Message.stream_status).where(Message.id == source_message_id)
-            )
+            source = await db.get_one(Message, source_message_id)
+            events: list[dict[str, Any]] = []
+            if reply is None:
+                snapshot, _ = await MessageService.fold_past_checkpoint(db, source)
+                events = snapshot.events
         if reply is None:
+            tools = [
+                event
+                for event in events
+                if event["type"] in ("tool_started", "tool_completed", "tool_failed")
+            ]
             reply = await self.messages.new_message(
                 state,
                 "",
                 member_id,
                 source_message_id=source_message_id,
+                tool_call_count=len({event["tool"]["id"] for event in tools}),
+                has_render_ui=any(
+                    event["type"] == "tool_completed"
+                    and event["tool"].get("name") == RENDER_UI_TOOL
+                    for event in tools
+                ),
+                has_thinking=any(
+                    event["type"] == "assistant_thinking" for event in events
+                ),
                 device_ids=frozenset(),
+            )
+            reply.duration_ms = self.run_duration_ms(
+                source.duration_ms, source.created_at
             )
         async with self.session_factory() as db:
             await self.messages.promote_attachments(db, reply)
@@ -776,11 +796,17 @@ class ChannelEngine(BaseDbService[Channel]):
                 reply,
                 reply.content,
                 "completed"
-                if stream_status is MessageStreamStatus.COMPLETED
+                if source.stream_status is MessageStreamStatus.COMPLETED
                 else "cancelled",
             )
             await db.commit()
         await self.publisher.publish_message(state.channel, reply)
+
+    @staticmethod
+    def run_duration_ms(duration_ms: int | None, created_at: datetime) -> int:
+        if duration_ms is not None:
+            return duration_ms
+        return int((datetime.now(timezone.utc) - created_at).total_seconds() * 1000)
 
     async def finish(self, state: ChannelState, turn: MemberTurn) -> None:
         if turn.status is TurnStatus.FINISHED:
@@ -816,15 +842,8 @@ class ChannelEngine(BaseDbService[Channel]):
                                 )
                             )
                         ).one()
-                        message.duration_ms = (
-                            duration_ms
-                            if duration_ms is not None
-                            else int(
-                                (
-                                    datetime.now(timezone.utc) - created_at
-                                ).total_seconds()
-                                * 1000
-                            )
+                        message.duration_ms = self.run_duration_ms(
+                            duration_ms, created_at
                         )
                     if successful:
                         message.audience = self.reply_audience(state, turn)
