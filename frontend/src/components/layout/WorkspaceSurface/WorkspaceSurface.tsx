@@ -25,6 +25,10 @@ const TerminalContainer = lazyNamed(
   () => import('@/components/sandbox/terminal/Container/Container'),
   'Container',
 );
+const BrowserPane = lazyNamed(
+  () => import('@/components/sandbox/browser/BrowserPane'),
+  'BrowserPane',
+);
 const CreateBranchDialog = lazyNamed(
   () => import('@/components/chat/github/CreateBranchDialog'),
   'CreateBranchDialog',
@@ -41,6 +45,7 @@ const CreatePRDialog = lazyNamed(
 function renderPane(
   view: ViewType,
   chatId: string | undefined,
+  chat: Chat | undefined,
   isVisible: boolean,
   agent: ReactNode,
 ): ReactNode {
@@ -59,6 +64,12 @@ function renderPane(
           <DiffView chatId={chatId} isVisible={isVisible} />
         </Suspense>
       );
+    case 'browser':
+      return chat ? (
+        <Suspense fallback={viewLoadingFallback}>
+          <BrowserPane sandboxId={chat.sandbox_id} isVisible={isVisible} />
+        </Suspense>
+      ) : null;
     default:
       return null;
   }
@@ -67,7 +78,7 @@ function renderPane(
 interface WorkspaceTileProps {
   tileId: TileId;
   isVisible: boolean;
-  // Chat whose sandbox backs the terminal, editor and diff views of this tile.
+  // Chat whose sandbox backs the terminal, editor, diff and browser views of this tile.
   chatId: string | undefined;
   chat: Chat | undefined;
   agent: ReactNode;
@@ -106,7 +117,7 @@ export function WorkspaceTile({
           </Suspense>
         </div>
         <div className={isTerminal ? styles.hidden : styles.fill}>
-          {renderPane(view, chatId, isVisible, agent)}
+          {renderPane(view, chatId, chat, isVisible, agent)}
         </div>
       </div>
     </div>

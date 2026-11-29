@@ -23,7 +23,7 @@ import styles from './ViewSwitcher.module.scss';
 
 type SwitchableView = Exclude<ViewType, 'agent'>;
 
-const SWITCHABLE_VIEWS: SwitchableView[] = ['diff', 'editor', 'terminal'];
+const SWITCHABLE_VIEWS: SwitchableView[] = ['diff', 'editor', 'terminal', 'browser'];
 
 // Same shortcut bindings as the command palette so the menu can't drift.
 const VIEW_SHORTCUTS = new Map<ViewType, string>(
@@ -56,7 +56,7 @@ export function ViewSwitcher({ agentTile }: { agentTile?: AgentTileId }) {
   const menu = useAnchoredPanel(menuPosition);
   // Phones show one view at a time; an open session panel covers the workspace.
   const panelCoversWorkspace = isMobile && sessionPanelOpen;
-  // "Ctrl+Shift+D" is too long to scan in a three-row menu; the palette still lists it.
+  // "Ctrl+Shift+D" is too long to scan in a four-row menu; the palette still lists it.
   const showShortcuts = IS_MAC_PLATFORM && !isMobile;
 
   // Active state matches the tile toggleView() will act on.

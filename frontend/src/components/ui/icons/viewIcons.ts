@@ -17,6 +17,12 @@ export const TerminalIcon = createLucideIcon('view-terminal', [
   ['path', { d: 'M13 17h6', key: 'cursor' }],
 ]);
 
+export const BrowserIcon = createLucideIcon('view-browser', [
+  ['circle', { cx: '12', cy: '12', r: '8', key: 'globe' }],
+  ['path', { d: 'M12 4a12 12 0 0 0 0 16 12 12 0 0 0 0-16', key: 'meridian' }],
+  ['path', { d: 'M4 12h16', key: 'equator' }],
+]);
+
 export const SessionPanelIcon = createLucideIcon('session-panel', [
   ['rect', { x: '3', y: '5', width: '18', height: '14', rx: '2', key: 'frame' }],
   ['path', { d: 'M15 5v14', key: 'rail' }],
