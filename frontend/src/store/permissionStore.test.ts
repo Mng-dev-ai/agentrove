@@ -87,6 +87,25 @@ describe('reconcilePermissionRequests', () => {
     expect(usePermissionStore.getState().pendingRequests.has('c1')).toBe(false);
   });
 
+  it('keeps a request enqueued after the poll started that the server does not list yet', () => {
+    usePermissionStore.getState().enqueuePermissionRequest('c1', request('r1'));
+    usePermissionStore.getState().enqueuePermissionRequest('c1', request('r2'));
+    reconcile([request('r1')], ['r1']);
+    expect(idsOf('c1')).toEqual(['r1', 'r2']);
+  });
+
+  it('keeps queued objects in FIFO order and the map reference on a no-op', () => {
+    const enqueue = usePermissionStore.getState().enqueuePermissionRequest;
+    enqueue('c1', request('r1'));
+    enqueue('c1', request('r2'));
+    const [first, second] = queueOf('c1') ?? [];
+    const before = usePermissionStore.getState().pendingRequests;
+    reconcile([request('r1'), request('r2')], ['r1', 'r2']);
+    expect(usePermissionStore.getState().pendingRequests).toBe(before);
+    expect(queueOf('c1')?.[0]).toBe(first);
+    expect(queueOf('c1')?.[1]).toBe(second);
+  });
+
   it('falls back to remove-only for ids-only status responses', async () => {
     const enqueue = usePermissionStore.getState().enqueuePermissionRequest;
     enqueue('c1', request('r1'));

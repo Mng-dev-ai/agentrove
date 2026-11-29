@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PermissionRequest } from '@/types/chat.types';
 import { isPermissionResolved } from '@/utils/permissionStorage';
+import { reconcilePendingRequests } from '@/store/pendingRequestQueue';
 
 interface PermissionState {
   // FIFO per chat — agents may batch tool calls; a single slot would drop earlier ones.
@@ -64,20 +65,13 @@ export const usePermissionStore = create<PermissionState>((set, get) => ({
   ) => {
     set((state) => {
       const queue = state.pendingRequests.get(chatId) ?? [];
-      const serverIds = new Set(requests.map((r) => r.request_id));
-      const kept = queue.filter((r) => serverIds.has(r.request_id) || !knownIds.has(r.request_id));
-      const keptIds = new Set(kept.map((r) => r.request_id));
-      // Prompts dropped or answered while the status request was in flight are still listed.
-      const added = requests.filter(
-        (r) =>
-          !keptIds.has(r.request_id) &&
-          !knownIds.has(r.request_id) &&
-          !isPermissionResolved(chatId, r.seq),
+      const nextQueue = reconcilePendingRequests(
+        queue,
+        requests,
+        knownIds,
+        (r) => !isPermissionResolved(chatId, r.seq),
       );
-      const nextQueue = [...kept, ...added];
-      if (nextQueue.length === queue.length && nextQueue.every((r, i) => r === queue[i])) {
-        return state;
-      }
+      if (nextQueue === queue) return state;
       const nextRequests = new Map(state.pendingRequests);
       if (nextQueue.length === 0) {
         nextRequests.delete(chatId);
