@@ -786,8 +786,10 @@ class ChannelEngine(BaseDbService[Channel]):
                 ),
                 device_ids=frozenset(),
             )
-            reply.duration_ms = self.run_duration_ms(
-                source.duration_ms, source.created_at
+            reply.duration_ms = (
+                self.run_duration_ms(source.duration_ms, source.created_at)
+                if source.stream_status is MessageStreamStatus.IN_PROGRESS
+                else source.duration_ms
             )
         async with self.session_factory() as db:
             await self.messages.promote_attachments(db, reply)
