@@ -612,6 +612,36 @@ async def test_completed_render_ui_call_marks_the_message(
     assert (reply["tool_call_count"], reply["has_render_ui"]) == (2, has_render_ui)
 
 
+@pytest.mark.parametrize("has_thinking", [True, False])
+async def test_thinking_turn_marks_the_message(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    has_thinking: bool,
+) -> None:
+    await channel_engine.messages.new_message(
+        channel_state, "Think about it", device_ids=frozenset()
+    )
+    thinking = [("assistant_thinking", {"thinking": "Weighing it."})]
+    channel_runtime.events = [
+        *(thinking if has_thinking else []),
+        ("assistant_text", {"text": "Here is my take."}),
+    ]
+    await channel_runtime.wake(channel_state)
+
+    url = f"/api/v1/channels/{channel_state.channel.id}/messages"
+    reply = (await client.get(url, headers=owner[0])).json()[-1]
+    [*_, published] = [
+        payload["message"]
+        for _, kind, payload in channel_runtime.publications
+        if kind == "channel_message"
+    ]
+    assert published["id"] == reply["id"]
+    for row in (reply, published):
+        assert (row["tool_call_count"], row["has_thinking"]) == (0, has_thinking)
+
+
 async def test_sequence_increases_across_user_agent_and_deleted_messages(
     channel_state: ChannelState, channel_runtime: ScriptedTurns
 ) -> None:

@@ -118,6 +118,9 @@ class ChannelMessage(Base):
     has_render_ui: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0"
     )
+    has_thinking: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(10))

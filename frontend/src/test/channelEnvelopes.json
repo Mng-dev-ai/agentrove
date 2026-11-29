@@ -13,6 +13,7 @@
         "content": "Hello team",
         "tool_call_count": 0,
         "has_render_ui": false,
+        "has_thinking": false,
         "duration_ms": null,
         "audience": null,
         "attachments": [],

@@ -174,6 +174,7 @@ class ChannelMessageRead(BaseModel):
     content: str
     tool_call_count: int
     has_render_ui: bool
+    has_thinking: bool
     duration_ms: int | None
     audience: list[UUID] | None
     attachments: list[MessageAttachment]

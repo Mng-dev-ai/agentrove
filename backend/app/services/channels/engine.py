@@ -698,6 +698,7 @@ class ChannelEngine(BaseDbService[Channel]):
             async with self.session_factory() as db:
                 turn.message.tool_call_count = len(turn.tool_call_ids)
                 turn.message.has_render_ui = turn.has_render_ui
+                turn.message.has_thinking = turn.has_thinking
                 await self.messages.write_message(
                     db,
                     turn.message,
@@ -716,6 +717,7 @@ class ChannelEngine(BaseDbService[Channel]):
             source_message_id=turn.source_message_id,
             tool_call_count=len(turn.tool_call_ids),
             has_render_ui=turn.has_render_ui,
+            has_thinking=turn.has_thinking,
             device_ids=turn.device_ids,
         )
         async with self.session_factory() as db:
@@ -799,6 +801,7 @@ class ChannelEngine(BaseDbService[Channel]):
             if message is not None:
                 message.tool_call_count = len(turn.tool_call_ids)
                 message.has_render_ui = turn.has_render_ui
+                message.has_thinking = turn.has_thinking
                 await self.messages.promote_attachments(db, message)
                 # A PASS that attached files stays visible: the user should see them.
                 silent = silent and not message.attachments
@@ -1054,6 +1057,10 @@ class ChannelEngine(BaseDbService[Channel]):
                 )
         elif kind == "assistant_text":
             await self.text(state, turn, payload["text"])
+        elif kind == "assistant_thinking" and not turn.has_thinking:
+            async with state.lock:
+                if turn.status is TurnStatus.RUNNING:
+                    turn.has_thinking = True
         elif kind in ("tool_started", "tool_completed", "tool_failed"):
             async with state.lock:
                 if turn.status is TurnStatus.RUNNING:
