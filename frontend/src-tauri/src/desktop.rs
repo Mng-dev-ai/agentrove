@@ -4,7 +4,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSWindow, NSWindowButton};
@@ -18,12 +18,7 @@ use crate::update;
 
 #[tauri::command]
 fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
-    loop {
-        if let Some(result) = state.get() {
-            return result.clone();
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    state.wait().clone()
 }
 
 fn data_dir() -> std::path::PathBuf {
@@ -274,12 +269,13 @@ pub fn run() {
 
             let port_ref = backend_port.clone();
             std::thread::spawn(move || {
-                for _ in 0..60 {
-                    std::thread::sleep(Duration::from_millis(500));
+                let deadline = Instant::now() + Duration::from_secs(30);
+                while Instant::now() < deadline {
                     if backend_ready(port) {
                         let _ = port_ref.set(Ok(port));
                         return;
                     }
+                    std::thread::sleep(Duration::from_millis(50));
                 }
                 eprintln!("[backend] readyz timeout");
                 let _ = port_ref.set(Err(
