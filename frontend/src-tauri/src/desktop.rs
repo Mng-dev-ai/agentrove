@@ -4,7 +4,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSWindow, NSWindowButton};
@@ -18,7 +18,18 @@ use crate::update;
 
 #[tauri::command]
 fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
-    state.wait().clone()
+    launch_mark("port_requested");
+    let result = state.wait().clone();
+    launch_mark("port_returned");
+    result
+}
+
+fn launch_mark(mark: &str) {
+    let epoch_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    println!("[launch] {mark} {epoch_ms}");
 }
 
 fn data_dir() -> std::path::PathBuf {
@@ -207,6 +218,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    launch_mark("shell_start");
     let data_dir = data_dir();
     let secret_key = ensure_secret_key(&data_dir);
     let port = pick_available_port();
@@ -265,6 +277,7 @@ pub fn run() {
             build_tray(app)?;
 
             let child = spawn_backend(app.handle(), &data_dir, &secret_key, port);
+            launch_mark("backend_spawned");
             *backend_process.lock().unwrap() = Some(child);
 
             let port_ref = backend_port.clone();
@@ -272,6 +285,7 @@ pub fn run() {
                 let deadline = Instant::now() + Duration::from_secs(30);
                 while Instant::now() < deadline {
                     if backend_ready(port) {
+                        launch_mark("backend_ready");
                         let _ = port_ref.set(Ok(port));
                         return;
                     }

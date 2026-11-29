@@ -1,5 +1,6 @@
 import logging
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -63,6 +64,8 @@ mcp_endpoint = HttpEndpoint(AgentService.loopback_api_url())
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if settings.DESKTOP_MODE:
+        print(f"[launch] lifespan_start {time.time_ns() // 1_000_000}", flush=True)
     await DeadStreamRecovery.reconcile_orphaned_messages(SessionLocal)
     await channel_service.recover()
     await subthread_wake.recover()
@@ -70,6 +73,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await maintenance_service.start()
     try:
         async with mcp_endpoint.run():
+            if settings.DESKTOP_MODE:
+                print(
+                    f"[launch] lifespan_ready {time.time_ns() // 1_000_000}", flush=True
+                )
             yield
     finally:
         await channel_engine.shutdown()
