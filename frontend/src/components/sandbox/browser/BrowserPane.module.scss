@@ -1,0 +1,253 @@
+@use '@/styles/globals/colors' as colors;
+@use '@/styles/globals/typography' as type;
+@use '@/styles/globals/animations' as anim;
+@use '@/styles/globals/responsive' as responsive;
+
+.pane {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  background-color: var(--theme-surface-secondary);
+  container: browser-pane / inline-size;
+}
+
+.tablist {
+  display: flex;
+  height: var(--space-9);
+  flex-shrink: 0;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+}
+
+.tab {
+  @include anim.transition-colors;
+  @include type.type-mono-meta;
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  max-width: var(--space-48);
+  flex-shrink: 1;
+  align-items: center;
+  gap: var(--space-1-5);
+  border-right: 1px solid colors.theme-color('border', 0.3);
+  padding-inline: var(--space-3);
+  color: var(--theme-text-quaternary);
+
+  &[aria-selected='true'] {
+    background-color: var(--theme-surface-secondary);
+    color: var(--theme-text-primary);
+  }
+
+  &:not([aria-selected='true']) {
+    @include responsive.hover {
+      color: var(--theme-text-secondary);
+    }
+  }
+}
+
+.tab-label {
+  @include type.type-overflow;
+  min-width: 0;
+}
+
+.tab-close {
+  @include responsive.touch-target;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  padding: var(--space-0-5);
+  color: var(--theme-text-quaternary);
+  opacity: 0;
+  transition: opacity var(--duration-instant);
+
+  @include responsive.media('not-touch') {
+    .tab:hover & {
+      opacity: 1;
+    }
+
+    &:hover {
+      color: var(--theme-text-primary);
+    }
+  }
+}
+
+.tab-close-icon {
+  height: var(--space-2-5);
+  width: var(--space-2-5);
+}
+
+.tab-add {
+  @include responsive.touch-target;
+  @include anim.transition-colors;
+  display: flex;
+  height: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  padding-inline: var(--space-2);
+  color: var(--theme-text-quaternary);
+
+  @include responsive.hover {
+    color: var(--theme-text-secondary);
+  }
+}
+
+.tab-add-icon {
+  height: var(--space-3);
+  width: var(--space-3);
+}
+
+.toolbar {
+  display: flex;
+  height: var(--space-9);
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1-5);
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+  padding-inline: var(--space-2);
+}
+
+.icon-button {
+  @include anim.transition-colors;
+  @include responsive.touch-target;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  padding: var(--space-1);
+  color: var(--theme-text-quaternary);
+
+  @include responsive.hover {
+    color: var(--theme-text-secondary);
+  }
+}
+
+.toolbar-icon {
+  height: var(--space-3-5);
+  width: var(--space-3-5);
+}
+
+.url {
+  @include type.type-mono-meta;
+  @include type.type-overflow;
+  @include anim.transition-colors;
+  height: var(--space-6);
+  min-width: 0;
+  flex: 1 1 0;
+  border: 1px solid colors.theme-color('border', 0.5);
+  border-radius: var(--radius-md);
+  background-color: var(--theme-surface-tertiary);
+  padding-inline: var(--space-2);
+  color: var(--theme-text-secondary);
+
+  &:focus-visible {
+    border-color: var(--theme-border-hover);
+    color: var(--theme-text-primary);
+  }
+}
+
+.label {
+  @include type.type-meta;
+  @include type.type-overflow;
+  flex-shrink: 0;
+  color: var(--theme-text-quaternary);
+}
+
+.toolbar-button {
+  height: var(--space-6);
+  flex-shrink: 0;
+  padding-inline: var(--space-2);
+}
+
+// Narrow split tiles keep navigation and control; the label goes first, then Reset.
+@container browser-pane (width < 32rem) {
+  .label {
+    display: none;
+  }
+}
+
+@container browser-pane (width < 22rem) {
+  .toolbar-button:last-child {
+    display: none;
+  }
+}
+
+.body {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.banner {
+  display: flex;
+  min-height: var(--space-8);
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+  padding-inline: var(--space-3);
+}
+
+.banner-text {
+  @include type.type-meta;
+  @include type.type-overflow;
+  min-width: 0;
+  flex: 1;
+  color: var(--theme-text-secondary);
+}
+
+.banner-input {
+  @include type.type-meta;
+  height: var(--space-6);
+  min-width: 0;
+  flex: 1;
+  border: 1px solid colors.theme-color('border', 0.5);
+  border-radius: var(--radius-md);
+  background-color: var(--theme-surface-tertiary);
+  padding-inline: var(--space-2);
+  color: var(--theme-text-primary);
+}
+
+.surface {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+
+  &--agent {
+    outline: 2px solid colors.status-color('info', 500);
+    outline-offset: -2px;
+  }
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: 100%;
+  width: 100%;
+  outline: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--theme-surface-secondary);
+  text-align: center;
+}
+
+.overlay-message {
+  @include type.type-default;
+  color: var(--theme-text-tertiary);
+}
