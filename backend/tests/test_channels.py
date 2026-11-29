@@ -775,7 +775,12 @@ async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
     await channel_engine.messages.new_message(
         channel_state, "Draw it", device_ids=frozenset()
     )
-    channel_runtime.events = [("cancelled", {})]
+    worked = [
+        ("assistant_thinking", {"thinking": "Plotting"}),
+        ("tool_started", {"tool": {"id": "plot"}}),
+        ("tool_completed", {"tool": {"id": "plot"}}),
+    ]
+    channel_runtime.events = [*worked, ("cancelled", {})]
     await channel_runtime.wake(channel_state)
     url = f"/api/v1/channels/{channel_state.channel.id}/messages"
     assert len((await client.get(url, headers=owner[0])).json()) == 1
@@ -784,7 +789,12 @@ async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
     await db_session.execute(
         update(Message)
         .where(Message.id == source.id)
-        .values(stream_status=MessageStreamStatus.INTERRUPTED)
+        .values(
+            stream_status=MessageStreamStatus.INTERRUPTED,
+            content_render={
+                "events": [{"type": kind, **payload} for kind, payload in worked]
+            },
+        )
     )
     await db_session.commit()
     await attach_file(source.id, "chart.png")
@@ -794,6 +804,12 @@ async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
     _, reply = (await client.get(url, headers=owner[0])).json()
     assert (reply["status"], reply["content"]) == ("cancelled", "")
     assert [a["filename"] for a in reply["attachments"]] == ["chart.png"]
+    assert (
+        reply["tool_call_count"],
+        reply["has_thinking"],
+        reply["has_render_ui"],
+        reply["duration_ms"],
+    ) == (1, True, False, 1234)
     published = [
         payload["message"]
         for _, kind, payload in channel_runtime.publications
