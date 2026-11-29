@@ -1,0 +1,492 @@
+'use strict';
+
+const readline = require('readline');
+
+const PROTOCOL = 1;
+const SNAPSHOT_LIMIT = 50000;
+const CONSOLE_ENTRIES = 100;
+const CONSOLE_BYTES = 64 * 1024;
+const CONSOLE_TEXT_LIMIT = 2000;
+const ACTION_TIMEOUT_MS = 10000;
+const MUTATING_OPS = new Set(['navigate', 'back', 'forward', 'reload', 'act', 'input', 'tab', 'dialog']);
+
+function loadPlaywright() {
+  for (const name of ['playwright-core', 'playwright']) {
+    try {
+      const module = require(name);
+      return { module, version: require(`${name}/package.json`).version };
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    }
+  }
+  return null;
+}
+
+let pendingFrame = null;
+let blocked = false;
+
+function writeLine(message) {
+  if (!process.stdout.write(JSON.stringify(message) + '\n')) blocked = true;
+}
+
+process.stdout.on('drain', () => {
+  blocked = false;
+  if (pendingFrame) {
+    const frame = pendingFrame;
+    pendingFrame = null;
+    writeLine(frame);
+  }
+});
+
+function sendFrame(frame) {
+  if (blocked) pendingFrame = frame;
+  else writeLine(frame);
+}
+
+class OpError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+class Browser {
+  constructor(chromium) {
+    this.chromium = chromium;
+    this.context = null;
+    this.tabs = new Map();
+    this.tabIds = new WeakMap();
+    this.nextTab = 0;
+    this.active = null;
+    this.viewport = { width: 1280, height: 800 };
+    this.screencast = { on: false, quality: 60, page: null };
+    this.controllers = new Map();
+    this.stateQueued = false;
+    this.onClose = () => {};
+  }
+
+  page() {
+    const page = this.tabs.get(this.active);
+    if (!page) throw new OpError('no_tab', 'No tab is open.');
+    return page;
+  }
+
+  async start({ profile_dir, viewport, sandbox }) {
+    this.viewport = clampViewport(viewport || this.viewport);
+    this.context = await this.chromium.launchPersistentContext(profile_dir, {
+      headless: true,
+      channel: 'chromium',
+      chromiumSandbox: sandbox,
+      viewport: this.viewport,
+    });
+    this.context.on('close', () => this.onClose());
+    this.context.on('page', (page) => {
+      this.register(page);
+      this.activate(this.tabIds.get(page));
+    });
+    for (const page of this.context.pages()) this.register(page);
+    if (this.tabs.size === 0) await this.context.newPage();
+    else this.activate([...this.tabs.keys()][0]);
+    const session = await this.context.newCDPSession(this.page());
+    const { product } = await session.send('Browser.getVersion');
+    await session.detach();
+    return { chromium: product };
+  }
+
+  register(page) {
+    if (this.tabIds.has(page)) return;
+    const id = `t${++this.nextTab}`;
+    this.tabIds.set(page, id);
+    this.tabs.set(id, page);
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: true, cdp: null };
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) {
+        page.agentrove.loading = true;
+        this.queueState();
+      }
+    });
+    page.on('load', () => {
+      page.agentrove.loading = false;
+      this.queueState();
+    });
+    page.on('close', () => {
+      this.tabs.delete(id);
+      if (this.active === id) {
+        const remaining = [...this.tabs.keys()];
+        this.active = null;
+        if (remaining.length) this.activate(remaining[remaining.length - 1]);
+      }
+      this.queueState();
+    });
+    page.on('dialog', (dialog) => {
+      page.agentrove.dialog = dialog;
+      writeLine({ event: 'dialog', tab: id, kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() });
+    });
+    page.on('console', (message) => {
+      const location = message.location();
+      this.record(page, { level: message.type(), text: message.text(), url: location.url, line: location.lineNumber });
+    });
+    page.on('pageerror', (error) => {
+      this.record(page, { level: 'error', text: String(error), url: page.url(), line: 0 });
+    });
+  }
+
+  record(page, entry) {
+    const item = { ...entry, text: entry.text.slice(0, CONSOLE_TEXT_LIMIT), ts: Date.now() };
+    const buffer = page.agentrove;
+    buffer.console.push(item);
+    buffer.consoleBytes += item.text.length;
+    while (buffer.console.length > CONSOLE_ENTRIES || buffer.consoleBytes > CONSOLE_BYTES) {
+      buffer.consoleBytes -= buffer.console.shift().text.length;
+    }
+  }
+
+  activate(id) {
+    if (!this.tabs.has(id)) throw new OpError('no_tab', `No tab ${id}.`);
+    this.active = id;
+    this.tabs.get(id).bringToFront().catch(() => {});
+    this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
+    this.queueState();
+  }
+
+  queueState() {
+    if (this.stateQueued) return;
+    this.stateQueued = true;
+    setImmediate(() => {
+      this.stateQueued = false;
+      this.sendState().catch((error) => process.stderr.write(`state: ${error}\n`));
+    });
+  }
+
+  async sendState() {
+    const entries = [...this.tabs.entries()];
+    const titles = await Promise.all(entries.map(([, page]) => page.title().catch(() => '')));
+    const active = this.tabs.get(this.active);
+    writeLine({
+      event: 'state',
+      tabs: entries.map(([id, page], index) => ({ id, url: page.url(), title: titles[index] })),
+      active: this.active,
+      loading: active ? active.agentrove.loading : false,
+      viewport: this.viewport,
+    });
+  }
+
+  async restartScreencast() {
+    const current = this.screencast.page;
+    if (current && (!this.screencast.on || current !== this.tabs.get(this.active))) {
+      this.screencast.page = null;
+      await current.screencast.stop().catch(() => {});
+    }
+    const page = this.tabs.get(this.active);
+    if (!this.screencast.on || !page || this.screencast.page === page) return;
+    this.screencast.page = page;
+    const tab = this.active;
+    await page.screencast.start({
+      onFrame: ({ data, viewportWidth, viewportHeight }) => {
+        if (this.screencast.page === page) {
+          sendFrame({ event: 'frame', tab, w: viewportWidth, h: viewportHeight, data: data.toString('base64') });
+        }
+      },
+      size: this.viewport,
+      quality: this.screencast.quality,
+      fps: 15,
+    });
+  }
+
+  async handle(request, signal) {
+    switch (request.op) {
+      case 'start':
+        return this.start(request);
+      case 'screencast':
+        this.screencast.on = request.on;
+        this.screencast.quality = request.quality || 60;
+        await this.restartScreencast();
+        return {};
+      case 'viewport':
+        this.viewport = clampViewport(request);
+        await Promise.all([...this.tabs.values()].map((page) => page.setViewportSize(this.viewport)));
+        if (this.screencast.page) {
+          const page = this.screencast.page;
+          this.screencast.page = null;
+          await page.screencast.stop().catch(() => {});
+        }
+        await this.restartScreencast();
+        this.queueState();
+        return {};
+      case 'navigate':
+        return untilDialog(this.page(), () => this.page().goto(request.url, { waitUntil: 'commit', signal }));
+      case 'back':
+        return untilDialog(this.page(), () => this.page().goBack({ waitUntil: 'commit', signal }));
+      case 'forward':
+        return untilDialog(this.page(), () => this.page().goForward({ waitUntil: 'commit', signal }));
+      case 'reload':
+        return untilDialog(this.page(), () => this.page().reload({ waitUntil: 'commit', signal }));
+      case 'act':
+        return untilDialog(this.page(), () => this.act(request, signal));
+      case 'input':
+        return untilDialog(this.page(), () => this.input(request));
+      case 'tab':
+        return this.tab(request, signal);
+      case 'dialog':
+        return this.dialog(request);
+      case 'wait_load':
+        try {
+          await this.page().waitForLoadState('domcontentloaded', { timeout: Math.min(request.timeout_ms, 15000) });
+          return { timed_out: false };
+        } catch (error) {
+          if (error.name === 'TimeoutError') return { timed_out: true };
+          throw error;
+        }
+      case 'wait_for':
+        return this.waitFor(request);
+      case 'snapshot':
+        return this.snapshot();
+      case 'screenshot': {
+        const page = this.page();
+        if (page.agentrove.dialog) throw dialogOpen(page);
+        const data = await page.screenshot({ type: 'jpeg', quality: 70, timeout: ACTION_TIMEOUT_MS });
+        return { jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
+      }
+      case 'console': {
+        const buffer = this.page().agentrove;
+        const entries = buffer.console.slice();
+        if (request.clear) {
+          buffer.console = [];
+          buffer.consoleBytes = 0;
+        }
+        return { entries };
+      }
+      case 'cancel': {
+        const controller = this.controllers.get(request.target);
+        if (controller) controller.abort();
+        return { cancelled: Boolean(controller) };
+      }
+      case 'close':
+        return {};
+      default:
+        throw new OpError('unknown_op', `Unknown op ${request.op}.`);
+    }
+  }
+
+  async act(request, signal) {
+    const page = this.page();
+    const kind = request.kind;
+    if (kind === 'press') {
+      await page.keyboard.press(request.key);
+      return {};
+    }
+    if (kind === 'scroll') {
+      await page.mouse.wheel(0, request.dy);
+      return {};
+    }
+    const locator = page.getByRef(request.ref);
+    if ((await locator.count()) === 0) {
+      throw new OpError('stale_ref', `Element ref ${request.ref} is not on the current page. Take a new browser_snapshot.`);
+    }
+    throwIfAborted(signal);
+    const options = { signal, timeout: ACTION_TIMEOUT_MS };
+    if (kind === 'click') {
+      if (request.double) await locator.dblclick(options);
+      else await locator.click(options);
+    } else if (kind === 'type') {
+      await locator.fill(request.text, options);
+      throwIfAborted(signal);
+      if (request.submit) await locator.press('Enter', options);
+    } else if (kind === 'select') {
+      await locator.selectOption(request.values, options);
+    } else {
+      throw new OpError('unknown_op', `Unknown act kind ${kind}.`);
+    }
+    return {};
+  }
+
+  async cdp(page) {
+    if (!page.agentrove.cdp) page.agentrove.cdp = await this.context.newCDPSession(page);
+    return page.agentrove.cdp;
+  }
+
+  async input(request) {
+    const session = await this.cdp(this.page());
+    const modifiers = request.modifiers || 0;
+    switch (request.kind) {
+      case 'mouse':
+        await session.send('Input.dispatchMouseEvent', {
+          type: { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased' }[request.action],
+          x: request.x,
+          y: request.y,
+          button: request.button || 'none',
+          clickCount: request.clickCount || 0,
+          modifiers,
+        });
+        return {};
+      case 'wheel':
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mouseWheel', x: request.x, y: request.y, deltaX: request.dx, deltaY: request.dy, modifiers,
+        });
+        return {};
+      case 'key': {
+        const down = request.action === 'down';
+        await session.send('Input.dispatchKeyEvent', {
+          type: down ? (request.text ? 'keyDown' : 'rawKeyDown') : 'keyUp',
+          key: request.key,
+          code: request.code,
+          text: down ? request.text : undefined,
+          windowsVirtualKeyCode: request.keyCode,
+          modifiers,
+        });
+        return {};
+      }
+      case 'text':
+        await session.send('Input.insertText', { text: request.text });
+        return {};
+      default:
+        throw new OpError('unknown_op', `Unknown input kind ${request.kind}.`);
+    }
+  }
+
+  async tab(request, signal) {
+    if (request.action === 'select') {
+      this.activate(request.tab);
+    } else if (request.action === 'close') {
+      const page = this.tabs.get(request.tab);
+      if (!page) throw new OpError('no_tab', `No tab ${request.tab}.`);
+      await page.close();
+    } else if (request.action === 'new') {
+      const page = await this.context.newPage();
+      if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
+    } else {
+      throw new OpError('unknown_op', `Unknown tab action ${request.action}.`);
+    }
+    return {};
+  }
+
+  async dialog(request) {
+    const page = this.page();
+    const dialog = page.agentrove.dialog;
+    if (!dialog) throw new OpError('no_dialog', 'No page dialog is open.');
+    page.agentrove.dialog = null;
+    if (request.accept) await dialog.accept(request.text ?? undefined);
+    else await dialog.dismiss();
+    writeLine({ event: 'dialog_closed', tab: this.tabIds.get(page) });
+    return {};
+  }
+
+  async waitFor(request) {
+    const page = this.page();
+    const timeout = Math.min(request.timeout_ms, 30000);
+    if (!request.text) {
+      await page.waitForTimeout(timeout);
+      return {};
+    }
+    try {
+      await page.getByText(request.text).first().waitFor({ timeout });
+    } catch (error) {
+      if (error.name === 'TimeoutError') {
+        throw new OpError('timeout', `"${request.text}" did not appear within ${timeout / 1000} s.`);
+      }
+      throw error;
+    }
+    return {};
+  }
+
+  async snapshot() {
+    const page = this.page();
+    const base = { tab: this.active, url: page.url(), title: await page.title().catch(() => '') };
+    if (page.agentrove.dialog) throw dialogOpen(page);
+    let snapshot = await page.ariaSnapshot({ mode: 'ai', timeout: ACTION_TIMEOUT_MS });
+    if (snapshot.length > SNAPSHOT_LIMIT) {
+      snapshot = `${snapshot.slice(0, SNAPSHOT_LIMIT)}\n[snapshot cut at ${SNAPSHOT_LIMIT} characters]`;
+    }
+    return { ...base, snapshot };
+  }
+}
+
+// An action that opens a dialog doesn't settle until the dialog is answered.
+async function untilDialog(page, action) {
+  let onDialog;
+  const opened = new Promise((resolve) => {
+    onDialog = resolve;
+    page.on('dialog', onDialog);
+  });
+  const run = action();
+  run.catch(() => {});
+  try {
+    await Promise.race([run, opened]);
+    return {};
+  } finally {
+    page.off('dialog', onDialog);
+  }
+}
+
+function dialogOpen(page) {
+  return new OpError('dialog_open', `A page dialog is open: '${page.agentrove.dialog.message()}'. Answer it with browser_dialog.`);
+}
+
+function clampViewport({ width, height }) {
+  return {
+    width: Math.round(Math.min(Math.max(width, 320), 3840)),
+    height: Math.round(Math.min(Math.max(height, 240), 2160)),
+  };
+}
+
+function throwIfAborted(signal) {
+  if (signal.aborted) throw new OpError('cancelled', 'The action was cancelled.');
+}
+
+function toError(error, signal) {
+  if (error instanceof OpError) return { code: error.code, message: error.message };
+  if (signal.aborted) return { code: 'cancelled', message: 'The action was cancelled.' };
+  if (error && error.name === 'TimeoutError') return { code: 'timeout', message: String(error.message).split('\n')[0] };
+  return { code: 'action_failed', message: String((error && error.message) || error).split('\n')[0] };
+}
+
+function main() {
+  const playwright = loadPlaywright();
+  if (!playwright) {
+    writeLine({ event: 'hello', protocol: PROTOCOL, error: 'playwright_missing' });
+    process.stdout.end(() => process.exit(0));
+    return;
+  }
+  writeLine({ event: 'hello', protocol: PROTOCOL, playwright: playwright.version, node: process.version });
+  const browser = new Browser(playwright.module.chromium);
+  let closing = false;
+  browser.onClose = () => shutdown(1);
+
+  async function shutdown(code) {
+    if (closing) return;
+    closing = true;
+    setTimeout(() => process.exit(code), 5000).unref();
+    if (browser.context) await browser.context.close().catch(() => {});
+    process.exit(code);
+  }
+
+  async function run(request) {
+    const controller = new AbortController();
+    if (MUTATING_OPS.has(request.op)) browser.controllers.set(request.id, controller);
+    try {
+      const result = await browser.handle(request, controller.signal);
+      writeLine({ id: request.id, ok: true, result });
+    } catch (error) {
+      writeLine({ id: request.id, ok: false, error: toError(error, controller.signal) });
+    } finally {
+      browser.controllers.delete(request.id);
+    }
+    if (request.op === 'close') shutdown(0);
+  }
+
+  const lines = readline.createInterface({ input: process.stdin });
+  lines.on('line', (line) => {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      process.stderr.write(`bad request line: ${line.slice(0, 200)}\n`);
+      return;
+    }
+    run(request);
+  });
+  process.stdin.on('end', () => shutdown(1));
+  process.stdin.on('close', () => shutdown(1));
+}
+
+main();

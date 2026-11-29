@@ -34,6 +34,7 @@ from app.core.config import get_settings
 from app.core.middleware import McpAuthMiddleware, setup_middleware
 from app.db.session import SessionLocal, engine
 from app.services.agent import MCP_SERVER_PATH, AgentService
+from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.maintenance import MaintenanceService
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await session_registry.terminate_all()
         # Host-provider shells keep running after exit unless PTYs/tmux die.
         await terminal_session_registry.terminate_all()
+        await browser_registry.terminate_all()
         await engine.dispose()
 
 

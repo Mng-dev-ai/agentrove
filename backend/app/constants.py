@@ -101,10 +101,14 @@ WS_MSG_CLOSE: Final[str] = "close"
 WS_MSG_PING: Final[str] = "ping"
 WS_MSG_DETACH: Final[str] = "detach"
 WS_MSG_REFRESH: Final[str] = "refresh"
+WS_MSG_STATE: Final[str] = "state"
+WS_MSG_CONTROL: Final[str] = "control"
+WS_MSG_ERROR: Final[str] = "error"
 
 WS_CLOSE_AUTH_FAILED: Final[int] = 4001
 WS_CLOSE_SANDBOX_NOT_FOUND: Final[int] = 4004
 WS_CLOSE_INVALID_CWD: Final[int] = 4005
+WS_CLOSE_SLOW_VIEWER: Final[int] = 4008
 
 TERMINAL_TYPE: Final[str] = "xterm-256color"
 DEFAULT_PTY_ROWS: Final[int] = 24

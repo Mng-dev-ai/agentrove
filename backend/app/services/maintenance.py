@@ -9,6 +9,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.services.automation import AutomationService
+from app.services.browser.registry import browser_registry
 from app.services.chat import ChatService
 from app.services.session_registry import (
     IDLE_CHECK_INTERVAL_SECONDS,
@@ -94,6 +95,7 @@ class MaintenanceService:
         await session_registry.close_idle_sessions(
             settings.CHAT_PROCESS_IDLE_TTL_SECONDS
         )
+        await browser_registry.close_idle(settings.BROWSER_IDLE_TTL_SECONDS)
         return {}
 
     async def _run_job_loop(self, job: MaintenanceJob) -> None:

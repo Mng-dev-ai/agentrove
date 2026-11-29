@@ -11,6 +11,7 @@ from typing import Callable, TypeVar
 from fastapi import WebSocket
 
 from app.constants import PTY_INPUT_QUEUE_SIZE, PTY_OUTPUT_QUEUE_SIZE
+from app.services.browser.registry import browser_registry
 from app.services.exceptions import SandboxException
 from app.services.git import GitService
 from app.services.sandbox import SandboxService
@@ -357,6 +358,7 @@ async def teardown_workspace_sandbox(
     # kill-session runs inside it), then chat worktrees are removed (host
     # sandboxes keep the repo files after deletion, so worktrees would leak),
     # then the sandbox itself is deleted.
+    await browser_registry.terminate_for_sandbox(sandbox_id)
     await terminal_session_registry.terminate_for_sandbox(sandbox_id)
     if worktree_cwds:
         git_service = GitService(sandbox_service)

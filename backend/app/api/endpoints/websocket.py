@@ -4,6 +4,7 @@ import json
 import logging
 
 from fastapi import APIRouter, WebSocket
+from pydantic import TypeAdapter, ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 from app.constants import (
@@ -12,6 +13,7 @@ from app.constants import (
     DEFAULT_TERMINAL_ID,
     WS_CLOSE_AUTH_FAILED,
     WS_CLOSE_INVALID_CWD,
+    WS_CLOSE_SLOW_VIEWER,
     WS_MSG_CLOSE,
     WS_MSG_DETACH,
     WS_MSG_INIT,
@@ -23,6 +25,12 @@ from app.core.security import (
     resolve_websocket_sandbox_access,
     wait_for_websocket_auth,
 )
+from app.models.schemas.browser import BrowserClientMessage
+from app.services.browser.registry import (
+    BrowserSandbox,
+    BrowserViewer,
+    browser_registry,
+)
 from app.services.device_session import DeviceSession
 from app.services.terminal import TerminalSessionRecord, terminal_session_registry
 from app.utils.parsing import parse_pty_dimension
@@ -32,6 +40,9 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 WS_RECEIVE_TIMEOUT_SECONDS = 30.0
+BROWSER_CLIENT_MESSAGE: TypeAdapter[BrowserClientMessage] = TypeAdapter(
+    BrowserClientMessage
+)
 
 
 @router.websocket("/{sandbox_id}/terminal")
@@ -189,3 +200,81 @@ async def serve_terminal(
             return True
         elif data_type == WS_MSG_DETACH:
             return True
+
+
+@router.websocket("/{sandbox_id}/browser")
+async def browser_websocket(websocket: WebSocket, sandbox_id: str) -> None:
+    await websocket.accept()
+
+    user = await wait_for_websocket_auth(websocket)
+    if not user:
+        await websocket.close(code=WS_CLOSE_AUTH_FAILED, reason="Authentication failed")
+        return
+    device_session = DeviceSession(user.id, user.device_ids)
+
+    access = await resolve_websocket_sandbox_access(websocket, sandbox_id, user)
+    if access is None:
+        return
+    provider_type, _workspace_path = access
+
+    sandbox = browser_registry.sandbox(sandbox_id, provider_type)
+    viewer = BrowserViewer(websocket)
+    sandbox.attach(viewer)
+    serve = asyncio.create_task(
+        serve_browser(websocket, sandbox, viewer, device_session)
+    )
+    writer = asyncio.create_task(viewer.run())
+    watchdog = asyncio.create_task(device_session.watch())
+    close_code, close_reason = 1000, None
+    try:
+        await asyncio.wait(
+            {serve, writer, watchdog}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if watchdog.done() or (serve.done() and not serve.result()):
+            close_code, close_reason = WS_CLOSE_AUTH_FAILED, "Device revoked"
+        elif writer.done():
+            close_code = writer.result()
+            if close_code == WS_CLOSE_SLOW_VIEWER:
+                close_reason = "Frames were not acknowledged"
+    except WebSocketDisconnect:
+        pass
+    finally:
+        for task in (serve, writer, watchdog):
+            task.cancel()
+        await asyncio.gather(serve, writer, watchdog, return_exceptions=True)
+        await sandbox.detach(viewer)
+        try:
+            await websocket.close(code=close_code, reason=close_reason)
+        except RuntimeError:
+            pass
+        except OSError as exc:
+            if exc.errno != errno.EPIPE:
+                logger.error("Failed to close websocket cleanly: %s", exc)
+
+
+async def serve_browser(
+    websocket: WebSocket,
+    sandbox: BrowserSandbox,
+    viewer: BrowserViewer,
+    device_session: DeviceSession,
+) -> bool:
+    while True:
+        try:
+            message = await asyncio.wait_for(
+                websocket.receive(), timeout=WS_RECEIVE_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            viewer.send_json({"type": WS_MSG_PING})
+            continue
+        if message.get("type") == "websocket.disconnect":
+            return True
+        if not await device_session.is_active():
+            return False
+        text = message.get("text")
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = BROWSER_CLIENT_MESSAGE.validate_json(text)
+        except ValidationError:
+            continue
+        await sandbox.handle_message(viewer, parsed)
