@@ -53,6 +53,7 @@ if (!CLAUDE_AGENT_ACP_VERSION || !CLAUDE_CODE_VERSION || !CODEX_ACP_VERSION) {
 const ARCH_TRIPLE = arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
 
 const pythonBin = join(sidecarDir, 'python', 'bin', 'python3');
+const stdlibDir = join(sidecarDir, 'python', 'lib', `python${PYTHON_VERSION.split('.').slice(0, 2).join('.')}`);
 const nodeDir = join(sidecarDir, 'node');
 const nodeBin = join(nodeDir, 'bin', 'node');
 const npmBin = join(nodeDir, 'bin', 'npm');
@@ -104,6 +105,7 @@ function fetchPython() {
   const url = `https://github.com/astral-sh/python-build-standalone/releases/download/${RELEASE_TAG}/${name}`;
   console.log(`Downloading Python ${PYTHON_VERSION}...`);
   rmSync(join(sidecarDir, 'python'), { recursive: true, force: true });
+  rmSync(stampPath('stdlib-bytecode'), { force: true });
   try {
     download(url, archive);
     extractTar(archive, sidecarDir);
@@ -292,6 +294,32 @@ function copySource() {
   });
 }
 
+// checked-hash: the interpreter verifies each .pyc against its source's hash, so a stale one
+// is never executed and copies that change mtimes keep the bytecode valid.
+function compileBytecode(...args) {
+  execFileSync(
+    pythonBin,
+    ['-I', '-m', 'compileall', '-q', '-j', '0', '--invalidation-mode', 'checked-hash', ...args],
+    { stdio: 'inherit' },
+  );
+}
+
+function compileStdlib() {
+  console.log('Compiling Python stdlib...');
+  compileBytecode('-f', '-x', '/site-packages/', stdlibDir);
+  writeStamp('stdlib-bytecode', PYTHON_STAMP);
+}
+
+function compileSource() {
+  console.log('Compiling source...');
+  compileBytecode(
+    join(sidecarDir, 'app'),
+    join(sidecarDir, 'migrations'),
+    join(sidecarDir, 'mcp-server'),
+    join(sidecarDir, 'migrate.py'),
+  );
+}
+
 function writeLauncher() {
   const launcher = join(sidecarDir, 'agentrove-backend');
   // Prepend the bundled bin dir to PATH so the user's shell (spawned via
@@ -305,7 +333,7 @@ function writeLauncher() {
       'SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\n' +
       'export PYTHONPATH="$SCRIPT_DIR"\n' +
       'export PATH="$SCRIPT_DIR/bin:$SCRIPT_DIR/node/bin:$PATH"\n' +
-      'exec "$SCRIPT_DIR/python/bin/python3" "$SCRIPT_DIR/entry.py" "$@"\n',
+      'exec "$SCRIPT_DIR/python/bin/python3" -B "$SCRIPT_DIR/entry.py" "$@"\n',
   );
   chmodSync(launcher, 0o755);
 }
@@ -402,6 +430,12 @@ function run() {
   }
 
   copySource();
+  if (upToDate('stdlib-bytecode', PYTHON_STAMP)) {
+    console.log('Python stdlib already compiled, skipping.');
+  } else {
+    compileStdlib();
+  }
+  compileSource();
   writeLauncher();
   signSidecar();
   console.log('Done');
