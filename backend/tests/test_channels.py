@@ -26,7 +26,7 @@ from app.models.db_models.channel import (
 )
 from app.core.security import create_scoped_mcp_token
 from app.core.user_manager import password_fingerprint
-from app.models.db_models.chat import Chat, Message, MessageAttachment
+from app.models.db_models.chat import Chat, Message, MessageAttachment, MessageEvent
 from app.models.db_models.enums import AttachmentType, MessageRole, MessageStreamStatus
 from app.models.db_models.paired_device import PairedDevice
 from app.models.db_models.push import PushDelivery
@@ -46,7 +46,9 @@ from app.services.channels.service import channel_service
 from app.services.channels.engine import MAX_ATTEMPTS, ChannelEngine, channel_engine
 from app.services.chat import ChatService
 from app.services.chat_events import ChatEventPublisher
+from app.services.message import MessageService
 from app.services.sandbox_providers.base import SandboxProvider
+from app.services.streaming.recovery import DeadStreamRecovery
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.streaming.types import ChannelMemberTurn, EventSink
 from app.services.subthread_wake import SubThreadWake
@@ -63,6 +65,18 @@ from tests.helpers import (
 
 TEST_MODEL_ID = "opencode:google-vertex/claude-sonnet-4-6@default"
 WORKTREE_CWD = ".worktrees/racing00"
+TURN_TAIL: list[tuple[int, str, dict[str, Any]]] = [
+    (4, "assistant_text", {"text": "lo"}),
+    (5, "tool_started", {"tool": {"id": "grep", "status": "started"}}),
+    (6, "assistant_text", {"text": " world"}),
+]
+FOLDED_TURN_RENDER = {
+    "events": [
+        {"type": "assistant_text", "text": "Hello"},
+        {"type": "tool_started", "tool": {"id": "grep", "status": "started"}},
+        {"type": "assistant_text", "text": " world"},
+    ]
+}
 
 pytestmark = pytest.mark.anyio
 
@@ -85,6 +99,59 @@ async def create_source_message(
     await db_session.commit()
     await db_session.refresh(message)
     return message
+
+
+async def create_turn_with_event_tail(
+    db_session: AsyncSession, chat_id: UUID
+) -> Message:
+    # The checkpoint holds seq 1-3; seq 4-6 are only in the event log.
+    message = Message(
+        chat_id=chat_id,
+        role=MessageRole.ASSISTANT,
+        content_text="Hel",
+        content_render={"events": [{"type": "assistant_text", "text": "Hel"}]},
+        last_seq=3,
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(message)
+    await db_session.execute(
+        update(Chat).where(Chat.id == chat_id).values(last_event_seq=6)
+    )
+    await db_session.flush()
+    stream_id = uuid4()
+    for seq, kind, payload in TURN_TAIL:
+        db_session.add(
+            MessageEvent(
+                chat_id=chat_id,
+                message_id=message.id,
+                stream_id=stream_id,
+                seq=seq,
+                event_type=kind,
+                render_payload=payload,
+                audit_payload=None,
+            )
+        )
+    await db_session.commit()
+    return message
+
+
+class FinalizeBeforeFirstPageRead:
+    def __init__(self, message: Message) -> None:
+        self.message = message
+        self.finalized = False
+        self.read_page = MessageService.read_message_events_after_seq
+
+    async def __call__(
+        self, db: AsyncSession, message_id: UUID, after_seq: int, limit: int
+    ) -> list[MessageEvent]:
+        if not self.finalized:
+            self.finalized = True
+            await DeadStreamRecovery.finalize_dead_stream(
+                assistant_message_id=str(self.message.id),
+                session_factory=SessionLocal,
+                stream_status=MessageStreamStatus.INTERRUPTED,
+            )
+        return await self.read_page(db, message_id, after_seq, limit)
 
 
 async def attach_file(message_id: UUID, filename: str) -> None:
@@ -1619,6 +1686,7 @@ async def test_channel_routes_require_the_owner(
         ("GET", f"{base}/messages", {}),
         ("POST", f"{base}/messages", {"data": {"content": "Hello"}}),
         ("GET", f"{base}/messages/{message.id}/activity", {}),
+        ("GET", f"{member_path}/turn", {}),
         ("GET", f"{base}/permissions", {}),
         ("GET", f"{base}/member-activity", {}),
         ("POST", f"{base}/viewed", {}),
@@ -1938,6 +2006,73 @@ async def test_activity_requires_a_live_agent_message_with_a_source(
     await db_session.commit()
     response = await client.get(path, headers=owner[0])
     assert response.status_code == 404
+
+
+async def test_member_turn_folds_events_past_the_newest_messages_checkpoint(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_data: dict[str, Any],
+) -> None:
+    channel_data["members"] = [
+        {"model_id": TEST_MODEL_ID, "display_name": name} for name in ("alpha", "beta")
+    ]
+    created = await client.post("/api/v1/channels", json=channel_data, headers=owner[0])
+    assert created.status_code == 201, created.text
+    channel_id = UUID(created.json()["id"])
+    channel_engine.states[channel_id].paused = True
+    alpha, beta = channel_engine.states[channel_id].channel.members
+    base = f"/api/v1/channels/{channel_id}/members"
+    for member_id in (alpha.id, uuid4()):
+        response = await client.get(f"{base}/{member_id}/turn", headers=owner[0])
+        assert response.status_code == 404, response.text
+
+    await create_source_message(db_session, alpha.chat_id)
+    in_progress = await create_turn_with_event_tail(db_session, alpha.chat_id)
+    completed = await create_source_message(db_session, beta.chat_id)
+    response = await client.get(f"{base}/{alpha.id}/turn", headers=owner[0])
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(in_progress.id)
+    assert response.json()["stream_status"] == "in_progress"
+    assert response.json()["content_render"] == FOLDED_TURN_RENDER
+    assert response.json()["last_seq"] == 6
+
+    removed = await client.delete(f"{base}/{beta.id}", headers=owner[0])
+    assert removed.status_code == 200, removed.text
+    response = await client.get(f"{base}/{beta.id}/turn", headers=owner[0])
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(completed.id)
+    assert response.json()["stream_status"] == "completed"
+    assert response.json()["content_text"] == completed.content_text
+    assert response.json()["last_seq"] == 0
+
+
+async def test_member_turn_reads_checkpoint_and_events_from_one_snapshot(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+) -> None:
+    member = channel_state.channel.members[0]
+    message = await create_turn_with_event_tail(db_session, member.chat_id)
+    finalize = FinalizeBeforeFirstPageRead(message)
+    monkeypatch.setattr(MessageService, "read_message_events_after_seq", finalize)
+
+    response = await client.get(
+        f"/api/v1/channels/{channel_state.channel.id}/members/{member.id}/turn",
+        headers=owner[0],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["content_render"] == FOLDED_TURN_RENDER
+    assert response.json()["last_seq"] == 6
+    async with SessionLocal() as db:
+        finalized = await db.get_one(Message, message.id)
+        remaining = await db.scalars(
+            select(MessageEvent.event_type).where(MessageEvent.message_id == message.id)
+        )
+        assert finalized.stream_status == MessageStreamStatus.INTERRUPTED
+        assert list(remaining) == ["cancelled"]
 
 
 async def test_missing_channel_returns_typed_service_error(
