@@ -44,7 +44,7 @@ fn ensure_secret_key(data_dir: &std::path::Path) -> String {
     key
 }
 
-fn resolve_backend_binary(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
+fn resolve_backend_binary(package_info: &tauri::PackageInfo) -> std::path::PathBuf {
     #[cfg(debug_assertions)]
     {
         let dev_binary = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -57,9 +57,7 @@ fn resolve_backend_binary(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
         }
     }
 
-    let resource_dir = app_handle
-        .path()
-        .resource_dir()
+    let resource_dir = tauri::utils::platform::resource_dir(package_info, &tauri::Env::default())
         .expect("failed to resolve resource dir");
 
     let binary = resource_dir
@@ -132,12 +130,12 @@ fn pipe_output<R: Read + Send + 'static>(stream: R, is_err: bool) {
 }
 
 fn spawn_backend(
-    app_handle: &tauri::AppHandle,
+    package_info: &tauri::PackageInfo,
     data_dir: &std::path::Path,
     secret_key: &str,
     port: u16,
 ) -> Child {
-    let backend_bin = resolve_backend_binary(app_handle);
+    let backend_bin = resolve_backend_binary(package_info);
     let mut backend_path = std::env::var("PATH").unwrap_or_default();
     if let Some(home) = dirs::home_dir() {
         // OpenCode lives in ~/.opencode/bin; Tauri gives the backend an explicit PATH.
@@ -207,12 +205,40 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
     let data_dir = data_dir();
     let secret_key = ensure_secret_key(&data_dir);
     let port = pick_available_port();
     let backend_port: Arc<OnceLock<Result<u16, String>>> = Arc::new(OnceLock::new());
     let backend_process: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
     let backend_for_exit = backend_process.clone();
+
+    let child = spawn_backend(context.package_info(), &data_dir, &secret_key, port);
+    *backend_process.lock().unwrap() = Some(child);
+
+    // A setup panic aborts on macOS (raised in an extern "C" callback), so no unwinding cleanup runs.
+    let backend_for_panic = backend_process.clone();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        terminate_backend_process(&backend_for_panic);
+        default_hook(info);
+    }));
+
+    let port_ref = backend_port.clone();
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if backend_ready(port) {
+                let _ = port_ref.set(Ok(port));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        eprintln!("[backend] readyz timeout");
+        let _ = port_ref.set(Err(
+            "Backend failed readiness checks within startup timeout".to_string(),
+        ));
+    });
 
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -264,28 +290,10 @@ pub fn run() {
 
             build_tray(app)?;
 
-            let child = spawn_backend(app.handle(), &data_dir, &secret_key, port);
-            *backend_process.lock().unwrap() = Some(child);
-
-            let port_ref = backend_port.clone();
-            std::thread::spawn(move || {
-                let deadline = Instant::now() + Duration::from_secs(30);
-                while Instant::now() < deadline {
-                    if backend_ready(port) {
-                        let _ = port_ref.set(Ok(port));
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                eprintln!("[backend] readyz timeout");
-                let _ = port_ref.set(Err(
-                    "Backend failed readiness checks within startup timeout".to_string(),
-                ));
-            });
-
+            let _ = std::panic::take_hook();
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(move |_app, event| {
             if matches!(
