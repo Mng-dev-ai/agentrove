@@ -61,6 +61,8 @@ export interface ChannelMessage {
   version: number;
   author_type: 'user' | 'agent';
   member_id: string | null;
+  // The member chat's assistant message; null for user rows, absent from older backends.
+  source_message_id?: string | null;
   content: string;
   status: ChannelMessageStatus;
   // Member ids the message is addressed to; null broadcasts to every member.

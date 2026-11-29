@@ -140,6 +140,20 @@ async function getMessageActivity(channelId: string, messageId: string): Promise
   });
 }
 
+async function getMemberTurn(channelId: string, memberId: string): Promise<Message | null> {
+  return serviceCall(async () => {
+    try {
+      const response = await resolveChannelClient(channelId).get<Message>(
+        `/channels/${channelId}/members/${memberId}/turn`,
+      );
+      return ensureResponse(response, 'Failed to load member turn');
+    } catch (error) {
+      if ((error as Error & { status?: number }).status !== 404) throw error;
+      return null;
+    }
+  });
+}
+
 function messageForm(content: string, files: File[]): FormData {
   const formData = new FormData();
   formData.append('content', content);
@@ -255,6 +269,7 @@ export const channelService = {
   markChannelViewed,
   listMessages,
   getMessageActivity,
+  getMemberTurn,
   postMessage,
   queueMessage,
   getQueue,

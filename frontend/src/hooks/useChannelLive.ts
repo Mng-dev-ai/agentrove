@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { markChannelViewed } from '@/hooks/queries/useChannelQueries';
 import { MESSAGE_PAGE_SIZE } from '@/hooks/queries/useChatQueries';
 import { resolveChannelClient } from '@/lib/api';
@@ -7,7 +7,9 @@ import { channelService } from '@/services/channelService';
 import '@/services/streamService';
 import { streamConnection } from '@/services/streamConnection';
 import { useChannelStore } from '@/store/channelStore';
+import { useChannelTurnStore } from '@/store/channelTurnStore';
 import { useChannelQueueStore } from '@/store/messageQueueStore';
+import type { ChannelMember } from '@/types/channel.types';
 import { logger } from '@/utils/logger';
 
 const RETRY_BASE_DELAY_MS = 1000;
@@ -25,7 +27,27 @@ function catchUpPage(channelId: string) {
   };
 }
 
-export function useChannelLive(channelId: string) {
+async function recoverTurns(channelId: string, generation: number, isCancelled: () => boolean) {
+  const accepted = useChannelStore.getState().activity[channelId];
+  if (!accepted) return;
+  useChannelTurnStore.getState().dropIdle(channelId, accepted.member_ids);
+  const withTurn = new Set(
+    Object.values(useChannelTurnStore.getState().turns)
+      .filter((turn) => turn.channelId === channelId)
+      .map((turn) => turn.memberId),
+  );
+  const memberIds = accepted.member_ids.filter((memberId) => !withTurn.has(memberId));
+  const messages = await Promise.all(
+    memberIds.map((memberId) => channelService.getMemberTurn(channelId, memberId)),
+  );
+  if (isCancelled()) return;
+  memberIds.forEach((memberId, index) =>
+    useChannelTurnStore.getState().seed(channelId, generation, memberId, messages[index]),
+  );
+  useChannelTurnStore.getState().settleRecovery(channelId, generation);
+}
+
+export function useChannelLive(channelId: string, members: readonly ChannelMember[]) {
   const streamEpoch = useChannelStore((state) => state.streamEpoch);
   const olderBeforeSeq = useChannelStore(
     (state) => state.channels[channelId]?.olderBeforeSeq ?? null,
@@ -41,12 +63,25 @@ export function useChannelLive(channelId: string) {
     };
   }, [channelId]);
 
+  useEffect(() => () => useChannelTurnStore.getState().unregister(channelId), [channelId]);
+
+  const memberChatIds = members
+    .map((member) => member.chat_id)
+    .sort()
+    .join(',');
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  useEffect(() => {
+    useChannelTurnStore.getState().register(channelId, membersRef.current);
+  }, [channelId, memberChatIds]);
+
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const catchUp = (delayMs: number) => {
       const token = useChannelStore.getState().beginPermissionSync(channelId);
+      const generation = useChannelTurnStore.getState().beginRecovery(channelId);
       void useChannelQueueStore.getState().fetchQueue(channelId);
       Promise.all([
         channelService.listMessages(channelId, catchUpPage(channelId)),
@@ -59,6 +94,7 @@ export function useChannelLive(channelId: string) {
           useChannelStore.getState().syncPermissions(channelId, token, permissions);
           useChannelStore.getState().syncActivity(channelId, activity);
           void markChannelViewed(queryClient, channelId);
+          return recoverTurns(channelId, generation, () => cancelled);
         })
         .catch((error) => {
           if (cancelled) return;
