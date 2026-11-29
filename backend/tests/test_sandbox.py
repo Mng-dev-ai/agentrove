@@ -279,24 +279,39 @@ def rg_result(*lines: str) -> CommandResult:
     return CommandResult(stdout="\n".join(lines) + "\n", stderr="", exit_code=0)
 
 
+@dataclass
+class FakeDockerMessage:
+    data: bytes
+
+
 class FakeDockerExec:
+    def __init__(self, output: bytes = b"", exit_code: int = 0) -> None:
+        self.messages = [FakeDockerMessage(output)] if output else []
+        self.exit_code = exit_code
+
     def start(self) -> "FakeDockerExec":
         return self
 
-    async def read_out(self) -> None:
-        return None
+    async def read_out(self) -> FakeDockerMessage | None:
+        return self.messages.pop(0) if self.messages else None
 
     async def close(self) -> None:
         return None
 
     async def inspect(self) -> dict[str, int]:
-        return {"ExitCode": 0}
+        return {"ExitCode": self.exit_code}
 
 
 class FakeDockerContainer:
-    def __init__(self, config: dict[str, Any], stop_error: Exception | None) -> None:
+    def __init__(
+        self,
+        config: dict[str, Any],
+        stop_error: Exception | None,
+        files: dict[str, bytes],
+    ) -> None:
         self.config = config
         self.stop_error = stop_error
+        self.files = files
         self.execs: list[list[str]] = []
         self.deleted = False
 
@@ -308,8 +323,12 @@ class FakeDockerContainer:
             raise DockerError(404, {"message": "No such container"})
         return {"State": {"Status": "running"}}
 
-    async def exec(self, cmd: list[str], user: str) -> FakeDockerExec:
+    async def exec(self, cmd: list[str], user: str = "user") -> FakeDockerExec:
         self.execs.append(cmd)
+        if cmd[0] == "cat":
+            if cmd[1] not in self.files:
+                return FakeDockerExec(b"No such file or directory", exit_code=1)
+            return FakeDockerExec(self.files[cmd[1]])
         return FakeDockerExec()
 
     async def stop(self, t: int) -> None:
@@ -322,10 +341,14 @@ class FakeDockerContainer:
 
 class FakeDockerContainers:
     def __init__(
-        self, create_error: Exception | None, stop_error: Exception | None
+        self,
+        create_error: Exception | None,
+        stop_error: Exception | None,
+        files: dict[str, bytes],
     ) -> None:
         self.create_error = create_error
         self.stop_error = stop_error
+        self.files = files
         self.created: list[FakeDockerContainer] = []
         self.by_name: dict[str, FakeDockerContainer] = {}
 
@@ -334,7 +357,7 @@ class FakeDockerContainers:
     ) -> FakeDockerContainer:
         if self.create_error:
             raise self.create_error
-        container = FakeDockerContainer(config, self.stop_error)
+        container = FakeDockerContainer(config, self.stop_error, self.files)
         self.created.append(container)
         self.by_name[name] = container
         return container
@@ -364,8 +387,9 @@ class FakeDocker:
         *,
         create_error: Exception | None = None,
         stop_error: Exception | None = None,
+        files: dict[str, bytes] | None = None,
     ) -> None:
-        self.containers = FakeDockerContainers(create_error, stop_error)
+        self.containers = FakeDockerContainers(create_error, stop_error, files or {})
         self.networks = FakeDockerNetworks()
 
 
@@ -374,6 +398,29 @@ def install_fake_docker(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> 
         "app.services.sandbox_providers.docker_provider.aiodocker.Docker",
         lambda *args, **kwargs: docker,
     )
+    # The backend image ships the manifest, so tests run inside it would find one.
+    monkeypatch.setattr(
+        "app.services.sandbox_providers.docker_provider.DOCKER_ACP_MANIFEST_PATH",
+        Path("/nonexistent/acp-providers.env"),
+    )
+
+
+async def create_sandbox_with_acp_manifests(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    backend_manifest: str,
+    sandbox_manifest: str,
+) -> str:
+    manifest = tmp_path / "acp-providers.env"
+    manifest.write_text(backend_manifest)
+    install_fake_docker(
+        monkeypatch, FakeDocker(files={str(manifest): sandbox_manifest.encode()})
+    )
+    monkeypatch.setattr(
+        "app.services.sandbox_providers.docker_provider.DOCKER_ACP_MANIFEST_PATH",
+        manifest,
+    )
+    return await LocalDockerProvider(DockerConfig()).create_sandbox()
 
 
 async def test_docker_sandbox_mounts_workspace_and_chowns_only_managed_dirs(
@@ -399,6 +446,49 @@ async def test_docker_sandbox_mounts_workspace_and_chowns_only_managed_dirs(
     assert managed.execs == [["chown", "-R", "1000:1000", root]]
     assert external.execs == []
     assert unmounted.execs == []
+
+
+async def test_docker_sandbox_warns_on_acp_manifest_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sandbox_id = await create_sandbox_with_acp_manifests(
+        monkeypatch,
+        tmp_path,
+        "CODEX_VERSION=0.172.0\nGROK_VERSION=1.0.92\n",
+        "CODEX_VERSION=0.172.0\nGROK_VERSION=1.0.80\n",
+    )
+
+    assert sandbox_id
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "GROK_VERSION backend=1.0.92 sandbox=1.0.80" in warnings[0]
+    assert "CODEX_VERSION" not in warnings[0]
+
+
+async def test_docker_sandbox_matching_acp_manifests_do_not_warn(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    manifest = "CODEX_VERSION=0.172.0\nGROK_VERSION=1.0.92\n"
+
+    await create_sandbox_with_acp_manifests(monkeypatch, tmp_path, manifest, manifest)
+
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+async def test_docker_sandbox_skips_acp_manifest_check_without_backend_manifest(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    docker = FakeDocker()
+    install_fake_docker(monkeypatch, docker)
+
+    await LocalDockerProvider(DockerConfig()).create_sandbox()
+
+    assert docker.containers.created[0].execs == []
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
 
 
 async def test_docker_sandbox_creates_network_only_when_missing(
