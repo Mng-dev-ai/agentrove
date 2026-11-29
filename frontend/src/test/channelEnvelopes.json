@@ -9,6 +9,7 @@
         "seq": 1,
         "version": 1,
         "member_id": null,
+        "source_message_id": null,
         "content": "Hello team",
         "tool_call_count": 0,
         "has_render_ui": false,

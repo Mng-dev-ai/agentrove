@@ -76,6 +76,9 @@ SNAPSHOT_EVENT_KINDS: frozenset[StreamEnvelopeKind] = frozenset(
         "plan",
     }
 )
+IMMEDIATE_FLUSH_EVENT_KINDS: frozenset[StreamEnvelopeKind] = frozenset(
+    {"tool_started", "tool_completed", "tool_failed", "plan"}
+)
 SENSITIVE_KEY_PARTS = (
     "token",
     "api_key",
@@ -119,8 +122,8 @@ class ChatStreamRequest:
     report_parent_id: str | None = None
 
     @property
-    def publish_user_id(self) -> str | None:
-        return None if self.member_turn else str(self.chat_data["user_id"])
+    def publish_user_id(self) -> str:
+        return str(self.chat_data["user_id"])
 
 
 class ToolImage(TypedDict):

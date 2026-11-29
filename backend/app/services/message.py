@@ -494,8 +494,6 @@ class MessageService(BaseDbService[Message]):
         async with self.session_factory() as db:
             query = (
                 select(MessageEvent)
-                .join(Chat, Chat.id == MessageEvent.chat_id)
-                .where(Chat.is_visible())
                 .where(MessageEvent.chat_id == chat_id, MessageEvent.seq > after_seq)
                 .order_by(MessageEvent.seq.asc())
                 .limit(limit)
@@ -510,16 +508,21 @@ class MessageService(BaseDbService[Message]):
         limit: int = 500,
     ) -> list[MessageEvent]:
         async with self.session_factory() as db:
-            query = (
-                select(MessageEvent)
-                .where(
-                    MessageEvent.message_id == message_id, MessageEvent.seq > after_seq
-                )
-                .order_by(MessageEvent.seq.asc())
-                .limit(limit)
+            return await self.read_message_events_after_seq(
+                db, message_id, after_seq, limit
             )
-            result = await db.execute(query)
-            return list(result.scalars().all())
+
+    @staticmethod
+    async def read_message_events_after_seq(
+        db: AsyncSession, message_id: UUID, after_seq: int, limit: int
+    ) -> list[MessageEvent]:
+        result = await db.execute(
+            select(MessageEvent)
+            .where(MessageEvent.message_id == message_id, MessageEvent.seq > after_seq)
+            .order_by(MessageEvent.seq.asc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
 
     async def get_permission_requests(
         self, message_id: UUID, request_ids: list[str]
