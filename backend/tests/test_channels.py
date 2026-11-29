@@ -818,6 +818,34 @@ async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
     assert published[-1] == reply
 
 
+async def test_attachment_of_a_reconciled_turn_reports_no_duration(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    db_session: AsyncSession,
+) -> None:
+    source = await create_source_message(
+        db_session, channel_state.channel.members[0].chat_id, duration_ms=None
+    )
+    await db_session.execute(
+        update(Message)
+        .where(Message.id == source.id)
+        .values(
+            stream_status=MessageStreamStatus.INTERRUPTED,
+            content_render={
+                "events": [{"type": "tool_started", "tool": {"id": "plot"}}]
+            },
+        )
+    )
+    await db_session.commit()
+    await attach_file(source.id, "chart.png")
+    await hand_off(source)
+
+    url = f"/api/v1/channels/{channel_state.channel.id}/messages"
+    [reply] = (await client.get(url, headers=owner[0])).json()
+    assert (reply["tool_call_count"], reply["duration_ms"]) == (1, None)
+
+
 async def test_attachment_of_a_removed_member_lands_on_its_reply(
     client: AsyncClient,
     owner: tuple[dict[str, str], User, Workspace],
