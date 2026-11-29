@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from app.catalog import MODELS
@@ -16,6 +16,7 @@ from app.models.schemas.channel import (
 
 ACTIVITY_EPOCH = uuid4().hex
 UNKNOWN_MODEL = "Model {model_id} is unknown on this instance"
+RENDER_UI_TOOL = "mcp__agentrove__render_ui"
 RoundProgress = Literal[
     "settled", "still running", "interrupted by a user message", "stopped", "deleted"
 ]
@@ -37,13 +38,41 @@ class MemberRetry:
 
 
 @dataclass
+class TurnSummary:
+    tool_call_ids: set[str] = field(default_factory=set)
+    has_render_ui: bool = False
+    has_thinking: bool = False
+
+    @classmethod
+    def of(cls, events: list[dict[str, Any]]) -> "TurnSummary":
+        summary = cls()
+        for event in events:
+            summary.record(event["type"], event)
+        return summary
+
+    def record(self, kind: str, payload: dict[str, Any]) -> None:
+        if kind == "assistant_thinking":
+            self.has_thinking = True
+        elif kind in ("tool_started", "tool_completed", "tool_failed"):
+            self.tool_call_ids.add(payload["tool"]["id"])
+            if (
+                kind == "tool_completed"
+                and payload["tool"].get("name") == RENDER_UI_TOOL
+            ):
+                self.has_render_ui = True
+
+    def apply(self, message: ChannelMessage) -> None:
+        message.tool_call_count = len(self.tool_call_ids)
+        message.has_render_ui = self.has_render_ui
+        message.has_thinking = self.has_thinking
+
+
+@dataclass
 class MemberTurn:
     member: ChannelMember
     batch: list[ChannelMessage]
     source_message_id: UUID | None = None
-    tool_call_ids: set[str] = field(default_factory=set)
-    has_render_ui: bool = False
-    has_thinking: bool = False
+    summary: TurnSummary = field(default_factory=TurnSummary)
     text: str = ""
     reset_segment: bool = False
     last_flush_at: float = 0

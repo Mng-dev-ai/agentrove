@@ -1,0 +1,220 @@
+[
+  {
+    "name": "text only",
+    "events": [
+      {
+        "type": "assistant_text",
+        "text": "Looks good."
+      }
+    ],
+    "post": "Looks good.",
+    "trace": []
+  },
+  {
+    "name": "text before a tool with no text after it stays the post",
+    "events": [
+      {
+        "type": "assistant_text",
+        "text": "I will check."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "started"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "completed"
+        }
+      }
+    ],
+    "post": "I will check.",
+    "trace": [1, 2]
+  },
+  {
+    "name": "text after a tool restarts the post",
+    "events": [
+      {
+        "type": "assistant_text",
+        "text": "Reading the file."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "started"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "It compiles."
+      }
+    ],
+    "post": "It compiles.",
+    "trace": [0, 1, 2]
+  },
+  {
+    "name": "multiple tool rounds",
+    "events": [
+      {
+        "type": "assistant_text",
+        "text": "First look."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "started"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "Second look."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "test",
+          "name": "Bash",
+          "title": "Bash",
+          "status": "started"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "Tests are running."
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "test",
+          "name": "Bash",
+          "title": "Bash",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "lint",
+          "name": "Bash",
+          "title": "Bash",
+          "status": "started"
+        }
+      },
+      {
+        "type": "tool_failed",
+        "tool": {
+          "id": "lint",
+          "name": "Bash",
+          "title": "Bash",
+          "status": "failed"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "All done"
+      },
+      {
+        "type": "assistant_text",
+        "text": " now."
+      }
+    ],
+    "post": "All done now.",
+    "trace": [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  },
+  {
+    "name": "interleaved thinking",
+    "events": [
+      {
+        "type": "assistant_thinking",
+        "thinking": "Planning."
+      },
+      {
+        "type": "assistant_text",
+        "text": "Let me read it."
+      },
+      {
+        "type": "assistant_thinking",
+        "thinking": "Reading."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "started"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "read",
+          "name": "Read",
+          "title": "Read",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "assistant_thinking",
+        "thinking": "Found it."
+      },
+      {
+        "type": "assistant_text",
+        "text": "The bug is in parse."
+      },
+      {
+        "type": "assistant_thinking",
+        "thinking": "Double-checking."
+      }
+    ],
+    "post": "The bug is in parse.",
+    "trace": [0, 1, 2, 3, 4, 5, 7]
+  },
+  {
+    "name": "thinking after the post is trace",
+    "events": [
+      {
+        "type": "assistant_text",
+        "text": "Here it is."
+      },
+      {
+        "type": "assistant_thinking",
+        "thinking": "Was that enough?"
+      }
+    ],
+    "post": "Here it is.",
+    "trace": [1]
+  }
+]

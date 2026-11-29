@@ -41,7 +41,12 @@ from app.services.channels import service as channel_module
 from app.services.channels import engine as channel_engine_module
 from app.services import push as push_module
 from app.services import subthread_wake as wake_module
-from app.services.channels.state import ChannelState, MemberTurn, TurnStatus
+from app.services.channels.state import (
+    RENDER_UI_TOOL,
+    ChannelState,
+    MemberTurn,
+    TurnStatus,
+)
 from app.services.channels.service import channel_service
 from app.services.channels.engine import MAX_ATTEMPTS, ChannelEngine, channel_engine
 from app.services.chat import ChatService
@@ -77,6 +82,16 @@ FOLDED_TURN_RENDER = {
         {"type": "assistant_text", "text": " world"},
     ]
 }
+# The frontend's Vitest holds memberTurnTrace to the same cases.
+CHANNEL_SEGMENTS = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "src"
+        / "test"
+        / "channelSegments.json"
+    ).read_text()
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -581,6 +596,102 @@ async def test_tool_segments_counts_and_source_duration_are_persisted(
     assert message.tool_call_count == 2
     assert message.source_message_id == channel_runtime.sources[0].id
     assert message.duration_ms == channel_runtime.sources[0].duration_ms == 1234
+
+
+@pytest.mark.parametrize(
+    "case", CHANNEL_SEGMENTS, ids=[case["name"] for case in CHANNEL_SEGMENTS]
+)
+async def test_segment_fixture_post_is_the_message_content(
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    case: dict[str, Any],
+) -> None:
+    await channel_engine.messages.new_message(
+        channel_state, "Go ahead", device_ids=frozenset()
+    )
+    channel_runtime.events = [
+        (event["type"], {key: value for key, value in event.items() if key != "type"})
+        for event in case["events"]
+    ]
+    await channel_runtime.wake(channel_state)
+
+    _, message = await channel_service.messages(channel_state.channel, 0)
+    assert message.content == case["post"]
+
+
+@pytest.mark.parametrize(
+    ("events", "summary"),
+    [
+        (
+            [("tool_failed", {"tool": {"id": "bash", "name": "Bash"}})],
+            (1, False, False),
+        ),
+        (
+            [
+                ("tool_started", {"tool": {"id": "ui", "name": RENDER_UI_TOOL}}),
+                ("tool_completed", {"tool": {"id": "ui", "name": RENDER_UI_TOOL}}),
+            ],
+            (1, True, False),
+        ),
+        (
+            [("tool_started", {"tool": {"id": "ui", "name": RENDER_UI_TOOL}})],
+            (1, False, False),
+        ),
+        ([("assistant_thinking", {"thinking": "Weighing it."})], (0, False, True)),
+        (
+            [
+                ("tool_started", {"tool": {"id": "read", "name": "Read"}}),
+                ("tool_completed", {"tool": {"id": "read", "name": "Read"}}),
+                ("tool_started", {"tool": {"id": "read", "name": "Read"}}),
+                ("tool_failed", {"tool": {"id": "grep", "name": "Grep"}}),
+                ("tool_completed", {"tool": {"id": "read", "name": "Read"}}),
+            ],
+            (2, False, False),
+        ),
+    ],
+    ids=["failed-only", "render-ui", "render-ui-started", "thinking", "repeated-ids"],
+)
+async def test_live_and_late_attachment_replies_share_the_turn_summary(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    db_session: AsyncSession,
+    events: list[tuple[str, dict[str, Any]]],
+    summary: tuple[int, bool, bool],
+) -> None:
+    events = [*events, ("assistant_text", {"text": "Here it is."})]
+    await channel_engine.messages.new_message(
+        channel_state, "Show me", device_ids=frozenset()
+    )
+    channel_runtime.events = events
+    await channel_runtime.wake(channel_state)
+    source = await create_source_message(
+        db_session, channel_state.channel.members[0].chat_id
+    )
+    await db_session.execute(
+        update(Message)
+        .where(Message.id == source.id)
+        .values(
+            stream_status=MessageStreamStatus.INTERRUPTED,
+            content_render={
+                "events": [{"type": kind, **payload} for kind, payload in events]
+            },
+        )
+    )
+    await db_session.commit()
+    await attach_file(source.id, "chart.png")
+    await hand_off(source)
+
+    url = f"/api/v1/channels/{channel_state.channel.id}/messages"
+    _, live, late = (await client.get(url, headers=owner[0])).json()
+    assert late["source_message_id"] == str(source.id)
+    for reply in (live, late):
+        assert (
+            reply["tool_call_count"],
+            reply["has_render_ui"],
+            reply["has_thinking"],
+        ) == summary
 
 
 @pytest.mark.parametrize(

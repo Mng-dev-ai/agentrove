@@ -15,7 +15,7 @@ from app.models.db_models.channel import (
 from app.models.db_models.chat import MessageAttachment
 from app.models.schemas.channel import BROADCAST_MENTIONS
 from app.models.types import MessageAttachmentDict
-from app.services.channels.state import ChannelState
+from app.services.channels.state import ChannelState, TurnSummary
 from app.services.db import BaseDbService
 from app.services.pairing import PairingService
 from app.utils.attachment_urls import AttachmentURL
@@ -34,9 +34,7 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
         member_id: UUID | None = None,
         attachments: list[MessageAttachmentDict] | None = None,
         source_message_id: UUID | None = None,
-        tool_call_count: int = 0,
-        has_render_ui: bool = False,
-        has_thinking: bool = False,
+        summary: TurnSummary | None = None,
         *,
         device_ids: frozenset[UUID],
     ) -> ChannelMessage:
@@ -63,9 +61,6 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
                 member_id=member_id,
                 device_ids=device_ids,
                 source_message_id=source_message_id,
-                tool_call_count=tool_call_count,
-                has_render_ui=has_render_ui,
-                has_thinking=has_thinking,
                 content=content,
                 status="streaming" if member_id else "completed",
                 audience=None
@@ -76,6 +71,8 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
                     for attachment in attachments or []
                 ],
             )
+            if summary is not None:
+                summary.apply(message)
             db.add(message)
             await db.flush()
             for attachment in message.attachments:

@@ -11,6 +11,7 @@ const TRACE_EVENT_TYPES = new Set([
 
 // Replays the channel engine's segment rule: the first text after a tool_started
 // restarts the post (the row's content), which is left out of the trace.
+// frontend/src/test/channelSegments.json holds both sides to the same cases.
 export function memberTurnTrace(events: readonly AssistantStreamEvent[]): AssistantStreamEvent[] {
   let post: AssistantStreamEvent[] = [];
   let resetSegment = false;
