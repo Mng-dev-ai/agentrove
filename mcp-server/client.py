@@ -311,6 +311,15 @@ class AgentroveClient:
         body: dict[str, Any] = resp.json()
         return body
 
+    async def browser(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
+        body = await self._request_object(
+            "POST", "/chat/browser", json={"action": action, "args": args}
+        )
+        if "error" in body:
+            raise AgentroveError(body["error"]["message"])
+        result: dict[str, Any] = body["result"]
+        return result
+
     async def stop_chat(self, chat_id: str) -> None:
         await self.request("DELETE", f"/chat/chats/{chat_id}/stream", expected=(204,))
 
