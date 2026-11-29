@@ -45,10 +45,10 @@ Facts and rules for changing this repo. Search with `.worktrees/`, `node_modules
 
 ## Checks CI runs
 
-Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/` or `scripts/` change). From `backend/`:
+Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/`, `scripts/`, `desktop/requirements*`, `desktop/run_build.mjs`, `desktop/entry.py`, the shared fixtures `frontend/src/test/{agentPermissionModes,channelMentions,streamEnvelopes,channelEnvelopes,chatEvents}.json` or the workflow change). From `backend/`:
 
 - Lint tools only, no project deps: `pip install ruff==0.15.0 mypy types-redis deptry pip-audit`. A venv with project deps gives dozens of unrelated mypy errors; use a throwaway venv with just these.
-- `ruff check . ../mcp-server`, `ruff format --check . ../mcp-server`, `mypy app/`, `mypy --config-file pyproject.toml ../mcp-server`, `deptry . --requirements-files requirements.txt`. `pip-audit -r requirements.lock` is non-blocking.
+- `ruff check . ../mcp-server ../desktop/entry.py`, `ruff format --check . ../mcp-server ../desktop/entry.py`, `mypy app/`, `mypy --config-file pyproject.toml ../mcp-server ../desktop/entry.py`, `deptry . --requirements-files requirements.txt`. `pip-audit -r requirements.lock` is non-blocking.
 - Direct deps live in `backend/requirements-core.txt` (shared with the desktop sidecar); `backend/requirements.txt` includes it with `-r` (deptry follows the include) and adds the server-only packages. `desktop/requirements.lock` is compiled from the core list constrained by `backend/requirements.lock`; CI recompiles it with `uv==0.13.10` and fails on `git diff --exit-code desktop/requirements.lock`. Both compile commands, run from the repo root, are in the lock headers.
 - Tests: `uv pip install -r backend/requirements.lock pytest pytest-asyncio pytest-cov pytest-xdist ruff==0.15.0`, then `COVERAGE_CORE=sysmon pytest tests -n auto --cov=app --cov=../mcp-server --cov-report=`, then `coverage report --include='app/*' --fail-under=85` and `--include='*/mcp-server/*' --fail-under=87`. The job has a Redis service and sets `TEST_REDIS_URL=redis://localhost:6379/0`; the Redis leg of `tests/test_cache_contract.py` skips locally without it and fails in CI without it.
 
