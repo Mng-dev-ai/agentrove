@@ -6,6 +6,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
 from alembic import context
+from alembic.runtime.migration import MigrationContext
 from app.db.base_class import Base
 from app.db.sqlite import configure_sqlite
 from app.models.db_models import (  # noqa: F401
@@ -91,7 +92,9 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def do_run_migrations(connection: Connection, existing: set[tuple]) -> None:
+def do_run_migrations(
+    connection: Connection, existing: set[tuple], at_head: bool
+) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -102,6 +105,8 @@ def do_run_migrations(connection: Connection, existing: set[tuple]) -> None:
 
     with context.begin_transaction():
         context.run_migrations()
+        if at_head:
+            return
         introduced = foreign_key_violations(connection) - existing
         if introduced:
             raise RuntimeError(f"Migration introduced foreign key violations: {introduced}")
@@ -145,11 +150,14 @@ def run_migrations_online() -> None:
     event.listen(engine, "connect", disable_foreign_keys_and_driver_transactions)
     event.listen(engine, "begin", begin_transaction)
     with engine.connect() as connection:
-        existing = foreign_key_violations(connection)
+        at_head = set(
+            MigrationContext.configure(connection).get_current_heads()
+        ) == set(context.script.get_heads())
+        existing = set() if at_head else foreign_key_violations(connection)
         connection.commit()
         if existing:
             logger.warning("Foreign key violations before migrating: %s", existing)
-        do_run_migrations(connection, existing)
+        do_run_migrations(connection, existing, at_head)
     engine.dispose()
 
 

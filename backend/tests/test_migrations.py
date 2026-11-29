@@ -213,6 +213,24 @@ def test_preexisting_orphan_does_not_block_upgrade(migration_engine: sa.Engine) 
     } == base_counts | dict.fromkeys(CLEARED_TABLES, 0)
 
 
+def test_upgrade_at_head_skips_foreign_key_check(migration_engine: sa.Engine) -> None:
+    config = _alembic_config()
+    command.upgrade(config, "head")
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    sa.event.listen(sa.Engine, "before_cursor_execute", record)
+    try:
+        command.upgrade(config, "head")
+    finally:
+        sa.event.remove(sa.Engine, "before_cursor_execute", record)
+
+    assert any("alembic_version" in statement for statement in statements)
+    assert not any("foreign_key_check" in statement for statement in statements)
+
+
 def test_migration_that_orphans_rows_is_rolled_back(
     migration_engine: sa.Engine, tmp_path: Path
 ) -> None:
