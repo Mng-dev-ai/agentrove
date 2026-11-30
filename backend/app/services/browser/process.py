@@ -8,7 +8,6 @@ from contextlib import suppress
 from typing import Any
 
 from app.services.browser.control import BrowserError
-from app.services.browser.launch import NODE_MISSING_MESSAGE
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +51,10 @@ class BrowserWorker:
                 start_new_session=True,
             )
         except FileNotFoundError:
-            raise BrowserError("browser_unavailable", NODE_MISSING_MESSAGE) from None
+            raise BrowserError(
+                "browser_unavailable",
+                f"{command[0]} isn't available to start the browser.",
+            ) from None
         except OSError as error:
             raise BrowserError(
                 "browser_unavailable", f"The browser worker can't start: {error}"
