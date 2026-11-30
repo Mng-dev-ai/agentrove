@@ -228,7 +228,8 @@ class BrowserSandbox:
         shown = visible and not viewer.visible
         viewer.visible = visible
         if not visible:
-            viewer.waiting = None
+            # A hidden window may never ack the frame in flight; don't time it out.
+            viewer.waiting, viewer.sent_at = None, None
             await self._sync_screencast()
             return
         self.wanted_viewport = {"width": width, "height": height}

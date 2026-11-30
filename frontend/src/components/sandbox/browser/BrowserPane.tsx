@@ -180,6 +180,8 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
 
   const serverRef = useRef<BrowserServerState | null>(null);
 
@@ -214,8 +216,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const isLive = state.phase === 'live';
 
   const sendView = useCallback(() => {
-    if (size) send({ type: 'view', ...size, visible: isVisible });
-  }, [send, size, isVisible]);
+    if (size) send({ type: 'view', ...size, visible: isVisible && pageVisible });
+  }, [send, size, isVisible, pageVisible]);
+
+  useEffect(() => {
+    const handleVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   useEffect(() => {
     if (isLive) sendView();

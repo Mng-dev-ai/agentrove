@@ -27,6 +27,16 @@ vi.mock('@/lib/api', () => ({
   resolveSandboxWs: () => 'wss://sandbox.example.test',
 }));
 
+// Reports an 800×600 surface, so the pane can send its view.
+class SizedResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe() {
+    const entry = { contentRect: { width: 800, height: 600 } } as ResizeObserverEntry;
+    this.callback([entry], this as unknown as ResizeObserver);
+  }
+  disconnect() {}
+}
+
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
   static OPEN = 1;
@@ -144,17 +154,7 @@ describe('BrowserPane', () => {
   });
 
   it('shows the first-use download, then its failure with a Retry that sends the view', async () => {
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
-        observe() {
-          const entry = { contentRect: { width: 800, height: 600 } } as ResizeObserverEntry;
-          this.callback([entry], this as unknown as ResizeObserver);
-        }
-        disconnect() {}
-      },
-    );
+    vi.stubGlobal('ResizeObserver', SizedResizeObserver);
     const ws = await connect({ status: 'installing', install_progress: 40, tabs: [], url: '' });
     expect(screen.getByText('Downloading the browser for first use… 40%')).toBeTruthy();
 
@@ -192,6 +192,32 @@ describe('BrowserPane', () => {
     act(() => frames.splice(0).forEach((callback) => callback(0)));
 
     expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
+  });
+
+  it('reports a hidden document as an invisible view and a visible one again', async () => {
+    vi.stubGlobal('ResizeObserver', SizedResizeObserver);
+    const ws = await connect();
+    const views = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'view');
+    await waitFor(() => expect(views()).toHaveLength(1));
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      setVisibility('hidden');
+      setVisibility('visible');
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+    }
+
+    expect(views().slice(1)).toEqual([
+      { type: 'view', width: 800, height: 600, visible: false },
+      { type: 'view', width: 800, height: 600, visible: true },
+    ]);
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {
