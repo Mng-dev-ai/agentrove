@@ -39,21 +39,38 @@ class Mutation:
     request_id: int | None = None
     taken_over: bool = False
 
-    # True when the newer user op replaces this queued one; a newer wheel takes over
-    # this one's scroll so a slow remote page doesn't build a backlog of wheels.
-    def merge_into(self, newer: "Mutation") -> bool:
-        if self.agent is not None or newer.agent is not None:
+    # A slow remote page must not build a backlog of wheels and moves.
+    def absorb(self, newer: "Mutation") -> bool:
+        if self.agent is not None:
             return False
         if self.op["op"] == newer.op["op"] == "viewport":
+            self.op = newer.op
             return True
         if (
-            self.op.get("kind") == newer.op.get("kind") == "wheel"
+            self.is_wheel()
+            and newer.is_wheel()
             and self.op["modifiers"] == newer.op["modifiers"]
         ):
-            newer.op["dx"] += self.op["dx"]
-            newer.op["dy"] += self.op["dy"]
+            self.op = {
+                **newer.op,
+                "dx": self.op["dx"] + newer.op["dx"],
+                "dy": self.op["dy"] + newer.op["dy"],
+            }
             return True
-        return self.is_mouse_move() and newer.is_mouse_move()
+        if self.is_mouse_move() and newer.is_mouse_move():
+            self.op = newer.op
+            return True
+        return False
+
+    # A wheel and a pointer move commute, so one may merge past the other.
+    def lets_pass(self, newer: "Mutation") -> bool:
+        return self.agent is None and (
+            (self.is_wheel() and newer.is_mouse_move())
+            or (self.is_mouse_move() and newer.is_wheel())
+        )
+
+    def is_wheel(self) -> bool:
+        return self.op.get("kind") == "wheel"
 
     def is_mouse_move(self) -> bool:
         return self.op.get("kind") == "mouse" and self.op.get("action") == "move"
@@ -103,8 +120,12 @@ class BrowserControl:
         if not passive and self.state == "agent":
             await self._take_over()
         mutation = Mutation(op, None)
-        if self._queue and self._queue[-1].merge_into(mutation):
-            self._queue.pop().future.cancel()
+        for queued in reversed(self._queue):
+            if queued.absorb(mutation):
+                mutation.future.cancel()
+                return mutation
+            if not queued.lets_pass(mutation):
+                break
         self._enqueue(mutation)
         return mutation
 

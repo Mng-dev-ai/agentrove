@@ -509,6 +509,40 @@ async def test_resize_never_reaches_the_worker_during_an_agent_action(
     assert setup.sandbox.control.state == "idle"
 
 
+async def test_queued_wheels_and_moves_collapse_between_clicks(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    held = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    control = setup.sandbox.control
+    wheel = {"op": "input", "kind": "wheel", "y": 10, "dx": 0, "modifiers": 0}
+    move = {"op": "input", "kind": "mouse", "action": "move", "y": 10, "modifiers": 0}
+    click = {**move, "action": "down", "x": 0}
+    for x in (1, 2, 3, None, 11, 12, 13):
+        if x is None:
+            await control.submit_user(click, passive=True)
+            continue
+        await control.submit_user({**wheel, "x": x, "dy": x}, passive=True)
+        await control.submit_user({**move, "x": x}, passive=True)
+
+    fake_browser.release()
+    await held
+    await wait_until(lambda: not control.busy)
+
+    assert [
+        (op["kind"], op.get("action"), op["x"], op.get("dy"))
+        for op in fake_browser.ops("input")
+    ] == [
+        ("wheel", None, 3, 6),
+        ("mouse", "move", 3, None),
+        ("mouse", "down", 0, None),
+        ("wheel", None, 13, 36),
+        ("mouse", "move", 13, None),
+    ]
+
+
 async def test_viewer_gets_one_frame_in_flight_and_only_the_latest(
     setup: BrowserChat,
     fake_browser: FakeBrowserWorker,
