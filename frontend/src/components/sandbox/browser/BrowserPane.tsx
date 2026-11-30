@@ -405,14 +405,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             }
           }}
         />
-        <span
-          className={clsx(
-            styles['control-status'],
-            server?.control === 'agent' && styles['control-status--agent'],
-          )}
-          title={status}
-          aria-live="polite"
-        >
+        <span className="sr-only" aria-live="polite">
           {status}
         </span>
         {server?.control === 'user' ? (
@@ -431,13 +424,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             size="sm"
             className={styles['toolbar-button']}
             disabled={!live}
+            title={live?.control === 'agent' ? status : undefined}
             onClick={takeControl}
           >
-            Take control
+            {state.phase === 'live' && state.takingControl ? 'Taking control…' : 'Take control'}
           </Button>
         )}
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           className={clsx(styles['toolbar-button'], styles['reset-button'])}
           disabled={!server}

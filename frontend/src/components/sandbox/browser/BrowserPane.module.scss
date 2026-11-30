@@ -144,7 +144,7 @@
   @include type.type-overflow;
   @include anim.transition-colors;
   height: var(--space-6);
-  min-width: var(--space-24);
+  min-width: 0;
   flex: 1 1 0;
   border: 1px solid colors.theme-color('border', 0.5);
   border-radius: var(--radius-md);
@@ -164,35 +164,10 @@
   padding-inline: var(--space-2);
 }
 
-// The URL field has a min-width, so this text gives up its space first.
-.control-status {
-  @include type.type-meta;
-  @include type.type-overflow;
-  min-width: 0;
-  max-width: var(--space-72);
-  flex: 0 1 auto;
-  color: var(--theme-text-tertiary);
-
-  &--agent {
-    color: colors.status-color('info', 500);
-  }
-}
-
 // Narrow split tiles keep navigation and control; Reset goes first.
 @container browser-pane (width < 24rem) {
   .reset-button {
     display: none;
-  }
-}
-
-// The button label and the agent outline carry the state; the text stays for screen readers.
-@container browser-pane (width < 30rem) {
-  .control-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
   }
 }
 

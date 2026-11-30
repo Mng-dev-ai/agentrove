@@ -108,11 +108,14 @@ describe('BrowserPane', () => {
     const ws = await connect();
     expect(ws.url).toBe('wss://sandbox.example.test/sandbox-1/browser');
     expect(ws.sentMessages()[0]).toEqual({ type: 'auth', token: 'browser-token' });
-    expect(screen.getByText('Agent is using the browser · Fix login')).toBeTruthy();
+    const takeControl = screen.getByRole('button', { name: 'Take control' });
+    expect(takeControl.getAttribute('title')).toBe('Agent is using the browser · Fix login');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take control' }));
+    fireEvent.click(takeControl);
     expect(ws.sentMessages()).toContainEqual({ type: 'take_control' });
-    expect(screen.getByText('Taking control…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taking control…' }).hasAttribute('disabled')).toBe(
+      true,
+    );
 
     act(() => ws.message({ type: 'control', control: 'user' }));
     expect(screen.getByText('You have control')).toBeTruthy();
