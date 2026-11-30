@@ -484,7 +484,13 @@ async def test_an_unanswered_mutation_times_out_and_the_queue_moves_on(
 
     assert error_code(hung) == "timeout"
     assert error_code(after) is None
-    assert [op["ref"] for op in fake_browser.ops("act")] == ["hold", "e1"]
+    held = fake_browser.ops("act")[0]
+    order = [
+        (e["op"], e.get("target", e.get("ref")))
+        for e in fake_browser.entries()
+        if e.get("op") in ("act", "cancel")
+    ]
+    assert order == [("act", "hold"), ("cancel", held["id"]), ("act", "e1")]
 
 
 async def test_two_chats_take_turns(

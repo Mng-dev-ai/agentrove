@@ -73,6 +73,7 @@ WAIT_LOAD_TIMEOUT_MS = 15000
 # Above Playwright's 30 s default navigation timeout, the longest worker op.
 MUTATION_TIMEOUT_SECONDS = 35.0
 SCREENCAST_TIMEOUT_SECONDS = 5.0
+CANCEL_TIMEOUT_SECONDS = 2.0
 DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
 SCREENCAST_QUALITY = 60
 
@@ -421,16 +422,27 @@ class BrowserSandbox:
         if mutation.taken_over:
             raise BrowserError("cancelled", "The action was cancelled.")
         mutation.request_id, reply = worker.submit(mutation.op)
-        return await worker.reply(
-            mutation.request_id, reply, mutation.op["op"], MUTATION_TIMEOUT_SECONDS
-        )
+        try:
+            return await worker.reply(
+                mutation.request_id, reply, mutation.op["op"], MUTATION_TIMEOUT_SECONDS
+            )
+        except BrowserError:
+            if reply.cancelled():
+                await self.cancel(mutation)
+            raise
 
     async def cancel(self, mutation: Mutation) -> None:
-        if self.worker is not None and mutation.request_id is not None:
-            with suppress(BrowserError):
-                await self.worker.request(
-                    {"op": "cancel", "target": mutation.request_id}
-                )
+        if self.worker is None or mutation.request_id is None:
+            return
+        try:
+            await self.worker.request(
+                {"op": "cancel", "target": mutation.request_id},
+                CANCEL_TIMEOUT_SECONDS,
+            )
+        except BrowserError as error:
+            # A worker that can't take a cancel could still run the action late.
+            if error.code == "timeout":
+                await self.stop()
 
     async def stop(self) -> None:
         async with self._start_lock:
