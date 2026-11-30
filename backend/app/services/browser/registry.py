@@ -337,6 +337,11 @@ class BrowserSandbox:
                 self.status, self.error = "unavailable", error
                 self.broadcast_state()
                 raise
+            except BaseException:
+                self._reset_page_state()
+                self.status = "stopped"
+                self.broadcast_state()
+                raise
             self.status = "ready"
             self.broadcast_state()
             await self._sync_screencast()

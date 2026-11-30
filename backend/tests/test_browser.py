@@ -526,6 +526,29 @@ async def test_a_terminating_sandbox_never_starts_another_worker(
     assert len(fake_browser.ops("start")) == 1
 
 
+async def test_a_cancelled_launch_leaves_the_browser_startable(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_HOLD_START", "1")
+    browser_socket, task = await open_viewer(setup)
+    launching = asyncio.create_task(setup.sandbox.ensure_worker())
+    await wait_until(lambda: fake_browser.ops("start"))
+
+    launching.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await launching
+
+    await wait_until(
+        lambda: browser_socket.messages("state")[-1]["status"] == "stopped"
+    )
+    fake_browser.release()
+    await setup.sandbox.ensure_worker()
+    await wait_until(lambda: browser_socket.messages("state")[-1]["status"] == "ready")
+    await close_viewer(browser_socket, task)
+
+
 async def test_an_unanswered_mutation_times_out_and_the_queue_moves_on(
     client: httpx.AsyncClient,
     setup: BrowserChat,
