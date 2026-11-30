@@ -70,6 +70,9 @@ VIEWER_ACK_TIMEOUT_SECONDS = 30.0
 START_TIMEOUT_SECONDS = 60.0
 ATTACH_SCREENSHOT_TIMEOUT_SECONDS = 3.0
 WAIT_LOAD_TIMEOUT_MS = 15000
+# Above Playwright's 30 s default navigation timeout, the longest worker op.
+MUTATION_TIMEOUT_SECONDS = 35.0
+SCREENCAST_TIMEOUT_SECONDS = 5.0
 DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
 SCREENCAST_QUALITY = 60
 
@@ -399,7 +402,8 @@ class BrowserSandbox:
         self._screencast = wanted
         with suppress(BrowserError):
             await self.worker.request(
-                {"op": "screencast", "on": wanted, "quality": SCREENCAST_QUALITY}
+                {"op": "screencast", "on": wanted, "quality": SCREENCAST_QUALITY},
+                SCREENCAST_TIMEOUT_SECONDS,
             )
 
     async def read(
@@ -413,7 +417,9 @@ class BrowserSandbox:
         if mutation.taken_over:
             raise BrowserError("cancelled", "The action was cancelled.")
         mutation.request_id, reply = worker.submit(mutation.op)
-        return await reply
+        return await worker.reply(
+            mutation.request_id, reply, mutation.op["op"], MUTATION_TIMEOUT_SECONDS
+        )
 
     async def cancel(self, mutation: Mutation) -> None:
         if self.worker is not None and mutation.request_id is not None:

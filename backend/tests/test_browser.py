@@ -470,6 +470,23 @@ async def test_a_terminating_sandbox_never_starts_another_worker(
     assert len(fake_browser.ops("start")) == 1
 
 
+async def test_an_unanswered_mutation_times_out_and_the_queue_moves_on(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry_module, "MUTATION_TIMEOUT_SECONDS", 0.3)
+    token = setup.agent_token()
+
+    hung = await agent_call(client, token, "click", ref="hold")
+    after = await agent_call(client, token, "click", ref="e1")
+
+    assert error_code(hung) == "timeout"
+    assert error_code(after) is None
+    assert [op["ref"] for op in fake_browser.ops("act")] == ["hold", "e1"]
+
+
 async def test_two_chats_take_turns(
     client: httpx.AsyncClient,
     db_session: AsyncSession,

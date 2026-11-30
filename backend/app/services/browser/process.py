@@ -126,11 +126,20 @@ class BrowserWorker:
         self, fields: dict[str, Any], timeout: float | None = None
     ) -> dict[str, Any]:
         request_id, future = self.submit(fields)
+        return await self.reply(request_id, future, fields["op"], timeout)
+
+    async def reply(
+        self,
+        request_id: int,
+        future: asyncio.Future[dict[str, Any]],
+        op: str,
+        timeout: float | None,
+    ) -> dict[str, Any]:
         try:
             return await asyncio.wait_for(future, timeout)
         except TimeoutError:
             raise BrowserError(
-                "timeout", f"The browser didn't answer {fields['op']} in time."
+                "timeout", f"The browser didn't answer {op} in time."
             ) from None
         finally:
             self._pending.pop(request_id, None)
