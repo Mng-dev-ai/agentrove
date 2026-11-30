@@ -39,10 +39,19 @@ class Mutation:
     request_id: int | None = None
     taken_over: bool = False
 
-    def collapses_into(self, newer: "Mutation") -> bool:
+    # True when the newer user op replaces this queued one; a newer wheel takes over
+    # this one's scroll so a slow remote page doesn't build a backlog of wheels.
+    def merge_into(self, newer: "Mutation") -> bool:
         if self.agent is not None or newer.agent is not None:
             return False
         if self.op["op"] == newer.op["op"] == "viewport":
+            return True
+        if (
+            self.op.get("kind") == newer.op.get("kind") == "wheel"
+            and self.op["modifiers"] == newer.op["modifiers"]
+        ):
+            newer.op["dx"] += self.op["dx"]
+            newer.op["dy"] += self.op["dy"]
             return True
         return self.is_mouse_move() and newer.is_mouse_move()
 
@@ -94,7 +103,7 @@ class BrowserControl:
         if not passive and self.state == "agent":
             await self._take_over()
         mutation = Mutation(op, None)
-        if self._queue and self._queue[-1].collapses_into(mutation):
+        if self._queue and self._queue[-1].merge_into(mutation):
             self._queue.pop().future.cancel()
         self._enqueue(mutation)
         return mutation

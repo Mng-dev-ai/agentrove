@@ -177,6 +177,23 @@ describe('BrowserPane', () => {
     ]);
   });
 
+  it('sends the wheel events of one animation frame as one summed wheel message', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    const wheels = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'wheel');
+
+    for (const deltaY of [4, 6, 10]) fireEvent.wheel(canvas, { deltaX: 1, deltaY });
+    expect(wheels()).toHaveLength(0);
+    act(() => frames.splice(0).forEach((callback) => callback(0)));
+
+    expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
+  });
+
   it('does not forward a keydown that an app shortcut already handled', async () => {
     const ws = await connect({ control: 'user' });
     const canvas = screen.getByLabelText('Workspace browser page');

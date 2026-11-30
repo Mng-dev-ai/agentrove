@@ -19,6 +19,15 @@ const MAX_CLICK_COUNT = 3;
 
 type MouseButton = (typeof MOUSE_BUTTONS)[number] | 'none';
 
+export type WheelInputMessage = {
+  type: 'wheel';
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  modifiers: number;
+};
+
 export type BrowserInputMessage =
   | {
       type: 'mouse';
@@ -29,7 +38,7 @@ export type BrowserInputMessage =
       clickCount: number;
       modifiers: number;
     }
-  | { type: 'wheel'; x: number; y: number; dx: number; dy: number; modifiers: number }
+  | WheelInputMessage
   | {
       type: 'key';
       action: 'down' | 'up';
@@ -157,7 +166,7 @@ export function wheelMessage(
   e: WheelInput,
   rect: Rect,
   viewport: BrowserViewport,
-): BrowserInputMessage {
+): WheelInputMessage {
   const unit = e.deltaMode === 1 ? WHEEL_LINE_PX : e.deltaMode === 2 ? viewport.height : 1;
   return {
     type: 'wheel',

@@ -22,6 +22,7 @@ import {
   letterbox,
   mouseMessage,
   wheelMessage,
+  type WheelInputMessage,
   type BrowserClientMessage,
 } from './browserInput';
 import type {
@@ -174,6 +175,8 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const frameRef = useRef<ImageBitmap | null>(null);
   const pendingMoveRef = useRef<BrowserClientMessage | null>(null);
   const moveFrameRef = useRef<number | null>(null);
+  const pendingWheelRef = useRef<WheelInputMessage | null>(null);
+  const wheelFrameRef = useRef<number | null>(null);
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -249,6 +252,15 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     };
   }, [draw]);
 
+  // Each wheel op holds the remote queue for a frame, so one native event per op piles up.
+  const flushWheel = useCallback(() => {
+    if (wheelFrameRef.current !== null) cancelAnimationFrame(wheelFrameRef.current);
+    wheelFrameRef.current = null;
+    const wheel = pendingWheelRef.current;
+    pendingWheelRef.current = null;
+    if (wheel && liveRef.current) send(wheel);
+  }, [send]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -257,15 +269,28 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
       e.preventDefault();
       const current = liveRef.current;
       if (!current) return;
-      send(wheelMessage(e, canvas.getBoundingClientRect(), current.viewport));
+      const wheel = wheelMessage(e, canvas.getBoundingClientRect(), current.viewport);
+      const pending = pendingWheelRef.current;
+      if (pending && pending.modifiers === wheel.modifiers) {
+        pendingWheelRef.current = {
+          ...wheel,
+          dx: pending.dx + wheel.dx,
+          dy: pending.dy + wheel.dy,
+        };
+      } else {
+        flushWheel();
+        pendingWheelRef.current = wheel;
+      }
+      wheelFrameRef.current ??= requestAnimationFrame(flushWheel);
     };
     canvas.addEventListener('wheel', handleWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', handleWheel);
-  }, [send]);
+  }, [flushWheel]);
 
   useEffect(
     () => () => {
       if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
+      if (wheelFrameRef.current !== null) cancelAnimationFrame(wheelFrameRef.current);
       frameRef.current?.close();
     },
     [],
@@ -297,6 +322,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     }
     if (!live) return;
     pendingMoveRef.current = null;
+    flushWheel();
     send(mouseMessage(action, e, e.currentTarget.getBoundingClientRect(), live.viewport));
   };
 
