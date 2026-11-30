@@ -228,7 +228,7 @@ class BrowserSandbox:
             return
         self.wanted_viewport = {"width": width, "height": height}
         if self.worker is None:
-            self._spawn(self._start_quietly())
+            self._spawn(self._start_quietly(viewer))
             return
         if self.wanted_viewport != self.viewport:
             await self.user_input(
@@ -304,9 +304,13 @@ class BrowserSandbox:
         if isinstance(error, BrowserError):
             viewer.send_json({"type": WS_MSG_ERROR, **error.body()})
 
-    async def _start_quietly(self) -> None:
+    async def _start_quietly(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
             await self.ensure_worker()
+            if viewer.visible and self.wanted_viewport != self.viewport:
+                await self.user_input(
+                    viewer, {"op": "viewport", **self.wanted_viewport}, passive=True
+                )
 
     async def _attach_screenshot(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
