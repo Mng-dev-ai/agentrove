@@ -107,7 +107,7 @@ class Browser {
     this.tabIds.set(page, id);
     this.tabs.set(id, page);
     // A new page's initial about:blank fires no load event; framenavigated marks real loads.
-    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp: null };
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp: null, title: '' };
     page.on('framenavigated', (frame) => {
       if (frame === page.mainFrame()) {
         page.agentrove.loading = true;
@@ -120,16 +120,18 @@ class Browser {
     });
     page.on('close', () => {
       this.tabs.delete(id);
-      if (this.active === id) {
-        const remaining = [...this.tabs.keys()];
-        this.active = null;
-        if (remaining.length) this.activate(remaining[remaining.length - 1]);
+      const remaining = [...this.tabs.keys()];
+      if (this.active === id && remaining.length) {
+        this.activate(remaining[remaining.length - 1]);
+        return;
       }
-      this.queueState();
+      if (this.active === id) this.active = null;
+      this.sendState();
     });
+    // Registered before any op's untilDialog listener, so the state is written before that op's reply.
     page.on('dialog', (dialog) => {
       page.agentrove.dialog = dialog;
-      this.queueState();
+      this.sendState();
     });
     page.on('console', (message) => {
       const location = message.location();
@@ -155,7 +157,7 @@ class Browser {
     this.active = id;
     this.tabs.get(id).bringToFront().catch(() => {});
     this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
-    this.queueState();
+    this.sendState();
   }
 
   queueState() {
@@ -163,18 +165,28 @@ class Browser {
     this.stateQueued = true;
     setImmediate(() => {
       this.stateQueued = false;
-      this.sendState().catch((error) => process.stderr.write(`state: ${error}\n`));
+      this.sendState();
+      this.refreshTitles();
     });
   }
 
-  async sendState() {
-    const entries = [...this.tabs.entries()];
-    const titles = await Promise.all(entries.map(([, page]) => page.title().catch(() => '')));
+  // title() evaluates in the page and stalls while it runs script, so state uses the last title seen.
+  refreshTitles() {
+    for (const page of this.tabs.values()) {
+      page.title().then((title) => {
+        if (title === page.agentrove.title) return;
+        page.agentrove.title = title;
+        this.queueState();
+      }, () => {});
+    }
+  }
+
+  sendState() {
     const active = this.tabs.get(this.active);
     const dialog = active?.agentrove.dialog;
     writeLine({
       event: 'state',
-      tabs: entries.map(([id, page], index) => ({ id, url: page.url(), title: titles[index] })),
+      tabs: [...this.tabs].map(([id, page]) => ({ id, url: page.url(), title: page.agentrove.title })),
       active: this.active,
       loading: active ? active.agentrove.loading : false,
       viewport: this.viewport,
@@ -397,6 +409,7 @@ class Browser {
     const dialog = page.agentrove.dialog;
     if (!dialog) throw new OpError('no_dialog', 'No page dialog is open.');
     page.agentrove.dialog = null;
+    this.sendState();
     if (request.accept) await dialog.accept(request.text ?? undefined);
     else await dialog.dismiss();
     this.queueState();

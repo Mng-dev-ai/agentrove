@@ -73,6 +73,11 @@ ALERT_PAGE = (
     "<button onclick=\"document.title='clicked'\">Go</button>"
 )
 
+BUSY_PAGE = (
+    "<script>setTimeout(() => {"
+    " const end = Date.now() + 6000; while (Date.now() < end) {} }, 1000)</script>"
+)
+
 
 def ref_of(snapshot: str, element: str) -> str:
     match = re.search(rf"{re.escape(element)}.*?\[ref=(\w+)\]", snapshot)
@@ -256,3 +261,36 @@ async def test_dialog_state_follows_the_active_tab(real_worker: RealWorker) -> N
         lambda state: len(state["tabs"]) == 1 and state["dialog"] is None
     )
     assert clicked["title"] == "clicked"
+
+
+async def test_dialog_state_precedes_the_reply_while_another_tab_is_busy(
+    real_worker: RealWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines: list[dict[str, Any]] = []
+    dispatch = real_worker.worker._dispatch
+
+    def record(message: dict[str, Any]) -> None:
+        lines.append(message)
+        dispatch(message)
+
+    monkeypatch.setattr(real_worker.worker, "_dispatch", record)
+    await real_worker.open(BUSY_PAGE)
+    await real_worker.worker.request({"op": "tab", "action": "new"})
+    snapshot = await real_worker.open(ALERT_PAGE)
+    await asyncio.sleep(1.2)
+
+    click_id, click = real_worker.worker.submit(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Alert"')}
+    )
+    await asyncio.wait_for(click, 2)
+    answer_id, answer = real_worker.worker.submit({"op": "dialog", "accept": True})
+    await asyncio.wait_for(answer, 2)
+
+    order = [
+        ("state", m["dialog"] is not None) if "id" not in m else ("reply", m["id"])
+        for m in lines
+        if m.get("event") == "state" or m.get("id") in (click_id, answer_id)
+    ]
+    opened = order.index(("state", True))
+    assert opened < order.index(("reply", click_id))
+    assert order.index(("state", False), opened) < order.index(("reply", answer_id))
