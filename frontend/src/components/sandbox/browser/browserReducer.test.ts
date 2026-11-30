@@ -9,6 +9,7 @@ import {
 
 const SERVER_STATE: BrowserServerState = {
   status: 'ready',
+  install_progress: null,
   tabs: [{ id: 't1', url: 'http://localhost:3000/', title: 'App', active: true }],
   url: 'http://localhost:3000/',
   title: 'App',

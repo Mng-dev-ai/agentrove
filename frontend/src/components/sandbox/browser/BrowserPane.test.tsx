@@ -7,6 +7,7 @@ import { BrowserPane } from './BrowserPane';
 
 const SERVER_STATE: BrowserServerState = {
   status: 'ready',
+  install_progress: null,
   tabs: [{ id: 't1', url: 'http://localhost:3000/', title: 'App', active: true }],
   url: 'http://localhost:3000/',
   title: 'App',
@@ -144,6 +145,40 @@ describe('BrowserPane', () => {
     expect(screen.getByText('Browser disconnected')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  });
+
+  it('shows the first-use download, then its failure with a Retry that sends the view', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe() {
+          const entry = { contentRect: { width: 800, height: 600 } } as ResizeObserverEntry;
+          this.callback([entry], this as unknown as ResizeObserver);
+        }
+        disconnect() {}
+      },
+    );
+    const ws = await connect({ status: 'installing', install_progress: 40, tabs: [], url: '' });
+    expect(screen.getByText('Downloading the browser for first use… 40%')).toBeTruthy();
+
+    act(() =>
+      ws.message({
+        type: 'state',
+        ...SERVER_STATE,
+        status: 'unavailable',
+        error: { code: 'browser_install_failed', message: 'The browser download failed: 503' },
+      }),
+    );
+    expect(screen.getByText('The browser download failed: 503')).toBeTruthy();
+    const views = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'view');
+    await waitFor(() => expect(views()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(views()).toEqual([
+      { type: 'view', width: 800, height: 600, visible: true },
+      { type: 'view', width: 800, height: 600, visible: true },
+    ]);
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {

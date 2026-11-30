@@ -25,7 +25,8 @@ export interface BrowserDialog {
 }
 
 export interface BrowserServerState {
-  status: 'starting' | 'ready' | 'stopped' | 'unavailable';
+  status: 'installing' | 'starting' | 'ready' | 'stopped' | 'unavailable';
+  install_progress: number | null;
   tabs: BrowserTab[];
   url: string;
   title: string;

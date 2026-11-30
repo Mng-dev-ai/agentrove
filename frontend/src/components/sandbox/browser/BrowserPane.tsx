@@ -29,6 +29,8 @@ import styles from './BrowserPane.module.scss';
 
 const VIEW_DEBOUNCE_MS = 150;
 
+const RETRYABLE_ERRORS = new Set(['browser_in_use', 'browser_install_failed']);
+
 const RESET_MESSAGE = 'Restart the workspace browser? Open tabs close; logins are kept.';
 
 interface BrowserPaneProps {
@@ -69,7 +71,11 @@ function overlayFor(state: BrowserState): Overlay | null {
         };
     }
   }
-  const { status, error } = state.server;
+  const { status, error, install_progress } = state.server;
+  if (status === 'installing') {
+    const progress = install_progress === null ? '' : ` ${install_progress}%`;
+    return { message: `Downloading the browser for first use…${progress}`, action: null };
+  }
   // Attach reports `stopped` until this viewer's first visible view starts the worker.
   if (status === 'starting' || (status === 'stopped' && !state.hasRun)) {
     return { message: 'Starting browser…', action: null };
@@ -80,7 +86,7 @@ function overlayFor(state: BrowserState): Overlay | null {
   if (status === 'unavailable') {
     return {
       message: error?.message ?? 'The workspace browser is unavailable',
-      action: error?.code === 'browser_in_use' ? { label: 'Retry', run: 'view' } : null,
+      action: RETRYABLE_ERRORS.has(error?.code ?? '') ? { label: 'Retry', run: 'view' } : null,
     };
   }
   return null;
