@@ -3000,9 +3000,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/moondream/moondream3.1-9b-a2b": ModelInfo(
         "Moondream 3.1 (Openrouter)", AgentKind.OPENCODE, 32_000
     ),
-    "opencode:openrouter/moonshotai/kimi-k2": ModelInfo(
-        "Kimi K2 0711 (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
     "opencode:openrouter/moonshotai/kimi-k2-0905": ModelInfo(
         "Kimi K2 Instruct 0905 (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
