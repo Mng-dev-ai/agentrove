@@ -4,7 +4,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-SETTLE_TIMEOUT_SECONDS = 5.0
 HUMAN_HAS_CONTROL_MESSAGE = (
     "The user has taken control of the workspace browser. Ask them to press "
     "Release, then retry."
@@ -38,7 +37,6 @@ class Mutation:
     op: dict[str, Any]
     agent: AgentRef | None
     future: asyncio.Future[dict[str, Any]] = field(default_factory=_new_future)
-    settled: asyncio.Event = field(default_factory=asyncio.Event)
     request_id: int | None = None
     taken_over: bool = False
 
@@ -66,13 +64,11 @@ class BrowserControl:
         self,
         executor: BrowserExecutor,
         on_change: Callable[[], None],
-        on_takeover: Callable[[], None],
     ) -> None:
         self.paused = False
         self.inflight: Mutation | None = None
         self._executor = executor
         self._on_change = on_change
-        self._on_takeover = on_takeover
         self._queue: deque[Mutation] = deque()
         self._wake = asyncio.Event()
         self._consumer: asyncio.Task[None] | None = None
@@ -136,11 +132,12 @@ class BrowserControl:
             self.inflight.future.set_exception(closed)
 
     async def _take_over(self) -> None:
+        if self.paused:
+            return
         self.paused = True
         self._drop_queued(self._human_has_control(), agent_only=True)
-        await self._cancel_inflight(agent_only=True)
-        self._on_takeover()
         self._on_change()
+        await self._cancel_inflight(agent_only=True)
 
     @staticmethod
     def _human_has_control() -> BrowserError:
@@ -164,10 +161,6 @@ class BrowserControl:
             return
         mutation.taken_over = True
         await self._executor.cancel(mutation)
-        try:
-            await asyncio.wait_for(mutation.settled.wait(), SETTLE_TIMEOUT_SECONDS)
-        except TimeoutError:
-            pass
 
     def _enqueue(self, mutation: Mutation) -> None:
         self._queue.append(mutation)
@@ -197,6 +190,5 @@ class BrowserControl:
                     mutation.future.set_result(result)
             finally:
                 self.inflight = None
-                mutation.settled.set()
             if mutation.agent is not None:
                 self._on_change()

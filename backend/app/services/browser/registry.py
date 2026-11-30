@@ -14,7 +14,6 @@ from fastapi import WebSocket
 
 from app.constants import (
     WS_CLOSE_SLOW_VIEWER,
-    WS_MSG_CONTROL,
     WS_MSG_ERROR,
     WS_MSG_STATE,
 )
@@ -167,9 +166,7 @@ class BrowserSandbox:
         self.sandbox_id = sandbox_id
         self.provider = provider
         self.installer = installer
-        self.control = BrowserControl(
-            self, on_change=self.broadcast_state, on_takeover=self._ack_takeover
-        )
+        self.control = BrowserControl(self, on_change=self.broadcast_state)
         self.worker: BrowserWorker | None = None
         self.status: BrowserStatus = "stopped"
         self.install_progress: int | None = None
@@ -216,10 +213,6 @@ class BrowserSandbox:
         message = self.state_message()
         for viewer in self.viewers:
             viewer.send_state(message)
-
-    def _ack_takeover(self) -> None:
-        for viewer in self.viewers:
-            viewer.send_json({"type": WS_MSG_CONTROL, "control": "user"})
 
     def _spawn(self, coroutine: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.create_task(coroutine)

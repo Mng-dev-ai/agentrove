@@ -102,7 +102,6 @@ WS_MSG_PING: Final[str] = "ping"
 WS_MSG_DETACH: Final[str] = "detach"
 WS_MSG_REFRESH: Final[str] = "refresh"
 WS_MSG_STATE: Final[str] = "state"
-WS_MSG_CONTROL: Final[str] = "control"
 WS_MSG_ERROR: Final[str] = "error"
 
 WS_CLOSE_AUTH_FAILED: Final[int] = 4001

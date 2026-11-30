@@ -40,7 +40,6 @@ export interface BrowserServerState {
 
 export type BrowserServerMessage =
   | ({ type: 'state' } & BrowserServerState)
-  | { type: 'control'; control: BrowserControl }
   | { type: 'error'; code: string; message: string }
   | { type: 'ping' };
 
@@ -53,14 +52,13 @@ export type BrowserCloseReason =
 export type BrowserState =
   | { phase: 'connecting'; open: boolean }
   // hasRun: the browser left `stopped` since connect or Reset, so a later `stopped` is a real stop.
-  | { phase: 'live'; server: BrowserServerState; takingControl: boolean; hasRun: boolean }
+  | { phase: 'live'; server: BrowserServerState; hasRun: boolean }
   | { phase: 'closed'; reason: BrowserCloseReason };
 
 export type BrowserAction =
   | { type: 'connect' }
   | { type: 'open' }
   | { type: 'message'; message: BrowserServerMessage }
-  | { type: 'take_control' }
   | { type: 'reset' }
   | { type: 'close'; code: number }
   | { type: 'fail'; reason: BrowserCloseReason };
@@ -74,19 +72,10 @@ function closeReason(code: number, hadState: boolean): BrowserCloseReason {
 
 function applyMessage(state: BrowserState, message: BrowserServerMessage): BrowserState {
   if (message.type === 'state') {
-    const live = state.phase === 'live' ? state : null;
     return {
       phase: 'live',
       server: message,
-      takingControl: !!live?.takingControl && message.control !== 'user',
-      hasRun: !!live?.hasRun || message.status !== 'stopped',
-    };
-  }
-  if (message.type === 'control' && state.phase === 'live') {
-    return {
-      ...state,
-      server: { ...state.server, control: message.control },
-      takingControl: false,
+      hasRun: (state.phase === 'live' && state.hasRun) || message.status !== 'stopped',
     };
   }
   return state;
@@ -100,8 +89,6 @@ export function browserReducer(state: BrowserState, action: BrowserAction): Brow
       return state.phase === 'connecting' ? { phase: 'connecting', open: true } : state;
     case 'message':
       return applyMessage(state, action.message);
-    case 'take_control':
-      return state.phase === 'live' ? { ...state, takingControl: true } : state;
     case 'reset':
       return state.phase === 'live' ? { ...state, hasRun: false } : state;
     case 'close':

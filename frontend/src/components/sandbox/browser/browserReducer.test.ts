@@ -30,28 +30,6 @@ function stateMessage(overrides: Partial<BrowserServerState> = {}): BrowserActio
 }
 
 describe('browserReducer', () => {
-  it('holds "taking control" until the takeover is acknowledged', () => {
-    const taking = run([{ type: 'open' }, stateMessage(), { type: 'take_control' }]);
-    expect(taking).toMatchObject({ phase: 'live', takingControl: true });
-
-    // A state broadcast that still shows the agent does not end the wait.
-    const stillTaking = browserReducer(taking, stateMessage({ loading: true }));
-    expect(stillTaking).toMatchObject({ phase: 'live', takingControl: true });
-
-    const acknowledged = browserReducer(stillTaking, {
-      type: 'message',
-      message: { type: 'control', control: 'user' },
-    });
-    expect(acknowledged).toMatchObject({
-      phase: 'live',
-      takingControl: false,
-      server: { control: 'user' },
-    });
-
-    const userState = browserReducer(taking, stateMessage({ control: 'user' }));
-    expect(userState).toMatchObject({ takingControl: false, server: { control: 'user' } });
-  });
-
   it('tells the attach-time stopped state apart from a browser that stopped', () => {
     const attached = run([{ type: 'open' }, stateMessage({ status: 'stopped' })]);
     expect(attached).toMatchObject({ phase: 'live', hasRun: false });

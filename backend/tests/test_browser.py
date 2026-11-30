@@ -156,6 +156,11 @@ async def agent_call(
     return dict(response.json())
 
 
+def user_has_control(browser_socket: FakeBrowserSocket) -> bool:
+    states = browser_socket.messages("state")
+    return bool(states) and states[-1]["control"] == "user"
+
+
 def error_code(body: dict[str, Any]) -> str | None:
     error = body.get("error")
     return error["code"] if error else None
@@ -333,7 +338,7 @@ async def test_take_control_blocks_agent_mutations_but_not_reads(
 ) -> None:
     browser_socket, task = await open_viewer(setup)
     browser_socket.push({"type": "take_control"})
-    await wait_until(lambda: browser_socket.messages("control"))
+    await wait_until(lambda: user_has_control(browser_socket))
     token = setup.agent_token()
 
     click = await agent_call(client, token, "click", ref="e1")
@@ -381,11 +386,6 @@ async def test_user_input_during_agent_action_takes_over(
     assert fake_browser.ops("cancel")[0]["target"] == held_id
     assert [op["ref"] for op in fake_browser.ops("act")] == ["hold"]
     assert error_code(held_body) == error_code(queued_body) == "human_has_control"
-    [(acked_at, _ack)] = [
-        (ts, m) for ts, m in browser_socket.texts if m["type"] == "control"
-    ]
-    [settled] = [e for e in entries if e.get("step") == "cancelled"]
-    assert acked_at >= settled["ts"]
 
 
 async def test_takeover_during_type_prevents_submit(
@@ -402,7 +402,7 @@ async def test_takeover_during_type_prevents_submit(
     )
 
     browser_socket.push({"type": "key", "action": "down", "key": "a", "text": "a"})
-    await wait_until(lambda: browser_socket.messages("control"))
+    await wait_until(lambda: user_has_control(browser_socket))
     fake_browser.release()
     body = await typed
     await wait_until(lambda: fake_browser.ops("input"))
@@ -417,7 +417,7 @@ async def test_pause_survives_viewer_disconnect_and_idle_stop(
 ) -> None:
     browser_socket, task = await open_viewer(setup, visible=True)
     browser_socket.push({"type": "take_control"})
-    await wait_until(lambda: browser_socket.messages("control"))
+    await wait_until(lambda: user_has_control(browser_socket))
     await close_viewer(browser_socket, task)
 
     await browser_registry.close_idle(0)
@@ -439,7 +439,7 @@ async def test_release_and_reset_clear_the_pause(
     for command in ("release", "reset"):
         browser_socket.texts.clear()
         browser_socket.push({"type": "take_control"})
-        await wait_until(lambda: browser_socket.messages("control"))
+        await wait_until(lambda: user_has_control(browser_socket))
         browser_socket.push({"type": command})
         await wait_until(
             lambda: browser_socket.messages("state")[-1]["control"] == "idle"

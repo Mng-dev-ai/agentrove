@@ -105,7 +105,7 @@ describe('BrowserPane', () => {
     vi.unstubAllGlobals();
   });
 
-  it('takes control from the agent and releases it after the acknowledgement', async () => {
+  it('takes control from the agent and releases it once the state says user', async () => {
     const ws = await connect();
     expect(ws.url).toBe('wss://sandbox.example.test/sandbox-1/browser');
     expect(ws.sentMessages()[0]).toEqual({ type: 'auth', token: 'browser-token' });
@@ -115,11 +115,8 @@ describe('BrowserPane', () => {
 
     fireEvent.click(takeControl);
     expect(ws.sentMessages()).toContainEqual({ type: 'take_control' });
-    expect(screen.getByRole('button', { name: 'Taking control…' }).hasAttribute('disabled')).toBe(
-      true,
-    );
 
-    act(() => ws.message({ type: 'control', control: 'user' }));
+    act(() => ws.message({ type: 'state', ...SERVER_STATE, control: 'user', agent_chat: null }));
     expect(screen.getByText('You have control')).toBeTruthy();
 
     const release = screen.getByRole('button', { name: 'Release to agent' });

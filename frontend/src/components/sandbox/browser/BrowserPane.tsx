@@ -94,7 +94,6 @@ function overlayFor(state: BrowserState): Overlay | null {
 
 function controlStatus(state: BrowserState): string {
   if (state.phase !== 'live') return '';
-  if (state.takingControl) return 'Taking control…';
   const { control, agent_chat } = state.server;
   if (control === 'agent') {
     return agent_chat
@@ -107,7 +106,6 @@ function controlStatus(state: BrowserState): string {
 
 function takeControlLabel(state: BrowserState): string {
   if (state.phase !== 'live') return 'Take control';
-  if (state.takingControl) return 'Taking control…';
   const { control, agent_chat } = state.server;
   if (control !== 'agent') return 'Take control';
   const chat = agent_chat ? ` (${agent_chat.title})` : '';
@@ -200,14 +198,11 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     [draw],
   );
 
-  const { state, send, takeControl, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
+  const { state, send, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
   const server = state.phase === 'live' ? state.server : null;
   serverRef.current = server;
-  // Input goes out only to a running browser, and not while a takeover awaits its acknowledgement.
-  const live =
-    state.phase === 'live' && state.server.status === 'ready' && !state.takingControl
-      ? state.server
-      : null;
+  // Input goes out only to a running browser.
+  const live = state.phase === 'live' && state.server.status === 'ready' ? state.server : null;
   const liveRef = useRef(live);
   liveRef.current = live;
   const isOpen = state.phase === 'live' || (state.phase === 'connecting' && state.open);
@@ -449,16 +444,12 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             <Button
               variant="unstyled"
               className={styles['icon-button']}
-              onClick={takeControl}
+              onClick={() => send({ type: 'take_control' })}
               disabled={!live}
               aria-pressed={false}
               aria-label={takeLabel}
             >
-              {state.phase === 'live' && state.takingControl ? (
-                <Spinner size="xs" />
-              ) : (
-                <Hand className={styles['toolbar-icon']} />
-              )}
+              <Hand className={styles['toolbar-icon']} />
             </Button>
           </FloatingTooltip>
         )}
