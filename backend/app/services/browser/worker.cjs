@@ -13,6 +13,8 @@ const CONSOLE_TEXT_LIMIT = 2000;
 const ACTION_TIMEOUT_MS = 10000;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
 const SCREENCAST_QUALITY = 60;
+// Playwright's screencast fps option only sizes Chromium's frames-in-flight window; frames come at the page's paint rate.
+const FRAME_INTERVAL_MS = 1000 / 15;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
@@ -138,6 +140,8 @@ async function disableAppNap(executable) {
 
 let pendingFrame = null;
 let blocked = false;
+let frameTimer = null;
+let lastFrameAt = -Infinity;
 
 function writeLine(message) {
   if (!process.stdout.write(JSON.stringify(message) + '\n')) blocked = true;
@@ -145,16 +149,28 @@ function writeLine(message) {
 
 process.stdout.on('drain', () => {
   blocked = false;
-  if (pendingFrame) {
-    const frame = pendingFrame;
-    pendingFrame = null;
-    writeLine(frame);
-  }
+  flushFrame();
 });
 
+function flushFrame() {
+  if (!pendingFrame || blocked || frameTimer) return;
+  const wait = lastFrameAt + FRAME_INTERVAL_MS - performance.now();
+  if (wait > 0) {
+    frameTimer = setTimeout(() => {
+      frameTimer = null;
+      flushFrame();
+    }, wait);
+    return;
+  }
+  const frame = pendingFrame;
+  pendingFrame = null;
+  lastFrameAt = performance.now();
+  writeLine(frame);
+}
+
 function sendFrame(frame) {
-  if (blocked) pendingFrame = frame;
-  else writeLine(frame);
+  pendingFrame = frame;
+  flushFrame();
 }
 
 class OpError extends Error {
@@ -352,6 +368,7 @@ class Browser {
     const current = this.screencast.page;
     if (current && (!this.screencast.on || current !== this.tabs.get(this.active))) {
       this.screencast.page = null;
+      pendingFrame = null;
       await current.screencast.stop().catch(() => {});
     }
     const page = this.tabs.get(this.active);
@@ -363,7 +380,6 @@ class Browser {
       },
       size: this.viewport,
       quality: SCREENCAST_QUALITY,
-      fps: 15,
     });
   }
 
@@ -378,6 +394,7 @@ class Browser {
     const streamed = this.screencast.page;
     if (streamed && pages.includes(streamed)) {
       this.screencast.page = null;
+      pendingFrame = null;
       await streamed.screencast.stop().catch(() => {});
       await this.restartScreencast();
     }

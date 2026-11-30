@@ -61,6 +61,9 @@ class RealWorker:
             {"op": "act", "kind": "click", "ref": ref}, timeout=timeout
         )
 
+    def frames(self) -> list[dict[str, Any]]:
+        return [event for event in self.events if event["event"] == "frame"]
+
     async def state(self, predicate: Callable[[dict[str, Any]], bool]) -> None:
         deadline = time.monotonic() + 5
         while not (
@@ -81,6 +84,19 @@ BUSY_PAGE = (
     " const end = Date.now() + 6000; while (Date.now() < end) {} }, 1000)</script>"
 )
 
+# Chromium's screencast often never sends a paint made in the task that stops an
+# rAF animation, so the last paint waits 30 ms (inside the frame cap's interval).
+ANIMATED_PAGE = (
+    '<button onclick="stop()">Stop</button><canvas width=800 height=560></canvas>'
+    "<script>const c = document.querySelector('canvas').getContext('2d');"
+    "const image = c.createImageData(800, 560);"
+    "const pixels = new Uint32Array(image.data.buffer); let on = true;"
+    "function stop() { on = false; setTimeout(() =>"
+    " { c.fillStyle = 'red'; c.fillRect(0, 0, 800, 560); }, 30); }"
+    "(function paint() { if (!on) return;"
+    " for (let i = 0; i < pixels.length; i++) pixels[i] = Math.random() * 2 ** 32;"
+    " c.putImageData(image, 0, 0); requestAnimationFrame(paint); })();</script>"
+)
 
 SIGNALS_PAGE = b"""<!doctype html><title>Signals</title>
 <button onclick="window.open('/popup')">Popup</button>
@@ -385,3 +401,23 @@ async def test_tabs_and_popups_present_as_ordinary_chrome(
         assert page["webdriver"] is False
     first = reports[f"{base}/"]
     assert first["fullVersionList"] == first["brands"]
+
+
+async def test_the_screencast_is_capped_and_ends_on_the_last_paint(
+    real_worker: RealWorker,
+) -> None:
+    snapshot = await real_worker.open(ANIMATED_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+    before = len(real_worker.frames())
+    await asyncio.sleep(2)
+    window = real_worker.frames()[before:]
+    assert len(window) <= 2 * 15 + 3
+
+    await real_worker.click(ref_of(snapshot, 'button "Stop"'))
+
+    noise = min(len(frame["data"]) for frame in window)
+    deadline = time.monotonic() + 2
+    while len(real_worker.frames()[-1]["data"]) * 10 > noise:
+        assert time.monotonic() < deadline
+        await asyncio.sleep(0.05)
