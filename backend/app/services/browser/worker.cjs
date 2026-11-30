@@ -99,7 +99,8 @@ class Browser {
     const id = `t${++this.nextTab}`;
     this.tabIds.set(page, id);
     this.tabs.set(id, page);
-    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: true, cdp: null };
+    // A new page's initial about:blank fires no load event; framenavigated marks real loads.
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp: null };
     page.on('framenavigated', (frame) => {
       if (frame === page.mainFrame()) {
         page.agentrove.loading = true;
@@ -194,6 +195,22 @@ class Browser {
     });
   }
 
+  // A page blocked by a dialog never settles a resize or a screencast restart, so it is
+  // skipped here and resized by dialog() once the dialog is answered.
+  async applyViewport() {
+    const pages = [...this.tabs.values()].filter((page) => {
+      const size = page.viewportSize();
+      return !page.agentrove.dialog && (size?.width !== this.viewport.width || size?.height !== this.viewport.height);
+    });
+    await Promise.all(pages.map((page) => page.setViewportSize(this.viewport)));
+    const streamed = this.screencast.page;
+    if (streamed && pages.includes(streamed)) {
+      this.screencast.page = null;
+      await streamed.screencast.stop().catch(() => {});
+      await this.restartScreencast();
+    }
+  }
+
   async handle(request, signal) {
     switch (request.op) {
       case 'start':
@@ -205,13 +222,7 @@ class Browser {
         return {};
       case 'viewport':
         this.viewport = clampViewport(request);
-        await Promise.all([...this.tabs.values()].map((page) => page.setViewportSize(this.viewport)));
-        if (this.screencast.page) {
-          const page = this.screencast.page;
-          this.screencast.page = null;
-          await page.screencast.stop().catch(() => {});
-        }
-        await this.restartScreencast();
+        await this.applyViewport();
         this.queueState();
         return {};
       case 'navigate':
@@ -370,6 +381,7 @@ class Browser {
     if (request.accept) await dialog.accept(request.text ?? undefined);
     else await dialog.dismiss();
     writeLine({ event: 'dialog_closed', tab: this.tabIds.get(page) });
+    await this.applyViewport();
     return {};
   }
 
