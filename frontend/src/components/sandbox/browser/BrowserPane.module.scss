@@ -118,15 +118,23 @@
   @include anim.transition-colors;
   @include responsive.touch-target;
   display: flex;
+  height: var(--space-6);
+  width: var(--space-6);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-md);
-  padding: var(--space-1);
   color: var(--theme-text-quaternary);
 
   @include responsive.hover {
     color: var(--theme-text-secondary);
+  }
+
+  // The view switcher's session-panel toggle; its border is drawn inset to keep the size.
+  &[aria-pressed='true'] {
+    background-color: var(--theme-surface-active);
+    box-shadow: inset 0 0 0 1px var(--theme-border-hover);
+    color: var(--theme-text-primary);
   }
 
   &:disabled {
@@ -162,13 +170,6 @@
   height: var(--space-6);
   flex-shrink: 0;
   padding-inline: var(--space-2);
-}
-
-// Narrow split tiles keep navigation and control; Reset goes first.
-@container browser-pane (width < 24rem) {
-  .reset-button {
-    display: none;
-  }
 }
 
 .body {

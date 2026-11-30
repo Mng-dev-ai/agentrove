@@ -8,11 +8,12 @@ import {
   type MouseEvent,
 } from 'react';
 import clsx from 'clsx';
-import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Hand, Plus, Power, RotateCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
+import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
 import {
   isPasteChord,
@@ -96,6 +97,15 @@ function controlStatus(state: BrowserState): string {
   }
   if (control === 'user') return 'You have control';
   return '';
+}
+
+function takeControlLabel(state: BrowserState): string {
+  if (state.phase !== 'live') return 'Take control';
+  if (state.takingControl) return 'Taking control…';
+  const { control, agent_chat } = state.server;
+  if (control !== 'agent') return 'Take control';
+  const chat = agent_chat ? ` (${agent_chat.title})` : '';
+  return `Take control · agent is using the browser${chat}`;
 }
 
 function DialogBanner({
@@ -307,6 +317,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
 
   const overlay = overlayFor(state);
   const status = controlStatus(state);
+  const takeLabel = takeControlLabel(state);
   const tabs = server?.tabs ?? [];
   const overlayAction = overlay?.action;
 
@@ -352,37 +363,43 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
       </div>
 
       <div className={styles.toolbar}>
-        <Button
-          variant="unstyled"
-          className={styles['icon-button']}
-          onClick={() => send({ type: 'back' })}
-          disabled={!live}
-          aria-label="Back"
-        >
-          <ArrowLeft className={styles['toolbar-icon']} />
-        </Button>
-        <Button
-          variant="unstyled"
-          className={styles['icon-button']}
-          onClick={() => send({ type: 'forward' })}
-          disabled={!live}
-          aria-label="Forward"
-        >
-          <ArrowRight className={styles['toolbar-icon']} />
-        </Button>
-        <Button
-          variant="unstyled"
-          className={styles['icon-button']}
-          onClick={() => send({ type: 'reload' })}
-          disabled={!live}
-          aria-label="Reload"
-        >
-          {server?.loading ? (
-            <Spinner size="xs" />
-          ) : (
-            <RotateCw className={styles['toolbar-icon']} />
-          )}
-        </Button>
+        <FloatingTooltip content="Back">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'back' })}
+            disabled={!live}
+            aria-label="Back"
+          >
+            <ArrowLeft className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+        <FloatingTooltip content="Forward">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'forward' })}
+            disabled={!live}
+            aria-label="Forward"
+          >
+            <ArrowRight className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+        <FloatingTooltip content="Reload">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'reload' })}
+            disabled={!live}
+            aria-label="Reload"
+          >
+            {server?.loading ? (
+              <Spinner size="xs" />
+            ) : (
+              <RotateCw className={styles['toolbar-icon']} />
+            )}
+          </Button>
+        </FloatingTooltip>
         <Input
           variant="unstyled"
           className={styles.url}
@@ -409,36 +426,47 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
           {status}
         </span>
         {server?.control === 'user' ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className={styles['toolbar-button']}
-            disabled={!live}
-            onClick={() => send({ type: 'release' })}
-          >
-            Release to agent
-          </Button>
+          <FloatingTooltip content="Release to agent">
+            <Button
+              variant="unstyled"
+              className={styles['icon-button']}
+              onClick={() => send({ type: 'release' })}
+              disabled={!live}
+              aria-pressed
+              aria-label="Release to agent"
+            >
+              <Hand className={styles['toolbar-icon']} />
+            </Button>
+          </FloatingTooltip>
         ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            className={styles['toolbar-button']}
-            disabled={!live}
-            title={live?.control === 'agent' ? status : undefined}
-            onClick={takeControl}
-          >
-            {state.phase === 'live' && state.takingControl ? 'Taking control…' : 'Take control'}
-          </Button>
+          <FloatingTooltip content={takeLabel}>
+            <Button
+              variant="unstyled"
+              className={styles['icon-button']}
+              onClick={takeControl}
+              disabled={!live}
+              aria-pressed={false}
+              aria-label={takeLabel}
+            >
+              {state.phase === 'live' && state.takingControl ? (
+                <Spinner size="xs" />
+              ) : (
+                <Hand className={styles['toolbar-icon']} />
+              )}
+            </Button>
+          </FloatingTooltip>
         )}
-        <Button
-          variant="outline"
-          size="sm"
-          className={clsx(styles['toolbar-button'], styles['reset-button'])}
-          disabled={!server}
-          onClick={() => setConfirmReset(true)}
-        >
-          Reset
-        </Button>
+        <FloatingTooltip content="Restart browser">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => setConfirmReset(true)}
+            disabled={!server}
+            aria-label="Restart browser"
+          >
+            <Power className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
       </div>
 
       <div className={styles.body}>
@@ -495,9 +523,9 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
           reset();
           sendView();
         }}
-        title="Reset browser"
+        title="Restart browser"
         message={RESET_MESSAGE}
-        confirmLabel="Reset"
+        confirmLabel="Restart"
         destructive
       />
     </div>

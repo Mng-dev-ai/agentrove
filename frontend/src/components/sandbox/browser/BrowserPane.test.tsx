@@ -108,8 +108,9 @@ describe('BrowserPane', () => {
     const ws = await connect();
     expect(ws.url).toBe('wss://sandbox.example.test/sandbox-1/browser');
     expect(ws.sentMessages()[0]).toEqual({ type: 'auth', token: 'browser-token' });
-    const takeControl = screen.getByRole('button', { name: 'Take control' });
-    expect(takeControl.getAttribute('title')).toBe('Agent is using the browser · Fix login');
+    const takeControl = screen.getByRole('button', {
+      name: 'Take control · agent is using the browser (Fix login)',
+    });
 
     fireEvent.click(takeControl);
     expect(ws.sentMessages()).toContainEqual({ type: 'take_control' });
@@ -120,7 +121,9 @@ describe('BrowserPane', () => {
     act(() => ws.message({ type: 'control', control: 'user' }));
     expect(screen.getByText('You have control')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Release to agent' }));
+    const release = screen.getByRole('button', { name: 'Release to agent' });
+    expect(release.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(release);
     expect(ws.sentMessages()).toContainEqual({ type: 'release' });
   });
 
