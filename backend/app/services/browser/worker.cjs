@@ -106,18 +106,13 @@ class Browser {
     const id = `t${++this.nextTab}`;
     this.tabIds.set(page, id);
     this.tabs.set(id, page);
-    // A new page's initial about:blank fires no load event; framenavigated marks real loads.
-    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp: null, title: '' };
+    const cdp = this.context.newCDPSession(page);
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, title: '' };
+    this.watchLoading(page).catch((error) => process.stderr.write(`loading: ${error}\n`));
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) {
-        page.agentrove.loading = true;
-        this.queueState();
-      }
+      if (frame === page.mainFrame()) this.queueState();
     });
-    page.on('load', () => {
-      page.agentrove.loading = false;
-      this.queueState();
-    });
+    page.on('load', () => this.queueState());
     page.on('close', () => {
       this.tabs.delete(id);
       const remaining = [...this.tabs.keys()];
@@ -140,6 +135,20 @@ class Browser {
     page.on('pageerror', (error) => {
       this.record(page, { level: 'error', text: String(error), url: page.url(), line: 0 });
     });
+  }
+
+  // Playwright's framenavigated also fires for same-document navigations, which never load.
+  async watchLoading(page) {
+    const session = await page.agentrove.cdp;
+    const { frameTree } = await session.send('Page.getFrameTree');
+    const onLoading = (loading) => ({ frameId }) => {
+      if (frameId !== frameTree.frame.id) return;
+      page.agentrove.loading = loading;
+      this.queueState();
+    };
+    session.on('Page.frameStartedLoading', onLoading(true));
+    session.on('Page.frameStoppedLoading', onLoading(false));
+    await session.send('Page.enable');
   }
 
   record(page, entry) {
@@ -343,13 +352,8 @@ class Browser {
     return {};
   }
 
-  async cdp(page) {
-    if (!page.agentrove.cdp) page.agentrove.cdp = await this.context.newCDPSession(page);
-    return page.agentrove.cdp;
-  }
-
   async input(request) {
-    const session = await this.cdp(this.page());
+    const session = await this.page().agentrove.cdp;
     const modifiers = request.modifiers || 0;
     switch (request.kind) {
       case 'mouse':

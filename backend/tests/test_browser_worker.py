@@ -294,3 +294,16 @@ async def test_dialog_state_precedes_the_reply_while_another_tab_is_busy(
     opened = order.index(("state", True))
     assert opened < order.index(("reply", click_id))
     assert order.index(("state", False), opened) < order.index(("reply", answer_id))
+
+
+async def test_a_same_document_navigation_does_not_report_loading(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open(
+        "<script>addEventListener('load', () => setTimeout(() =>"
+        " history.pushState({}, '', '#next'), 300))</script>"
+    )
+
+    await real_worker.state(
+        lambda state: state["tabs"][0]["url"].endswith("#next") and not state["loading"]
+    )
