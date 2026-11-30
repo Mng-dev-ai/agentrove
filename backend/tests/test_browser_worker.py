@@ -179,6 +179,7 @@ async def real_worker(
             "op": "start",
             "profile_dir": str(profile),
             "viewport": {"width": 800, "height": 600},
+            "chromium_sandbox": True,
         },
         timeout=60,
     )

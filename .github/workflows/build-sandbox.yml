@@ -66,6 +66,13 @@ jobs:
             -v "${{ github.workspace }}/.github/actions/docker-smoke/smoke-clis.sh:/tmp/smoke-clis.sh:ro" \
             agentrove-sandbox:smoke bash /tmp/smoke-clis.sh
 
+      - name: Smoke-test the workspace browser
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/.github/actions/docker-smoke/smoke-browser.cjs:/tmp/smoke-browser.cjs:ro" \
+            -v "${{ github.workspace }}/backend/app/services/browser/worker.cjs:/tmp/worker.cjs:ro" \
+            agentrove-sandbox:smoke node /tmp/smoke-browser.cjs
+
       - name: Log in to Container Registry
         uses: docker/login-action@v3
         with:
