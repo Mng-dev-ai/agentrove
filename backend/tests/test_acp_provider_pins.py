@@ -12,6 +12,7 @@ INSTALLER = "scripts/install-acp-provider.sh"
 PROVIDERS = ("npm", "opencode", "grok", "antigravity")
 DOCKERFILES = ("backend/Dockerfile", "sandbox/docker/Dockerfile")
 DESKTOP_BUILD = "desktop/run_build.mjs"
+IMAGE = "backend/Dockerfile"
 # Manifest key -> the text every consumer writes directly before that version.
 PIN_PREFIXES = {
     "CLAUDE_CODE_VERSION": "@anthropic-ai/claude-code@",
@@ -82,6 +83,18 @@ def test_desktop_build_reads_its_pins_from_the_manifest() -> None:
     for key in DESKTOP_KEYS:
         assert not re.search(rf"\b{key}\s*=", text), f"{key} is hardcoded"
     assert_pins_come_from_manifest(DESKTOP_BUILD, DESKTOP_KEYS, "${{{key}}}")
+
+
+def test_desktop_build_installs_the_playwright_the_image_ships() -> None:
+    image = re.findall(
+        r"npm install -g playwright@([0-9.]+)", (REPO_ROOT / IMAGE).read_text()
+    )
+    text = (REPO_ROOT / DESKTOP_BUILD).read_text()
+    desktop = re.findall(r"^const PLAYWRIGHT_VERSION = '([^']+)';$", text, re.M)
+
+    assert len(image) == 1, f"{IMAGE} no longer installs one pinned playwright"
+    assert desktop == image
+    assert "`playwright-core@${PLAYWRIGHT_VERSION}`" in text
 
 
 def test_bump_script_fails_when_the_manifest_lacks_a_key(tmp_path: Path) -> None:
