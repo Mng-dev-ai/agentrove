@@ -220,6 +220,7 @@ async def test_ops_on_a_page_with_an_open_dialog_fail_fast(
     for op in (
         {"op": "act", "kind": "click", "ref": go},
         {"op": "navigate", "url": "about:blank"},
+        {"op": "wait_for", "text": "never", "timeout_ms": 5000},
     ):
         with pytest.raises(BrowserError) as error:
             await real_worker.worker.request(op, timeout=1)
@@ -231,7 +232,7 @@ async def test_ops_on_a_page_with_an_open_dialog_fail_fast(
     await real_worker.click(go)
     after = await real_worker.worker.request({"op": "snapshot"})
 
-    assert errors == ["dialog_open", "dialog_open"]
+    assert errors == ["dialog_open"] * 3
     assert after["title"] == "clicked"
 
 

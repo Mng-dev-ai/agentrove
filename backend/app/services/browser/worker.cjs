@@ -422,12 +422,12 @@ class Browser {
   }
 
   async waitFor(request) {
-    const page = this.page();
     const timeout = Math.min(request.timeout_ms, 30000);
     if (!request.text) {
-      await page.waitForTimeout(timeout);
+      await this.page().waitForTimeout(timeout);
       return {};
     }
+    const page = this.pageWithoutDialog();
     try {
       await page.getByText(request.text).first().waitFor({ timeout });
     } catch (error) {
