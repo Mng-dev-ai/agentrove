@@ -210,7 +210,7 @@ class Browser {
     return page;
   }
 
-  async start({ profile_dir, viewport, chromium_sandbox = true }) {
+  async start({ profile_dir, viewport, chromium_sandbox = true, sound = false }) {
     this.viewport = clampViewport(viewport || this.viewport);
     if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
     // The user's own browser: sites block HeadlessChrome and navigator.webdriver as bots.
@@ -232,6 +232,7 @@ class Browser {
       headless: true,
       channel: 'chromium',
       chromiumSandbox: chromium_sandbox,
+      ...(sound ? { ignoreDefaultArgs: ['--mute-audio'] } : {}),
       viewport: this.viewport,
       // A page's override never reaches shared or service workers, so the browser itself names Chrome.
       args: ['--disable-blink-features=AutomationControlled', ...(userAgent ? [`--user-agent=${userAgent}`] : [])],
