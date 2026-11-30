@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 
 STDOUT_LIMIT = 32 * 1024 * 1024
 HELLO_TIMEOUT_SECONDS = 15.0
-CLOSE_TIMEOUT_SECONDS = 5.0
+WORKER_FORCED_EXIT_SECONDS = 5.0
+CLOSE_TIMEOUT_SECONDS = WORKER_FORCED_EXIT_SECONDS + 3.0
 PROTOCOL = 1
 MIN_PLAYWRIGHT = (1, 64)
 
@@ -195,6 +196,4 @@ class BrowserWorker:
             except TimeoutError:
                 self._kill_group()
                 await self._process.wait()
-        # Chromium shares the worker's process group; sweep anything it left.
-        self._kill_group()
         await asyncio.gather(*self._tasks, return_exceptions=True)
