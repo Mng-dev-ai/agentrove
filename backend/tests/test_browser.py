@@ -32,7 +32,9 @@ from app.services.browser import launch
 from app.services.browser import registry as registry_module
 from app.services.browser.control import BrowserError
 from app.services.browser.registry import BrowserSandbox, browser_registry
+from app.services.exceptions import SandboxException
 from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 
 from tests.conftest import FakeBrowserWorker, LoginClient, UserFactory
 from tests.helpers import create_authenticated_workspace, create_chat_row
@@ -178,6 +180,12 @@ def error_code(body: dict[str, Any]) -> str | None:
     return error["code"] if error else None
 
 
+async def missing_container(
+    provider: LocalDockerProvider, sandbox_id: str, name: str, content: bytes
+) -> None:
+    raise SandboxException(f"Container {sandbox_id} not found")
+
+
 @pytest_asyncio.fixture
 async def setup(
     db_session: AsyncSession, create_user: UserFactory, login: LoginClient
@@ -270,7 +278,7 @@ async def test_browser_route_scoped_token_cannot_reach_another_workspace(
     assert fake_browser.entries() == []
 
 
-async def test_browser_route_refuses_docker_workspaces(
+async def test_docker_workspace_runs_the_browser_in_its_container(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     setup: BrowserChat,
@@ -278,10 +286,83 @@ async def test_browser_route_refuses_docker_workspaces(
 ) -> None:
     setup.workspace.sandbox_provider = "docker"
     await db_session.commit()
+    token = create_scoped_mcp_token(
+        {
+            "sub": str(setup.user.id),
+            "wid": str(setup.workspace.id),
+            "cid": str(setup.chat.id),
+            "did": [],
+            "pwd": password_fingerprint(setup.user.hashed_password),
+        }
+    )
+    fake_browser.release()
 
-    body = await agent_call(client, setup.agent_token(), "snapshot")
+    body = await agent_call(client, token, "snapshot")
 
-    assert error_code(body) == "unsupported_provider"
+    assert error_code(body) is None
+    assert body["result"]["snapshot"] == "- button [ref=e1]"
+    assert fake_browser.written == [
+        (
+            setup.workspace.sandbox_id,
+            "agentrove-browser-worker.cjs",
+            launch.WORKER_SCRIPT.read_bytes(),
+        )
+    ]
+    [start] = fake_browser.ops("start")
+    assert start["chromium_sandbox"] is False
+    assert start["profile_dir"] == "/home/user/.cache/agentrove-browser"
+
+
+@pytest.mark.parametrize("missing", ["playwright", "chromium"])
+async def test_a_docker_container_without_the_runtime_asks_to_recreate_the_workspace(
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    missing: str,
+) -> None:
+    setup.workspace.sandbox_provider = "docker"
+    await db_session.commit()
+    if missing == "playwright":
+        monkeypatch.setenv("FAKE_BROWSER_PLAYWRIGHT_MISSING", "1")
+    else:
+        monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+        monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    fake_browser.release()
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("state")[-1]["error"] == {
+        "code": "browser_unavailable",
+        "message": launch.RUNTIME_MISSING_MESSAGES[SandboxProviderType.DOCKER],
+    }
+    assert not [e for e in fake_browser.entries() if "installer" in e]
+    assert fake_browser.ops("start") == []
+
+
+async def test_an_unreachable_docker_container_is_reported_unavailable(
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup.workspace.sandbox_provider = "docker"
+    await db_session.commit()
+    monkeypatch.setattr(LocalDockerProvider, "write_tmp_file", missing_container)
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("state")[-1]["error"] == {
+        "code": "browser_unavailable",
+        "message": f"Container {setup.workspace.sandbox_id} not found",
+    }
     assert fake_browser.entries() == []
 
 
@@ -713,16 +794,16 @@ def test_spawn_drops_to_appuser_only_as_root(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(launch.shutil, "which", lambda name: "/usr/bin/node")
     monkeypatch.setattr(launch.pwd, "getpwnam", lambda name: object())
     monkeypatch.setattr(launch.os, "geteuid", lambda: 0)
-    as_root = launch.spawn_command(SandboxProviderType.HOST)
+    as_root = launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
 
     def no_user(name: str) -> None:
         raise KeyError(name)
 
     monkeypatch.setattr(launch.pwd, "getpwnam", no_user)
     with pytest.raises(BrowserError) as root_without_user:
-        launch.spawn_command(SandboxProviderType.HOST)
+        launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
     monkeypatch.setattr(launch.os, "geteuid", lambda: 1000)
-    as_user = launch.spawn_command(SandboxProviderType.HOST)
+    as_user = launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
 
     worker = str(launch.WORKER_SCRIPT)
     assert as_root == ["gosu", "appuser", "/usr/bin/node", worker]

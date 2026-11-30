@@ -16,7 +16,6 @@ STDOUT_LIMIT = 32 * 1024 * 1024
 HELLO_TIMEOUT_SECONDS = 15.0
 WORKER_FORCED_EXIT_SECONDS = 5.0
 CLOSE_TIMEOUT_SECONDS = WORKER_FORCED_EXIT_SECONDS + 3.0
-RUNTIME_MISSING_MESSAGE = "The browser runtime isn't installed on this machine."
 INSTALL_PROGRESS = re.compile(rb"(\d+)% of ")
 
 
@@ -43,6 +42,7 @@ class BrowserWorker:
         command: list[str],
         *,
         env: dict[str, str] | None,
+        runtime_missing_message: str,
         on_event: Callable[["BrowserWorker", dict[str, Any]], None],
         on_exit: Callable[["BrowserWorker"], None],
     ) -> "BrowserWorker":
@@ -71,7 +71,7 @@ class BrowserWorker:
             line = await asyncio.wait_for(
                 process.stdout.readline(), HELLO_TIMEOUT_SECONDS
             )
-            worker.chromium_installer = cls._check_hello(line)
+            worker.chromium_installer = cls._check_hello(line, runtime_missing_message)
         except BaseException as error:
             await worker.close()
             if isinstance(error, TimeoutError):
@@ -86,7 +86,7 @@ class BrowserWorker:
         return worker
 
     @staticmethod
-    def _check_hello(line: bytes) -> str | None:
+    def _check_hello(line: bytes, runtime_missing_message: str) -> str | None:
         try:
             hello = json.loads(line)
         except ValueError:
@@ -96,7 +96,7 @@ class BrowserWorker:
                 "browser_unavailable", "The browser worker didn't start."
             )
         if hello.get("error") == "playwright_missing":
-            raise BrowserError("browser_unavailable", RUNTIME_MISSING_MESSAGE)
+            raise BrowserError("browser_unavailable", runtime_missing_message)
         return None if hello["chromium_installed"] else str(hello["installer"])
 
     def submit(

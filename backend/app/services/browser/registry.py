@@ -52,19 +52,15 @@ from app.services.browser.control import (
     Mutation,
 )
 from app.services.browser.launch import (
-    clear_stale_lock,
+    RUNTIME_MISSING_MESSAGES,
     install_command,
-    profile_dir,
+    prepare_launch,
     profile_path,
     spawn_command,
     validate_url,
     worker_env,
 )
-from app.services.browser.process import (
-    RUNTIME_MISSING_MESSAGE,
-    BrowserWorker,
-    ChromiumInstaller,
-)
+from app.services.browser.process import BrowserWorker, ChromiumInstaller
 from app.services.sandbox_providers import SandboxProviderType
 
 logger = logging.getLogger(__name__)
@@ -347,16 +343,19 @@ class BrowserSandbox:
             return self.worker
 
     async def _launch(self) -> BrowserWorker:
-        command = spawn_command(self.provider)
+        command = spawn_command(self.provider, self.sandbox_id)
         try:
-            profile = profile_dir(self.sandbox_id)
-            clear_stale_lock(profile)
+            profile = await prepare_launch(self.provider, self.sandbox_id)
         except OSError as error:
             raise BrowserError(
                 "browser_unavailable", f"The browser profile isn't usable: {error}"
             ) from None
         worker = await BrowserWorker.spawn(
-            command, env=worker_env(), on_event=self._on_event, on_exit=self._on_exit
+            command,
+            env=worker_env(),
+            runtime_missing_message=RUNTIME_MISSING_MESSAGES[self.provider],
+            on_event=self._on_event,
+            on_exit=self._on_exit,
         )
         try:
             if worker.chromium_installer is not None:
@@ -364,7 +363,7 @@ class BrowserSandbox:
             await worker.request(
                 {
                     "op": "start",
-                    "profile_dir": str(profile),
+                    "profile_dir": profile,
                     "viewport": self.wanted_viewport,
                     "chromium_sandbox": self.provider == SandboxProviderType.HOST,
                 },
@@ -376,8 +375,10 @@ class BrowserSandbox:
         return worker
 
     async def _install_chromium(self, command: list[str], installer: str) -> None:
-        if not settings.DESKTOP_MODE:
-            raise BrowserError("browser_unavailable", RUNTIME_MISSING_MESSAGE)
+        if not settings.DESKTOP_MODE or self.provider != SandboxProviderType.HOST:
+            raise BrowserError(
+                "browser_unavailable", RUNTIME_MISSING_MESSAGES[self.provider]
+            )
         self.status, self.install_progress = "installing", None
         self.broadcast_state()
         try:
