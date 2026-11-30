@@ -14,6 +14,7 @@ from app.services.sandbox_providers import SandboxProviderType
 settings = get_settings()
 
 WORKER_SCRIPT = Path(__file__).with_name("worker.cjs")
+DOCKER_RUNTIME_DIR = "/opt/agentrove-browser"
 BROWSER_USER = "appuser"
 LOCK_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")

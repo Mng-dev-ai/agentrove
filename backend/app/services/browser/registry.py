@@ -366,6 +366,7 @@ class BrowserSandbox:
                     "op": "start",
                     "profile_dir": str(profile),
                     "viewport": self.wanted_viewport,
+                    "chromium_sandbox": self.provider == SandboxProviderType.HOST,
                 },
                 timeout=START_TIMEOUT_SECONDS,
             )

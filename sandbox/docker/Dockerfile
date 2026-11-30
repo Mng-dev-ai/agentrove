@@ -80,6 +80,28 @@ RUN useradd -m -s /bin/bash -u 1000 user && \
 
 COPY --chmod=755 sandbox/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
+USER user
+WORKDIR /home/user
+
+RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash && \
+    . "$NVM_DIR/nvm.sh" && \
+    nvm install $NODE_VERSION && \
+    nvm use $NODE_VERSION && \
+    nvm alias default $NODE_VERSION
+
+# Workspace browser runtime, above the ACP manifest so its daily bumps don't rebuild it.
+USER root
+COPY scripts/playwright.env /opt/playwright.env
+RUN export HOME=/root && \
+    . /opt/playwright.env && \
+    npm install --prefix /opt/agentrove-browser --no-audit --no-fund \
+        "playwright-core@${PLAYWRIGHT_VERSION:?}" && \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/agentrove-browser/ms-playwright \
+        node /opt/agentrove-browser/node_modules/playwright-core/cli.js \
+        install --with-deps chromium --no-shell && \
+    chmod -R a+rX /opt/agentrove-browser && \
+    rm -rf /root/.npm /var/lib/apt/lists/*
+
 # ACP provider CLIs: the installer reads every pin from the manifest and fails
 # the build on a missing or empty one.
 COPY scripts/acp-providers.env /opt/acp-providers.env
@@ -91,13 +113,6 @@ RUN /opt/install-acp-provider.sh antigravity /home/user/.local/bin/agy-acp-serve
 EXPOSE 3000 3001 5000 8000 8080 5173 4200 8888 4321 3030 5500 1234 4000
 
 USER user
-WORKDIR /home/user
-
-RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash && \
-    . "$NVM_DIR/nvm.sh" && \
-    nvm install $NODE_VERSION && \
-    nvm use $NODE_VERSION && \
-    nvm alias default $NODE_VERSION
 
 RUN . "$NVM_DIR/nvm.sh" && \
     /opt/install-acp-provider.sh npm

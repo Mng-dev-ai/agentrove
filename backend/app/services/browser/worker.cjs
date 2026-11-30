@@ -210,7 +210,7 @@ class Browser {
     return page;
   }
 
-  async start({ profile_dir, viewport }) {
+  async start({ profile_dir, viewport, chromium_sandbox = true }) {
     this.viewport = clampViewport(viewport || this.viewport);
     if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
     // The user's own browser: sites block HeadlessChrome and navigator.webdriver as bots.
@@ -231,7 +231,7 @@ class Browser {
     this.context = await this.chromium.launchPersistentContext(profile_dir, {
       headless: true,
       channel: 'chromium',
-      chromiumSandbox: true,
+      chromiumSandbox: chromium_sandbox,
       viewport: this.viewport,
       // A page's override never reaches shared or service workers, so the browser itself names Chrome.
       args: ['--disable-blink-features=AutomationControlled', ...(userAgent ? [`--user-agent=${userAgent}`] : [])],

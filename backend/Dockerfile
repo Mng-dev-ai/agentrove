@@ -40,7 +40,9 @@ RUN . /etc/os-release && \
 # Playwright + Chromium for browser-testing local dev servers.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 ENV NODE_PATH=/usr/lib/node_modules
-RUN npm install -g playwright@1.64.1 && \
+COPY scripts/playwright.env /opt/playwright.env
+RUN . /opt/playwright.env && \
+    npm install -g "playwright@${PLAYWRIGHT_VERSION:?}" && \
     playwright install --with-deps chromium && \
     chmod -R a+rX /ms-playwright && \
     apt-get clean && \

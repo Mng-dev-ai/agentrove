@@ -5,7 +5,9 @@ on:
     paths:
       - 'backend/Dockerfile'
       - 'sandbox/docker/Dockerfile'
+      - 'backend/app/services/browser/worker.cjs'
       - 'scripts/acp-providers.env'
+      - 'scripts/playwright.env'
       - 'scripts/bump-acp-providers.sh'
       - 'scripts/install-acp-provider.sh'
       - '.github/actions/docker-smoke/**'

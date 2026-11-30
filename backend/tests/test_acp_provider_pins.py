@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from app.services.browser import launch
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = REPO_ROOT / "scripts" / "acp-providers.env"
 BUMP_SCRIPT = REPO_ROOT / "scripts" / "bump-acp-providers.sh"
@@ -12,7 +14,8 @@ INSTALLER = "scripts/install-acp-provider.sh"
 PROVIDERS = ("npm", "opencode", "grok", "antigravity")
 DOCKERFILES = ("backend/Dockerfile", "sandbox/docker/Dockerfile")
 DESKTOP_BUILD = "desktop/run_build.mjs"
-IMAGE = "backend/Dockerfile"
+PLAYWRIGHT_PIN = REPO_ROOT / "scripts" / "playwright.env"
+BROWSER_SMOKE = ".github/actions/docker-smoke/smoke-browser.cjs"
 # Manifest key -> the text every consumer writes directly before that version.
 PIN_PREFIXES = {
     "CLAUDE_CODE_VERSION": "@anthropic-ai/claude-code@",
@@ -85,16 +88,28 @@ def test_desktop_build_reads_its_pins_from_the_manifest() -> None:
     assert_pins_come_from_manifest(DESKTOP_BUILD, DESKTOP_KEYS, "${{{key}}}")
 
 
-def test_desktop_build_installs_the_playwright_the_image_ships() -> None:
-    image = re.findall(
-        r"npm install -g playwright@([0-9.]+)", (REPO_ROOT / IMAGE).read_text()
-    )
-    text = (REPO_ROOT / DESKTOP_BUILD).read_text()
-    desktop = re.findall(r"^const PLAYWRIGHT_VERSION = '([^']+)';$", text, re.M)
+def test_playwright_pin_lives_in_one_file() -> None:
+    sandbox = (REPO_ROOT / DOCKERFILES[1]).read_text()
+    desktop = (REPO_ROOT / DESKTOP_BUILD).read_text()
 
-    assert len(image) == 1, f"{IMAGE} no longer installs one pinned playwright"
-    assert desktop == image
-    assert "`playwright-core@${PLAYWRIGHT_VERSION}`" in text
+    assert re.fullmatch(
+        r"PLAYWRIGHT_VERSION=[0-9][0-9.]*\n", PLAYWRIGHT_PIN.read_text()
+    )
+    for dockerfile, package in zip(
+        DOCKERFILES, ("playwright", "playwright-core"), strict=True
+    ):
+        text = (REPO_ROOT / dockerfile).read_text()
+        assert "COPY scripts/playwright.env /opt/playwright.env\n" in text
+        assert f'"{package}@${{PLAYWRIGHT_VERSION:?}}"' in text, dockerfile
+    for consumer in (*DOCKERFILES, DESKTOP_BUILD):
+        text = (REPO_ROOT / consumer).read_text()
+        assert not re.search(r"playwright(-core)?@[0-9]", text), consumer
+    assert "join(rootDir, 'scripts', 'playwright.env')" in desktop
+    assert "PLAYWRIGHT_VERSION = '" not in desktop
+    runtime = launch.DOCKER_RUNTIME_DIR
+    assert f"--prefix {runtime} " in sandbox
+    assert f"PLAYWRIGHT_BROWSERS_PATH={runtime}/ms-playwright " in sandbox
+    assert runtime in (REPO_ROOT / BROWSER_SMOKE).read_text()
 
 
 def test_bump_script_fails_when_the_manifest_lacks_a_key(tmp_path: Path) -> None:
