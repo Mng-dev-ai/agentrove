@@ -1,0 +1,676 @@
+'use strict';
+
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+const { promisify } = require('util');
+
+const SNAPSHOT_LIMIT = 50000;
+const CONSOLE_ENTRIES = 100;
+const CONSOLE_BYTES = 64 * 1024;
+const CONSOLE_TEXT_LIMIT = 2000;
+const ACTION_TIMEOUT_MS = 10000;
+const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
+const SCREENCAST_QUALITY = 60;
+const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
+const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
+const DEFAULTS_TIMEOUT_MS = 3000;
+const run = promisify(execFile);
+// Chromium's frozen user-agent platform strings; headless differs only by "HeadlessChrome".
+const USER_AGENT_SYSTEMS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', linux: 'X11; Linux x86_64' };
+const CLIENT_HINT_PLATFORMS = { darwin: 'macOS', linux: 'Linux' };
+// Chromium's GREASE brand inputs (components/embedder_support/user_agent_utils.cc).
+const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+const GREASE_VERSIONS = ['8', '99', '24'];
+
+function loadPlaywright() {
+  for (const name of ['playwright-core', 'playwright']) {
+    try {
+      const module = require(name);
+      const root = path.dirname(require.resolve(`${name}/package.json`));
+      return { module, installer: path.join(root, 'cli.js'), chromiumVersion: chromiumVersion(root) };
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    }
+  }
+  return null;
+}
+
+// The version of the Chromium build this Playwright launches, known before launching it.
+// Without it the browser starts with its own headless user agent.
+function chromiumVersion(root) {
+  try {
+    const core = path.dirname(require.resolve('playwright-core/package.json', { paths: [root] }));
+    const { browsers } = JSON.parse(fs.readFileSync(path.join(core, 'browsers.json'), 'utf8'));
+    const version = browsers.find((browser) => browser.name === 'chromium').browserVersion;
+    if (typeof version !== 'string') throw new Error(`no chromium browserVersion: ${version}`);
+    return version;
+  } catch (error) {
+    process.stderr.write(`user agent: can't read the Chromium version: ${error.message}\n`);
+    return null;
+  }
+}
+
+function chromeUserAgent(version) {
+  const system = USER_AGENT_SYSTEMS[process.platform];
+  if (!version || !system) return null;
+  return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version.split('.')[0]}.0.0.0 Safari/537.36`;
+}
+
+// The brands Chromium itself reports, with full versions: the launch user agent leaves the list empty.
+function fullVersionList(version) {
+  const major = Number(version.split('.')[0]);
+  const grease = {
+    brand: `Not${GREASE_CHARS[major % GREASE_CHARS.length]}A${GREASE_CHARS[(major + 1) % GREASE_CHARS.length]}Brand`,
+    version: `${GREASE_VERSIONS[major % GREASE_VERSIONS.length]}.0.0.0`,
+  };
+  const list = [];
+  list[major % 2] = grease;
+  list[(major + 1) % 2] = { brand: 'Chromium', version };
+  return list;
+}
+
+// Chromium reports macOS as major.minor.patch and Linux as an empty string.
+async function platformVersion() {
+  if (process.platform !== 'darwin') return '';
+  try {
+    const { stdout } = await run('sw_vers', ['-productVersion'], { timeout: DEFAULTS_TIMEOUT_MS });
+    return [...stdout.trim().split('.'), '0', '0'].slice(0, 3).join('.');
+  } catch (error) {
+    process.stderr.write(`user agent: can't read the macOS version: ${error.message}\n`);
+    return '';
+  }
+}
+
+// Playwright writes INSTALLATION_COMPLETE into the browser directory only once a download is fully extracted.
+function chromiumInstalled(chromium) {
+  const executable = chromium.executablePath();
+  for (let dir = path.dirname(executable); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'INSTALLATION_COMPLETE'))) return fs.existsSync(executable);
+  }
+  return false;
+}
+
+function appBundlePath(executable) {
+  const match = executable.match(/^(.*\.app)\/Contents\/MacOS\/[^/]+$/);
+  return match ? match[1] : null;
+}
+
+function bundleIdFromPlist(xml) {
+  const match = xml.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/);
+  return match ? match[1].trim() : null;
+}
+
+async function readBundleId(executable) {
+  const bundle = appBundlePath(executable);
+  if (!bundle) return null;
+  const plist = path.join(bundle, 'Contents', 'Info.plist');
+  const data = fs.readFileSync(plist);
+  if (data.subarray(0, 6).toString() !== 'bplist') return bundleIdFromPlist(data.toString('utf8'));
+  const { stdout } = await run('plutil', ['-convert', 'xml1', '-o', '-', plist], { timeout: DEFAULTS_TIMEOUT_MS });
+  return bundleIdFromPlist(stdout);
+}
+
+// macOS App Nap throttles the windowless browser, so every pointer move waits on a late remote frame.
+async function disableAppNap(executable) {
+  let bundleId = FALLBACK_BUNDLE_ID;
+  try {
+    bundleId = (await readBundleId(executable)) || FALLBACK_BUNDLE_ID;
+  } catch (error) {
+    process.stderr.write(`app nap: can't read the bundle id of ${executable}: ${error.message}\n`);
+  }
+  try {
+    const { stdout } = await run('defaults', ['read', bundleId, 'NSAppSleepDisabled'], { timeout: DEFAULTS_TIMEOUT_MS }).catch((error) => {
+      // An unset key exits non-zero by design; only a timeout or a failed spawn is worth a line.
+      if (error.killed || typeof error.code === 'string') {
+        const reason = error.killed ? `timed out after ${DEFAULTS_TIMEOUT_MS} ms` : error.message;
+        process.stderr.write(`app nap: can't read the setting for ${bundleId}: ${reason}\n`);
+      }
+      return { stdout: '' };
+    });
+    if (stdout.trim() === '1') return;
+    await run('defaults', ['write', bundleId, 'NSAppSleepDisabled', '-bool', 'YES'], { timeout: DEFAULTS_TIMEOUT_MS });
+  } catch (error) {
+    process.stderr.write(`app nap: can't disable it for ${bundleId}: ${error.message}\n`);
+  }
+}
+
+let pendingFrame = null;
+let blocked = false;
+
+function writeLine(message) {
+  if (!process.stdout.write(JSON.stringify(message) + '\n')) blocked = true;
+}
+
+process.stdout.on('drain', () => {
+  blocked = false;
+  if (pendingFrame) {
+    const frame = pendingFrame;
+    pendingFrame = null;
+    writeLine(frame);
+  }
+});
+
+function sendFrame(frame) {
+  if (blocked) pendingFrame = frame;
+  else writeLine(frame);
+}
+
+class OpError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+class Browser {
+  constructor(chromium, chromiumVersion) {
+    this.chromium = chromium;
+    this.chromiumVersion = chromiumVersion;
+    this.identity = null;
+    this.context = null;
+    this.tabs = new Map();
+    this.tabIds = new WeakMap();
+    this.nextTab = 0;
+    this.active = null;
+    this.viewport = { width: 1280, height: 800 };
+    this.screencast = { on: false, page: null };
+    this.controllers = new Map();
+    this.stateQueued = false;
+    this.onClose = () => {};
+  }
+
+  page() {
+    const page = this.tabs.get(this.active);
+    if (!page) throw new OpError('no_tab', 'No tab is open.');
+    return page;
+  }
+
+  // A dialog-blocked page never settles an action, so ops fail before touching it.
+  pageWithoutDialog() {
+    const page = this.page();
+    if (page.agentrove.dialog) throw dialogOpen(page);
+    return page;
+  }
+
+  async start({ profile_dir, viewport }) {
+    this.viewport = clampViewport(viewport || this.viewport);
+    if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
+    // The user's own browser: sites block HeadlessChrome and navigator.webdriver as bots.
+    const userAgent = chromeUserAgent(this.chromiumVersion);
+    this.identity = userAgent && {
+      userAgent,
+      userAgentMetadata: {
+        fullVersionList: fullVersionList(this.chromiumVersion),
+        platform: CLIENT_HINT_PLATFORMS[process.platform],
+        platformVersion: await platformVersion(),
+        architecture: process.arch.startsWith('arm') ? 'arm' : 'x86',
+        bitness: '64',
+        model: '',
+        mobile: false,
+        wow64: false,
+      },
+    };
+    this.context = await this.chromium.launchPersistentContext(profile_dir, {
+      headless: true,
+      channel: 'chromium',
+      chromiumSandbox: true,
+      viewport: this.viewport,
+      // A page's override never reaches shared or service workers, so the browser itself names Chrome.
+      args: ['--disable-blink-features=AutomationControlled', ...(userAgent ? [`--user-agent=${userAgent}`] : [])],
+    });
+    this.context.on('close', () => this.onClose());
+    this.context.on('page', (page) => {
+      this.register(page);
+      this.activate(this.tabIds.get(page));
+    });
+    for (const page of this.context.pages()) this.register(page);
+    if (this.tabs.size === 0) await this.context.newPage();
+    else this.activate([...this.tabs.keys()][0]);
+    await Promise.all([...this.tabs.values()].map((page) => page.agentrove.presented));
+    return {};
+  }
+
+  register(page) {
+    if (this.tabIds.has(page)) return;
+    const id = `t${++this.nextTab}`;
+    this.tabIds.set(page, id);
+    this.tabs.set(id, page);
+    const cdp = this.context.newCDPSession(page);
+    // A popup's first document commits before this lands and keeps empty high-entropy client hints.
+    const presented = this.identity
+      ? cdp.then((session) => session.send('Emulation.setUserAgentOverride', this.identity)).catch((error) => process.stderr.write(`user agent: ${error}\n`))
+      : Promise.resolve();
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, presented, title: '' };
+    this.watchLoading(page).catch((error) => process.stderr.write(`loading: ${error}\n`));
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) this.queueState();
+    });
+    page.on('load', () => this.queueState());
+    page.on('close', () => {
+      this.tabs.delete(id);
+      const remaining = [...this.tabs.keys()];
+      if (this.active === id && remaining.length) {
+        this.activate(remaining[remaining.length - 1]);
+        return;
+      }
+      if (this.active === id) this.active = null;
+      this.sendState();
+    });
+    // Registered before any op's untilDialog listener, so the state is written before that op's reply.
+    page.on('dialog', (dialog) => {
+      page.agentrove.dialog = dialog;
+      this.sendState();
+    });
+    page.on('console', (message) => {
+      const location = message.location();
+      this.record(page, { level: message.type(), text: message.text(), url: location.url, line: location.lineNumber });
+    });
+    page.on('pageerror', (error) => {
+      this.record(page, { level: 'error', text: String(error), url: page.url(), line: 0 });
+    });
+  }
+
+  // Playwright's framenavigated also fires for same-document navigations, which never load.
+  async watchLoading(page) {
+    const session = await page.agentrove.cdp;
+    const { frameTree } = await session.send('Page.getFrameTree');
+    const onLoading = (loading) => ({ frameId }) => {
+      if (frameId !== frameTree.frame.id) return;
+      page.agentrove.loading = loading;
+      this.queueState();
+    };
+    session.on('Page.frameStartedLoading', onLoading(true));
+    session.on('Page.frameStoppedLoading', onLoading(false));
+    await session.send('Page.enable');
+  }
+
+  record(page, entry) {
+    const item = { ...entry, text: entry.text.slice(0, CONSOLE_TEXT_LIMIT), ts: Date.now() };
+    const buffer = page.agentrove;
+    buffer.console.push(item);
+    buffer.consoleBytes += item.text.length;
+    while (buffer.console.length > CONSOLE_ENTRIES || buffer.consoleBytes > CONSOLE_BYTES) {
+      buffer.consoleBytes -= buffer.console.shift().text.length;
+    }
+  }
+
+  activate(id) {
+    if (!this.tabs.has(id)) throw new OpError('no_tab', `No tab ${id}.`);
+    this.active = id;
+    this.tabs.get(id).bringToFront().catch(() => {});
+    this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
+    this.sendState();
+  }
+
+  queueState() {
+    if (this.stateQueued) return;
+    this.stateQueued = true;
+    setImmediate(() => {
+      this.stateQueued = false;
+      this.sendState();
+      this.refreshTitles();
+    });
+  }
+
+  // title() evaluates in the page and stalls while it runs script, so state uses the last title seen.
+  refreshTitles() {
+    for (const page of this.tabs.values()) {
+      page.title().then((title) => {
+        if (title === page.agentrove.title) return;
+        page.agentrove.title = title;
+        this.queueState();
+      }, () => {});
+    }
+  }
+
+  // Built from cached titles, so it never evaluates in a page that a dialog blocks.
+  pageState() {
+    const active = this.tabs.get(this.active);
+    const dialog = active?.agentrove.dialog;
+    return {
+      tab: this.active,
+      url: active ? active.url() : '',
+      title: active ? active.agentrove.title : '',
+      tabs: [...this.tabs].map(([id, page]) => ({ id, url: page.url(), title: page.agentrove.title, active: id === this.active })),
+      dialog: dialog ? { kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() } : null,
+    };
+  }
+
+  sendState() {
+    const active = this.tabs.get(this.active);
+    writeLine({
+      event: 'state',
+      ...this.pageState(),
+      loading: active ? active.agentrove.loading : false,
+      viewport: this.viewport,
+    });
+  }
+
+  async restartScreencast() {
+    const current = this.screencast.page;
+    if (current && (!this.screencast.on || current !== this.tabs.get(this.active))) {
+      this.screencast.page = null;
+      await current.screencast.stop().catch(() => {});
+    }
+    const page = this.tabs.get(this.active);
+    if (!this.screencast.on || !page || this.screencast.page === page) return;
+    this.screencast.page = page;
+    await page.screencast.start({
+      onFrame: ({ data }) => {
+        if (this.screencast.page === page) sendFrame({ event: 'frame', data: data.toString('base64') });
+      },
+      size: this.viewport,
+      quality: SCREENCAST_QUALITY,
+      fps: 15,
+    });
+  }
+
+  // A page blocked by a dialog never settles a resize or a screencast restart, so it is
+  // skipped here and resized by dialog() once the dialog is answered.
+  async applyViewport() {
+    const pages = [...this.tabs.values()].filter((page) => {
+      const size = page.viewportSize();
+      return !page.agentrove.dialog && (size?.width !== this.viewport.width || size?.height !== this.viewport.height);
+    });
+    await Promise.all(pages.map((page) => page.setViewportSize(this.viewport)));
+    const streamed = this.screencast.page;
+    if (streamed && pages.includes(streamed)) {
+      this.screencast.page = null;
+      await streamed.screencast.stop().catch(() => {});
+      await this.restartScreencast();
+    }
+  }
+
+  async handle(request, signal) {
+    switch (request.op) {
+      case 'start':
+        return this.start(request);
+      case 'screencast':
+        this.screencast.on = request.on;
+        await this.restartScreencast();
+        return {};
+      case 'viewport':
+        this.viewport = clampViewport(request);
+        await this.applyViewport();
+        this.queueState();
+        return {};
+      case 'navigate': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page.goto(request.url, { waitUntil: 'commit', signal }));
+      }
+      case 'back':
+      case 'forward':
+      case 'reload': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page[HISTORY[request.op]]({ waitUntil: 'commit', signal }));
+      }
+      case 'act':
+        return untilDialog(this.pageWithoutDialog(), () => this.act(request, signal));
+      case 'input':
+        // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
+        if (this.page().agentrove.dialog) return {};
+        return untilDialog(this.page(), () => this.input(request));
+      case 'tab':
+        return this.tab(request, signal);
+      case 'dialog':
+        return this.dialog(request);
+      case 'wait_load':
+        if (this.page().agentrove.dialog) return { timed_out: false };
+        try {
+          await this.page().waitForLoadState('domcontentloaded', { timeout: Math.min(request.timeout_ms, 15000) });
+          return { timed_out: false };
+        } catch (error) {
+          if (error.name === 'TimeoutError') return { timed_out: true };
+          throw error;
+        }
+      case 'wait_for':
+        return this.waitFor(request);
+      case 'snapshot':
+        return this.snapshot();
+      case 'screenshot': {
+        const page = this.pageWithoutDialog();
+        const data = await page.screenshot({ type: 'jpeg', quality: 70, timeout: ACTION_TIMEOUT_MS });
+        return { ...this.pageState(), jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
+      }
+      case 'console': {
+        const buffer = this.page().agentrove;
+        const entries = buffer.console.slice();
+        if (request.clear) {
+          buffer.console = [];
+          buffer.consoleBytes = 0;
+        }
+        return { entries };
+      }
+      case 'cancel': {
+        const controller = this.controllers.get(request.target);
+        if (controller) controller.abort();
+        return { cancelled: Boolean(controller) };
+      }
+      case 'close':
+        return {};
+    }
+  }
+
+  async act(request, signal) {
+    const page = this.page();
+    const kind = request.kind;
+    if (kind === 'press_key') {
+      await page.keyboard.press(request.key);
+      return {};
+    }
+    if (kind === 'scroll') {
+      await page.mouse.wheel(0, request.dy);
+      return {};
+    }
+    const locator = page.getByRef(request.ref);
+    if ((await locator.count()) === 0) {
+      throw new OpError('stale_ref', `Element ref ${request.ref} is not on the current page. Take a new browser_snapshot.`);
+    }
+    throwIfAborted(signal);
+    const options = { signal, timeout: ACTION_TIMEOUT_MS };
+    if (kind === 'click') {
+      if (request.double) await locator.dblclick(options);
+      else await locator.click(options);
+    } else if (kind === 'type') {
+      await locator.fill(request.text, options);
+      throwIfAborted(signal);
+      if (request.submit) await locator.press('Enter', options);
+    } else {
+      await locator.selectOption(request.values, options);
+    }
+    return {};
+  }
+
+  async input(request) {
+    const session = await this.page().agentrove.cdp;
+    const modifiers = request.modifiers || 0;
+    switch (request.kind) {
+      case 'mouse':
+        await session.send('Input.dispatchMouseEvent', {
+          type: { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased' }[request.action],
+          x: request.x,
+          y: request.y,
+          button: request.button || 'none',
+          buttons: request.action === 'up' ? 0 : BUTTON_BITS[request.button] || 0,
+          clickCount: request.clickCount || 0,
+          modifiers,
+        });
+        return {};
+      case 'wheel':
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mouseWheel', x: request.x, y: request.y, deltaX: request.dx, deltaY: request.dy, modifiers,
+        });
+        return {};
+      case 'key': {
+        const down = request.action === 'down';
+        await session.send('Input.dispatchKeyEvent', {
+          type: down ? (request.text ? 'keyDown' : 'rawKeyDown') : 'keyUp',
+          key: request.key,
+          code: request.code,
+          text: down ? request.text : undefined,
+          windowsVirtualKeyCode: request.keyCode,
+          modifiers,
+        });
+        return {};
+      }
+      case 'text':
+        await session.send('Input.insertText', { text: request.text });
+        return {};
+    }
+  }
+
+  async tab(request, signal) {
+    if (request.action === 'select') {
+      this.activate(request.tab);
+    } else if (request.action === 'close') {
+      const page = this.tabs.get(request.tab);
+      if (!page) throw new OpError('no_tab', `No tab ${request.tab}.`);
+      await page.close();
+    } else {
+      const page = await this.context.newPage();
+      await page.agentrove.presented;
+      if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
+    }
+    return {};
+  }
+
+  async dialog(request) {
+    const page = this.page();
+    const dialog = page.agentrove.dialog;
+    if (!dialog) throw new OpError('no_dialog', 'No page dialog is open.');
+    page.agentrove.dialog = null;
+    this.sendState();
+    if (request.accept) await dialog.accept(request.text ?? undefined);
+    else await dialog.dismiss();
+    this.queueState();
+    await this.applyViewport();
+    return {};
+  }
+
+  async waitFor(request) {
+    const timeout = Math.min(request.timeout_ms, 30000);
+    if (!request.text) {
+      await this.page().waitForTimeout(timeout);
+      return {};
+    }
+    const page = this.pageWithoutDialog();
+    try {
+      await page.getByText(request.text).first().waitFor({ timeout });
+    } catch (error) {
+      if (error.name === 'TimeoutError') {
+        throw new OpError('timeout', `"${request.text}" did not appear within ${timeout / 1000} s.`);
+      }
+      throw error;
+    }
+    return {};
+  }
+
+  async snapshot() {
+    const page = this.page();
+    if (page.agentrove.dialog) return { ...this.pageState(), snapshot: null };
+    const title = await page.title().catch(() => '');
+    let snapshot = await page.ariaSnapshot({ mode: 'ai', timeout: ACTION_TIMEOUT_MS });
+    if (snapshot.length > SNAPSHOT_LIMIT) {
+      snapshot = `${snapshot.slice(0, SNAPSHOT_LIMIT)}\n[snapshot cut at ${SNAPSHOT_LIMIT} characters]`;
+    }
+    return { ...this.pageState(), title, snapshot };
+  }
+}
+
+// An action that opens a dialog doesn't settle until the dialog is answered.
+async function untilDialog(page, action) {
+  let onDialog;
+  const opened = new Promise((resolve) => {
+    onDialog = resolve;
+    page.on('dialog', onDialog);
+  });
+  const run = action();
+  run.catch(() => {});
+  try {
+    await Promise.race([run, opened]);
+    return {};
+  } finally {
+    page.off('dialog', onDialog);
+  }
+}
+
+function dialogOpen(page) {
+  return new OpError('dialog_open', `A page dialog is open: '${page.agentrove.dialog.message()}'. Answer it with browser_dialog.`);
+}
+
+function clampViewport({ width, height }) {
+  return {
+    width: Math.round(Math.min(Math.max(width, 320), 3840)),
+    height: Math.round(Math.min(Math.max(height, 240), 2160)),
+  };
+}
+
+function throwIfAborted(signal) {
+  if (signal.aborted) throw new OpError('cancelled', 'The action was cancelled.');
+}
+
+function toError(error, signal) {
+  if (error instanceof OpError) return { code: error.code, message: error.message };
+  if (signal.aborted) return { code: 'cancelled', message: 'The action was cancelled.' };
+  if (error && error.name === 'TimeoutError') return { code: 'timeout', message: String(error.message).split('\n')[0] };
+  return { code: 'action_failed', message: String((error && error.message) || error).split('\n')[0] };
+}
+
+function main() {
+  const playwright = loadPlaywright();
+  if (!playwright) {
+    writeLine({ event: 'hello', error: 'playwright_missing' });
+    process.stdout.end(() => process.exit(0));
+    return;
+  }
+  writeLine({
+    event: 'hello',
+    chromium_installed: chromiumInstalled(playwright.module.chromium),
+    installer: playwright.installer,
+  });
+  const browser = new Browser(playwright.module.chromium, playwright.chromiumVersion);
+  let closing = false;
+  browser.onClose = () => shutdown(1);
+
+  async function shutdown(code) {
+    if (closing) return;
+    closing = true;
+    setTimeout(() => process.exit(code), 5000).unref();
+    if (browser.context) await browser.context.close().catch(() => {});
+    process.exit(code);
+  }
+
+  async function run(request) {
+    const controller = new AbortController();
+    browser.controllers.set(request.id, controller);
+    try {
+      const result = await browser.handle(request, controller.signal);
+      writeLine({ id: request.id, ok: true, result });
+    } catch (error) {
+      writeLine({ id: request.id, ok: false, error: toError(error, controller.signal) });
+    } finally {
+      browser.controllers.delete(request.id);
+    }
+    if (request.op === 'close') shutdown(0);
+  }
+
+  const lines = readline.createInterface({ input: process.stdin });
+  lines.on('line', (line) => {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      process.stderr.write(`bad request line: ${line.slice(0, 200)}\n`);
+      return;
+    }
+    run(request);
+  });
+  process.stdin.on('end', () => shutdown(1));
+  process.stdin.on('close', () => shutdown(1));
+}
+
+module.exports = { appBundlePath, bundleIdFromPlist };
+
+if (require.main === module) main();

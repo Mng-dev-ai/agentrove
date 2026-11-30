@@ -1,0 +1,861 @@
+import asyncio
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, cast
+
+import httpx
+import pytest
+import pytest_asyncio
+from fastapi import WebSocket
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.endpoints import websocket as websocket_endpoint
+from app.constants import (
+    WS_CLOSE_AUTH_FAILED,
+    WS_CLOSE_SANDBOX_NOT_FOUND,
+    WS_CLOSE_SLOW_VIEWER,
+)
+from app.core.security import create_mcp_access_token, create_scoped_mcp_token
+from app.core.user_manager import password_fingerprint
+from app.models.db_models.chat import Chat
+from app.models.db_models.user import User
+from app.models.db_models.workspace import Workspace
+from app.services.browser import launch
+from app.services.browser import registry as registry_module
+from app.services.browser.control import BrowserError
+from app.services.browser.registry import BrowserSandbox, browser_registry
+from app.services.sandbox_providers import SandboxProviderType
+
+from tests.conftest import FakeBrowserWorker, LoginClient, UserFactory
+from tests.helpers import create_authenticated_workspace, create_chat_row
+
+pytestmark = pytest.mark.anyio
+
+FILE_URL = "file:///etc/passwd"
+NODE = shutil.which("node")
+CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Google Chrome for Testing</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.google.chrome.for.testing</string>
+</dict>
+</plist>
+"""
+
+
+@dataclass
+class BrowserChat:
+    user: User
+    workspace: Workspace
+    chat: Chat
+    user_token: str
+
+    def agent_token(self, chat: Chat | None = None) -> str:
+        return create_mcp_access_token(
+            str(self.user.id),
+            self.user.hashed_password,
+            frozenset(),
+            str((chat or self.chat).id),
+        )
+
+    @property
+    def sandbox(self) -> BrowserSandbox:
+        return browser_registry.sandbox(
+            self.workspace.sandbox_id, SandboxProviderType.HOST
+        )
+
+
+class FakeBrowserSocket:
+    def __init__(self, token: str) -> None:
+        self.frames: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.texts: list[tuple[float, dict[str, Any]]] = []
+        self.binary: list[bytes] = []
+        self.close_code: int | None = None
+        self.push({"type": "auth", "token": token})
+
+    async def accept(self) -> None:
+        pass
+
+    async def receive(self) -> dict[str, Any]:
+        return await self.frames.get()
+
+    async def send_text(self, payload: str) -> None:
+        self.texts.append((time.time(), json.loads(payload)))
+
+    async def send_bytes(self, data: bytes) -> None:
+        self.binary.append(data)
+
+    async def close(self, code: int = 1000, reason: str | None = None) -> None:
+        self.close_code = code
+
+    def push(self, message: dict[str, Any]) -> None:
+        self.frames.put_nowait(
+            {"type": "websocket.receive", "text": json.dumps(message)}
+        )
+
+    def disconnect(self) -> None:
+        self.frames.put_nowait({"type": "websocket.disconnect"})
+
+    def messages(self, kind: str) -> list[dict[str, Any]]:
+        return [message for _, message in self.texts if message["type"] == kind]
+
+
+async def wait_until(predicate: Callable[[], object], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("condition not met before timeout")
+        await asyncio.sleep(0.01)
+
+
+def serve_browser(
+    sandbox_id: str, token: str
+) -> tuple[FakeBrowserSocket, "asyncio.Task[None]"]:
+    browser_socket = FakeBrowserSocket(token)
+    task = asyncio.create_task(
+        websocket_endpoint.browser_websocket(
+            cast(WebSocket, browser_socket), sandbox_id
+        )
+    )
+    return browser_socket, task
+
+
+async def open_viewer(
+    setup: BrowserChat, *, visible: bool = False
+) -> tuple[FakeBrowserSocket, "asyncio.Task[None]"]:
+    browser_socket, task = serve_browser(setup.workspace.sandbox_id, setup.user_token)
+    await wait_until(lambda: browser_socket.messages("state"))
+    if visible:
+        browser_socket.push(
+            {"type": "view", "width": 1280, "height": 800, "visible": True}
+        )
+        await wait_until(lambda: setup.sandbox.status == "ready")
+    return browser_socket, task
+
+
+async def close_viewer(
+    browser_socket: FakeBrowserSocket, task: "asyncio.Task[None]"
+) -> None:
+    browser_socket.disconnect()
+    await asyncio.wait_for(task, 5.0)
+
+
+async def browser_call(
+    client: httpx.AsyncClient, token: str, action: str, /, **args: Any
+) -> httpx.Response:
+    return await client.post(
+        "/api/v1/chat/browser",
+        json={"action": action, **args},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+async def agent_call(
+    client: httpx.AsyncClient, token: str, action: str, /, **args: Any
+) -> dict[str, Any]:
+    response = await browser_call(client, token, action, **args)
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+def user_has_control(browser_socket: FakeBrowserSocket) -> bool:
+    states = browser_socket.messages("state")
+    return bool(states) and states[-1]["control"] == "user"
+
+
+def error_code(body: dict[str, Any]) -> str | None:
+    error = body.get("error")
+    return error["code"] if error else None
+
+
+@pytest_asyncio.fixture
+async def setup(
+    db_session: AsyncSession, create_user: UserFactory, login: LoginClient
+) -> BrowserChat:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, title="Chat A")
+    return BrowserChat(
+        user, workspace, chat, headers["Authorization"].removeprefix("Bearer ")
+    )
+
+
+async def test_browser_route_rejects_user_tokens(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    response = await browser_call(client, setup.user_token, "snapshot")
+
+    assert response.status_code == 400
+    assert fake_browser.entries() == []
+
+
+async def test_browser_route_rejects_a_chat_of_another_user(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    _headers, intruder, _workspace = await create_authenticated_workspace(
+        db_session, create_user, login, email="intruder@example.com", username="intr"
+    )
+    token = create_mcp_access_token(
+        str(intruder.id), intruder.hashed_password, frozenset(), str(setup.chat.id)
+    )
+
+    response = await browser_call(client, token, "snapshot")
+
+    assert response.status_code == 404
+    assert fake_browser.entries() == []
+
+
+@pytest.mark.parametrize("deleted", ["chat", "workspace"])
+async def test_browser_route_rejects_a_deleted_chat_or_workspace(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    deleted: str,
+) -> None:
+    getattr(setup, deleted).deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    response = await browser_call(client, setup.agent_token(), "snapshot")
+
+    assert response.status_code == 404
+    assert fake_browser.entries() == []
+
+
+async def test_browser_route_scoped_token_cannot_reach_another_workspace(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    other = Workspace(
+        name="Other",
+        user_id=setup.user.id,
+        sandbox_id="sandbox-other",
+        sandbox_provider="docker",
+        workspace_path="/tmp/other",
+        source_type="empty",
+    )
+    db_session.add(other)
+    await db_session.commit()
+    token = create_scoped_mcp_token(
+        {
+            "sub": str(setup.user.id),
+            "wid": str(other.id),
+            "cid": str(setup.chat.id),
+            "did": [],
+            "pwd": password_fingerprint(setup.user.hashed_password),
+        }
+    )
+
+    response = await browser_call(client, token, "snapshot")
+
+    assert response.status_code == 404
+    assert fake_browser.entries() == []
+
+
+async def test_browser_route_refuses_docker_workspaces(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    setup.workspace.sandbox_provider = "docker"
+    await db_session.commit()
+
+    body = await agent_call(client, setup.agent_token(), "snapshot")
+
+    assert error_code(body) == "unsupported_provider"
+    assert fake_browser.entries() == []
+
+
+async def test_browser_ws_rejects_agent_tokens(
+    setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = serve_browser(
+        setup.workspace.sandbox_id, setup.agent_token()
+    )
+    await asyncio.wait_for(task, 5.0)
+
+    assert browser_socket.close_code == WS_CLOSE_AUTH_FAILED
+    assert browser_socket.texts == []
+
+
+async def test_browser_ws_rejects_another_users_sandbox(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    headers, _intruder, _workspace = await create_authenticated_workspace(
+        db_session, create_user, login, email="intruder@example.com", username="intr"
+    )
+    browser_socket, task = serve_browser(
+        setup.workspace.sandbox_id, headers["Authorization"].removeprefix("Bearer ")
+    )
+    await asyncio.wait_for(task, 5.0)
+
+    assert browser_socket.close_code == WS_CLOSE_SANDBOX_NOT_FOUND
+    assert browser_socket.texts == []
+
+
+async def test_idle_user_input_does_not_pause_the_agent(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push(
+        {"type": "mouse", "action": "down", "x": 5, "y": 5, "button": "left"}
+    )
+    await wait_until(lambda: fake_browser.ops("input"))
+
+    body = await agent_call(client, setup.agent_token(), "click", ref="e1")
+    await close_viewer(browser_socket, task)
+
+    assert error_code(body) is None
+    assert [op["ref"] for op in fake_browser.ops("act")] == ["e1"]
+
+
+async def test_take_control_blocks_agent_mutations_but_not_reads(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push({"type": "take_control"})
+    await wait_until(lambda: user_has_control(browser_socket))
+    token = setup.agent_token()
+
+    click = await agent_call(client, token, "click", ref="e1")
+    snapshot = await agent_call(client, token, "snapshot")
+    screenshot = await agent_call(client, token, "screenshot")
+    console = await agent_call(client, token, "console")
+    await close_viewer(browser_socket, task)
+
+    assert error_code(click) == "human_has_control"
+    assert snapshot["result"]["snapshot"] == "- button [ref=e1]"
+    assert screenshot["result"]["jpeg_b64"]
+    assert console["result"]["entries"]
+    assert fake_browser.ops("act") == []
+
+
+async def test_user_input_during_agent_action_takes_over(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_CANCEL_DELAY", "0.3")
+    token = setup.agent_token()
+    browser_socket, task = await open_viewer(setup)
+    held = asyncio.create_task(agent_call(client, token, "click", ref="hold"))
+    await wait_until(lambda: fake_browser.ops("act"))
+    queued = asyncio.create_task(agent_call(client, token, "click", ref="e1"))
+    await wait_until(lambda: setup.sandbox.control._queue)
+
+    browser_socket.push(
+        {"type": "mouse", "action": "down", "x": 1, "y": 2, "button": "left"}
+    )
+    held_body, queued_body = await asyncio.gather(held, queued)
+    await wait_until(lambda: fake_browser.ops("input"))
+    await close_viewer(browser_socket, task)
+
+    entries = fake_browser.entries()
+    held_id = fake_browser.ops("act")[0]["id"]
+    order = [
+        e.get("op") or e.get("step")
+        for e in entries
+        if e.get("op") in ("act", "cancel", "input") or e.get("step") == "cancelled"
+    ]
+    assert order == ["act", "cancel", "cancelled", "input"]
+    assert fake_browser.ops("cancel")[0]["target"] == held_id
+    assert [op["ref"] for op in fake_browser.ops("act")] == ["hold"]
+    assert error_code(held_body) == error_code(queued_body) == "human_has_control"
+
+
+async def test_pause_survives_viewer_disconnect_and_idle_stop(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup, visible=True)
+    browser_socket.push({"type": "take_control"})
+    await wait_until(lambda: user_has_control(browser_socket))
+    await close_viewer(browser_socket, task)
+
+    await browser_registry.close_idle(0)
+    body = await agent_call(client, setup.agent_token(), "click", ref="e1")
+
+    assert setup.sandbox.worker is None
+    assert len(fake_browser.ops("close")) == 1
+    assert error_code(body) == "human_has_control"
+    assert fake_browser.ops("act") == []
+
+
+async def test_release_and_reset_clear_the_pause(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    token = setup.agent_token()
+    browser_socket, task = await open_viewer(setup)
+
+    results = []
+    for command in ("release", "reset"):
+        browser_socket.texts.clear()
+        browser_socket.push({"type": "take_control"})
+        await wait_until(lambda: user_has_control(browser_socket))
+        browser_socket.push({"type": command})
+        await wait_until(
+            lambda: browser_socket.messages("state")[-1]["control"] == "idle"
+        )
+        results.append(await agent_call(client, token, "click", ref="e1"))
+    await close_viewer(browser_socket, task)
+
+    assert [error_code(body) for body in results] == [None, None]
+    assert len(fake_browser.ops("close")) == 1
+    assert len(fake_browser.ops("start")) == 2
+
+
+async def test_a_terminating_sandbox_never_starts_another_worker(
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    sandbox = browser_registry.sandbox("sandbox-closing", SandboxProviderType.HOST)
+    await sandbox.ensure_worker()
+
+    terminating = asyncio.create_task(
+        browser_registry.terminate_for_sandbox("sandbox-closing")
+    )
+    await asyncio.sleep(0)
+    with pytest.raises(BrowserError) as error:
+        await sandbox.read({"op": "snapshot"})
+    await terminating
+
+    assert error.value.code == "browser_unavailable"
+    assert len(fake_browser.ops("start")) == 1
+
+
+async def test_an_unanswered_mutation_times_out_and_the_queue_moves_on(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry_module, "MUTATION_TIMEOUT_SECONDS", 0.3)
+    token = setup.agent_token()
+
+    hung = await agent_call(client, token, "click", ref="hold")
+    after = await agent_call(client, token, "click", ref="e1")
+
+    assert error_code(hung) == "timeout"
+    assert error_code(after) is None
+    held = fake_browser.ops("act")[0]
+    order = [
+        (e["op"], e.get("target", e.get("ref")))
+        for e in fake_browser.entries()
+        if e.get("op") in ("act", "cancel")
+    ]
+    assert order == [("act", "hold"), ("cancel", held["id"]), ("act", "e1")]
+
+
+async def test_two_chats_take_turns(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    chat_b = await create_chat_row(db_session, setup.user, setup.workspace, title="B")
+    first = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    second = asyncio.create_task(
+        agent_call(client, setup.agent_token(chat_b), "click", ref="e1")
+    )
+    await wait_until(lambda: setup.sandbox.control._queue)
+    queued_agent = setup.sandbox.control.agent
+
+    assert [op["ref"] for op in fake_browser.ops("act")] == ["hold"]
+    released_at = time.time()
+    fake_browser.release()
+    bodies = await asyncio.gather(first, second)
+
+    assert [error_code(body) for body in bodies] == [None, None]
+    assert queued_agent == setup.chat.title
+    [_held, later] = fake_browser.ops("act")
+    assert later["ref"] == "e1" and later["ts"] >= released_at
+
+
+async def test_resize_never_reaches_the_worker_during_an_agent_action(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    held = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push({"type": "view", "width": 1000, "height": 700, "visible": True})
+    await wait_until(lambda: setup.sandbox.control._queue)
+
+    assert fake_browser.ops("viewport") == []
+    released_at = time.time()
+    fake_browser.release()
+    body = await held
+    await wait_until(lambda: fake_browser.ops("viewport"))
+    await close_viewer(browser_socket, task)
+
+    assert error_code(body) is None
+    [viewport] = fake_browser.ops("viewport")
+    assert (viewport["width"], viewport["height"]) == (1000, 700)
+    assert viewport["ts"] >= released_at
+    assert setup.sandbox.control.state == "idle"
+
+
+async def test_queued_wheels_and_moves_collapse_between_clicks(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    held = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    control = setup.sandbox.control
+    wheel = {"op": "input", "kind": "wheel", "y": 10, "dx": 0, "modifiers": 0}
+    move = {"op": "input", "kind": "mouse", "action": "move", "y": 10, "modifiers": 0}
+    click = {**move, "action": "down", "x": 0}
+    for x in (1, 2, 3, None, 11, 12, 13):
+        if x is None:
+            await control.submit_user(click, passive=True)
+            continue
+        await control.submit_user({**wheel, "x": x, "dy": x}, passive=True)
+        await control.submit_user({**move, "x": x}, passive=True)
+
+    fake_browser.release()
+    await held
+    await wait_until(lambda: not control.busy)
+
+    assert [
+        (op["kind"], op.get("action"), op["x"], op.get("dy"))
+        for op in fake_browser.ops("input")
+    ] == [
+        ("wheel", None, 3, 6),
+        ("mouse", "move", 3, None),
+        ("mouse", "down", 0, None),
+        ("wheel", None, 13, 36),
+        ("mouse", "move", 13, None),
+    ]
+
+
+async def test_viewer_gets_one_frame_in_flight_and_only_the_latest(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "3")
+    browser_socket, task = await open_viewer(setup, visible=True)
+    await wait_until(lambda: setup.sandbox.latest_frame == b"frame-3")
+    await asyncio.sleep(0.05)
+    before_ack = list(browser_socket.binary)
+
+    browser_socket.push({"type": "frame_ack"})
+    await wait_until(lambda: len(browser_socket.binary) == 2)
+    browser_socket.push({"type": "frame_ack"})
+    await asyncio.sleep(0.05)
+    await close_viewer(browser_socket, task)
+
+    assert before_ack == [b"frame-1"]
+    assert browser_socket.binary == [b"frame-1", b"frame-3"]
+
+
+async def test_stalled_viewer_is_closed_without_more_frames(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "3")
+    monkeypatch.setattr(registry_module, "VIEWER_ACK_TIMEOUT_SECONDS", 0.5)
+    browser_socket, task = await open_viewer(setup, visible=True)
+
+    await asyncio.wait_for(task, 5.0)
+
+    assert browser_socket.close_code == WS_CLOSE_SLOW_VIEWER
+    assert setup.sandbox.latest_frame == b"frame-3"
+    assert browser_socket.binary == [b"frame-1"]
+
+
+def view_visible(browser_socket: FakeBrowserSocket) -> None:
+    browser_socket.push({"type": "view", "width": 1280, "height": 800, "visible": True})
+
+
+def statuses(browser_socket: FakeBrowserSocket) -> list[tuple[str, int | None]]:
+    seen: list[tuple[str, int | None]] = []
+    for message in browser_socket.messages("state"):
+        status = (message["status"], message["install_progress"])
+        if not seen or seen[-1] != status:
+            seen.append(status)
+    return seen
+
+
+async def test_desktop_start_installs_missing_chromium_once(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    other = browser_registry.sandbox("sandbox-other", SandboxProviderType.HOST)
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: ("installing", 50) in statuses(browser_socket))
+    other_start = asyncio.create_task(other.ensure_worker())
+    await wait_until(lambda: other.status == "installing")
+    fake_browser.release()
+    await other_start
+    await wait_until(lambda: setup.sandbox.status == "ready")
+    await close_viewer(browser_socket, task)
+
+    installs = [e["installer"] for e in fake_browser.entries() if "installer" in e]
+    assert installs == [["install", "chromium", "--no-shell"]]
+    assert statuses(browser_socket)[-3:] == [
+        ("installing", 50),
+        ("starting", None),
+        ("ready", None),
+    ]
+    assert len(fake_browser.ops("start")) == 2
+
+
+async def test_a_failed_chromium_install_is_reported_and_retried_on_view(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    monkeypatch.setenv("FAKE_BROWSER_INSTALL_FAILS", "1")
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    failed = browser_socket.messages("state")[-1]["error"]
+    monkeypatch.delenv("FAKE_BROWSER_INSTALL_FAILS")
+    fake_browser.release()
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "ready")
+    await close_viewer(browser_socket, task)
+
+    assert failed == {
+        "code": "browser_install_failed",
+        "message": "The browser download failed: Error: Download failed: server "
+        "returned code 503",
+    }
+    assert len([e for e in fake_browser.entries() if "installer" in e]) == 2
+    assert len(fake_browser.ops("start")) == 1
+
+
+async def test_shutdown_stops_an_install_and_refuses_new_ones(
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    installing = browser_registry.sandbox("sandbox-a", SandboxProviderType.HOST)
+    start = asyncio.create_task(installing.ensure_worker())
+    await wait_until(lambda: any("installer" in e for e in fake_browser.entries()))
+
+    await asyncio.wait_for(browser_registry.terminate_all(), 5)
+    later = browser_registry.sandbox("sandbox-b", SandboxProviderType.HOST)
+    with pytest.raises(BrowserError):
+        await asyncio.wait_for(later.ensure_worker(), 5)
+    await asyncio.gather(start, return_exceptions=True)
+
+    [install] = [e for e in fake_browser.entries() if "installer" in e]
+    with pytest.raises(ProcessLookupError):
+        os.kill(install["pid"], 0)
+
+
+async def test_missing_chromium_outside_desktop_mode_is_never_installed(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    fake_browser.release()
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("state")[-1]["error"] == {
+        "code": "browser_unavailable",
+        "message": "The browser runtime isn't installed on this machine.",
+    }
+    assert "installing" not in [status for status, _ in statuses(browser_socket)]
+    assert not [e for e in fake_browser.entries() if "installer" in e]
+    assert fake_browser.ops("start") == []
+
+
+def test_spawn_drops_to_appuser_only_as_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(launch.shutil, "which", lambda name: "/usr/bin/node")
+    monkeypatch.setattr(launch.pwd, "getpwnam", lambda name: object())
+    monkeypatch.setattr(launch.os, "geteuid", lambda: 0)
+    as_root = launch.spawn_command(SandboxProviderType.HOST)
+
+    def no_user(name: str) -> None:
+        raise KeyError(name)
+
+    monkeypatch.setattr(launch.pwd, "getpwnam", no_user)
+    with pytest.raises(BrowserError) as root_without_user:
+        launch.spawn_command(SandboxProviderType.HOST)
+    monkeypatch.setattr(launch.os, "geteuid", lambda: 1000)
+    as_user = launch.spawn_command(SandboxProviderType.HOST)
+
+    worker = str(launch.WORKER_SCRIPT)
+    assert as_root == ["gosu", "appuser", "/usr/bin/node", worker]
+    assert root_without_user.value.code == "browser_unavailable"
+    assert as_user == ["/usr/bin/node", worker]
+
+
+def lock_profile(path: Path, target: str) -> Path:
+    path.mkdir()
+    os.symlink(target, path / "SingletonLock")
+    os.symlink("/tmp/missing-socket", path / "SingletonSocket")
+    os.symlink("123", path / "SingletonCookie")
+    return path
+
+
+def lock_files(path: Path) -> list[str]:
+    return sorted(p.name for p in path.iterdir() if p.name.startswith("Singleton"))
+
+
+def test_live_profile_lock_is_kept_and_dead_or_foreign_locks_removed(
+    tmp_path: Path,
+) -> None:
+    host = socket.gethostname()
+    finished = subprocess.Popen(["true"])
+    finished.wait()
+    live = lock_profile(tmp_path / "live", f"{host}-{os.getpid()}")
+    dead = lock_profile(tmp_path / "dead", f"{host}-{finished.pid}")
+    foreign = lock_profile(tmp_path / "foreign", f"other-{host}-{os.getpid()}")
+
+    with pytest.raises(BrowserError) as in_use:
+        launch.clear_stale_lock(live)
+    launch.clear_stale_lock(dead)
+    launch.clear_stale_lock(foreign)
+
+    assert in_use.value.code == "browser_in_use"
+    assert lock_files(live) == ["SingletonCookie", "SingletonLock", "SingletonSocket"]
+    assert lock_files(dead) == lock_files(foreign) == []
+
+
+def test_lock_check_without_proc_trusts_kill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = socket.gethostname()
+    finished = subprocess.Popen(["true"])
+    finished.wait()
+    live = lock_profile(tmp_path / "live", f"{host}-{os.getpid()}")
+    dead = lock_profile(tmp_path / "dead", f"{host}-{finished.pid}")
+    read_text = Path.read_text
+
+    def no_proc(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.parts[1:2] == ("proc",):
+            raise FileNotFoundError(path)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", no_proc)
+    with pytest.raises(BrowserError) as in_use:
+        launch.clear_stale_lock(live)
+    launch.clear_stale_lock(dead)
+
+    assert in_use.value.code == "browser_in_use"
+    assert lock_files(dead) == []
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("localhost:3000/app", "http://localhost:3000/app"),
+        ("example.com", "http://example.com"),
+        ("https://example.com/a?b=1", "https://example.com/a?b=1"),
+        ("about:blank", "about:blank"),
+        (FILE_URL, None),
+        ("javascript:alert(1)", None),
+        ("data:text/html,hi", None),
+        ("chrome://settings", None),
+        ("http://example.com:99999/", None),
+        ("localhost:5173", "http://localhost:5173"),
+        ("example.com/path?q=a%20b", "http://example.com/path?q=a%20b"),
+        ("http://[::1]:3000/", "http://[::1]:3000/"),
+        ("http://169.254.169.254/", "http://169.254.169.254/"),
+    ],
+)
+def test_validate_url(url: str, expected: str | None) -> None:
+    if expected is not None:
+        assert launch.validate_url(url) == expected
+        return
+    with pytest.raises(BrowserError) as error:
+        launch.validate_url(url)
+    assert error.value.code == "navigation_blocked"
+
+
+async def test_blocked_urls_never_reach_the_worker(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup, visible=True)
+    browser_socket.push({"type": "navigate", "url": FILE_URL})
+    await wait_until(lambda: browser_socket.messages("error"))
+
+    navigate = await agent_call(client, setup.agent_token(), "navigate", url=FILE_URL)
+    new_tab = await agent_call(client, setup.agent_token(), "tab_new", url=FILE_URL)
+    await close_viewer(browser_socket, task)
+
+    assert {m["code"] for m in browser_socket.messages("error")} == {
+        "navigation_blocked"
+    }
+    assert error_code(navigate) == error_code(new_tab) == "navigation_blocked"
+    assert fake_browser.ops("navigate") == fake_browser.ops("tab") == []
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node on this machine")
+async def test_app_nap_bundle_id_comes_from_the_executables_app_bundle() -> None:
+    assert NODE is not None
+    script = (
+        "const worker = require(process.argv[1]);"
+        "console.log(JSON.stringify([worker.appBundlePath(process.argv[2]),"
+        " worker.appBundlePath('/ms-playwright/chrome-linux64/chrome'),"
+        " worker.bundleIdFromPlist(process.argv[3])]))"
+    )
+    app = "/Users/me/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/"
+    app += "Google Chrome for Testing.app"
+    executable = f"{app}/Contents/MacOS/Google Chrome for Testing"
+
+    output = subprocess.run(
+        [
+            NODE,
+            "-e",
+            script,
+            str(launch.WORKER_SCRIPT),
+            executable,
+            CHROME_FOR_TESTING_PLIST,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert json.loads(output) == [app, None, "com.google.chrome.for.testing"]

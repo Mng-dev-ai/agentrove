@@ -1,0 +1,168 @@
+@use '@/styles/globals/colors' as colors;
+@use '@/styles/globals/controls' as controls;
+@use '@/styles/globals/typography' as type;
+@use '@/styles/globals/animations' as anim;
+@use '@/styles/globals/responsive' as responsive;
+
+.pane {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  background-color: var(--theme-surface-secondary);
+}
+
+.toolbar {
+  display: flex;
+  height: var(--space-9);
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1-5);
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+  padding-inline: var(--space-2);
+}
+
+.icon-button {
+  @include anim.transition-colors;
+  @include responsive.touch-target;
+  display: flex;
+  height: var(--space-6);
+  width: var(--space-6);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--theme-text-quaternary);
+
+  @include responsive.hover {
+    color: var(--theme-text-secondary);
+  }
+
+  // The view switcher's session-panel toggle; its border is drawn inset to keep the size.
+  &[aria-pressed='true'] {
+    background-color: var(--theme-surface-active);
+    box-shadow: inset 0 0 0 1px var(--theme-border-hover);
+    color: var(--theme-text-primary);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
+.toolbar-icon {
+  height: var(--space-3-5);
+  width: var(--space-3-5);
+}
+
+.url {
+  @include type.type-mono-meta;
+  @include type.type-overflow;
+  @include anim.transition-colors;
+  height: var(--space-6);
+  min-width: 0;
+  flex: 1 1 0;
+  border: 1px solid colors.theme-color('border', 0.5);
+  border-radius: var(--radius-md);
+  background-color: var(--theme-surface-tertiary);
+  padding-inline: var(--space-2);
+  color: var(--theme-text-secondary);
+
+  &:focus-visible {
+    border-color: var(--theme-border-hover);
+    color: var(--theme-text-primary);
+  }
+}
+
+.toolbar-button {
+  height: var(--space-6);
+  flex-shrink: 0;
+  padding-inline: var(--space-2);
+}
+
+.body {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.dialog-bar {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  display: flex;
+  min-height: var(--space-8);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+  background-color: var(--theme-surface-secondary);
+  padding: var(--space-1) var(--space-3);
+}
+
+.dialog-message {
+  @include type.type-meta;
+  @include type.type-lineclamp(2);
+  min-width: 0;
+  // Narrow panes wrap the field and buttons below rather than crush the message.
+  flex: 1 1 var(--space-40);
+  color: var(--theme-text-secondary);
+}
+
+.dialog-input {
+  @include type.type-meta;
+  height: var(--space-6);
+  min-width: var(--space-20);
+  flex: 0 1 var(--space-48);
+  border: 1px solid colors.theme-color('border', 0.5);
+  border-radius: var(--radius-md);
+  background-color: var(--theme-surface-tertiary);
+  padding-inline: var(--space-2);
+  color: var(--theme-text-primary);
+}
+
+.surface {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+
+  // Drawn above the canvas, which would otherwise paint over the surface's own outline.
+  &--agent::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 2px colors.status-color('info', 500);
+  }
+}
+
+.canvas {
+  @include controls.focus-ring(-2px);
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--theme-surface-secondary);
+  text-align: center;
+}
+
+.overlay-message {
+  @include type.type-default;
+  color: var(--theme-text-tertiary);
+}

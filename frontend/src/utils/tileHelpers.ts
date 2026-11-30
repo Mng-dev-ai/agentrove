@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Bot } from 'lucide-react';
-import { DiffIcon, EditorIcon, TerminalIcon } from '@/components/ui/icons/viewIcons';
+import { BrowserIcon, DiffIcon, EditorIcon, TerminalIcon } from '@/components/ui/icons/viewIcons';
 import type { AgentTileId, SplitSlot, SplitTileId, TileId, ViewType } from '@/types/ui.types';
 
 export const VIEW_LABELS: Record<ViewType, string> = {
@@ -8,6 +8,7 @@ export const VIEW_LABELS: Record<ViewType, string> = {
   diff: 'Diff',
   editor: 'Editor',
   terminal: 'Terminal',
+  browser: 'Browser',
 };
 
 // Shared by pane tabs and the view switcher so glyphs stay identical.
@@ -16,6 +17,7 @@ export const VIEW_ICONS: Record<ViewType, LucideIcon> = {
   diff: DiffIcon,
   editor: EditorIcon,
   terminal: TerminalIcon,
+  browser: BrowserIcon,
 };
 
 export function splitSlotOfTile(tileId: TileId): SplitSlot | null {

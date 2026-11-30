@@ -1,0 +1,531 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import clsx from 'clsx';
+import { ArrowLeft, ArrowRight, Hand, Power, RotateCw } from 'lucide-react';
+import { Button } from '@/components/ui/primitives/Button/Button';
+import { Input } from '@/components/ui/primitives/Input/Input';
+import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
+import { PaneTabStrip } from '@/components/ui/shared/PaneTabStrip/PaneTabStrip';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
+import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
+import { IS_MAC_PLATFORM } from '@/utils/platform';
+import {
+  isPasteChord,
+  keyMessage,
+  letterbox,
+  mouseMessage,
+  wheelMessage,
+  type WheelInputMessage,
+  type BrowserClientMessage,
+} from './browserInput';
+import type {
+  BrowserCloseReason,
+  BrowserDialog,
+  BrowserServerState,
+  BrowserState,
+} from './browserReducer';
+import { useBrowserSocket } from './useBrowserSocket';
+import styles from './BrowserPane.module.scss';
+
+const VIEW_DEBOUNCE_MS = 150;
+
+const RETRYABLE_ERRORS = new Set(['browser_in_use', 'browser_install_failed']);
+
+const RESET_MESSAGE = 'Restart the workspace browser? Open tabs close; logins are kept.';
+
+interface BrowserPaneProps {
+  sandboxId: string;
+  isVisible: boolean;
+}
+
+interface Overlay {
+  message: string;
+  action: { label: string; run: 'reconnect' | 'view' } | null;
+}
+
+interface ViewSize {
+  width: number;
+  height: number;
+}
+
+const CLOSED_OVERLAYS: Record<BrowserCloseReason, Overlay> = {
+  auth_failed: {
+    message: 'Browser authentication failed',
+    action: { label: 'Reconnect', run: 'reconnect' },
+  },
+  sandbox_not_found: { message: "This workspace's sandbox wasn't found", action: null },
+  unsupported_machine: {
+    message: 'Browser not available on this machine. Update Agentrove there.',
+    action: { label: 'Retry', run: 'reconnect' },
+  },
+  disconnected: {
+    message: 'Browser disconnected',
+    action: { label: 'Reconnect', run: 'reconnect' },
+  },
+};
+
+function overlayFor(state: BrowserState): Overlay | null {
+  if (state.phase === 'connecting') return { message: 'Starting browser…', action: null };
+  if (state.phase === 'closed') return CLOSED_OVERLAYS[state.reason];
+  const { status, error, install_progress } = state.server;
+  if (status === 'installing') {
+    const progress = install_progress === null ? '' : ` ${install_progress}%`;
+    return { message: `Downloading the browser for first use…${progress}`, action: null };
+  }
+  // Attach reports `stopped` until this viewer's first visible view starts the worker.
+  if (status === 'starting' || (status === 'stopped' && !state.hasRun)) {
+    return { message: 'Starting browser…', action: null };
+  }
+  if (status === 'stopped') {
+    return { message: 'Browser stopped', action: { label: 'Start', run: 'view' } };
+  }
+  if (status === 'unavailable') {
+    return {
+      message: error?.message ?? 'The workspace browser is unavailable',
+      action: RETRYABLE_ERRORS.has(error?.code ?? '') ? { label: 'Retry', run: 'view' } : null,
+    };
+  }
+  return null;
+}
+
+function controlStatus(state: BrowserState): string {
+  if (state.phase !== 'live') return '';
+  const { control, agent_chat } = state.server;
+  if (control === 'agent') {
+    return agent_chat
+      ? `Agent is using the browser · ${agent_chat.title}`
+      : 'Agent is using the browser';
+  }
+  if (control === 'user') return 'You have control';
+  return '';
+}
+
+function controlButtonLabel(state: BrowserState): string {
+  if (state.phase !== 'live') return 'Take control';
+  const { control, agent_chat } = state.server;
+  if (control === 'user') return 'Release to agent';
+  if (control !== 'agent') return 'Take control';
+  const chat = agent_chat ? ` (${agent_chat.title})` : '';
+  return `Take control · agent is using the browser${chat}`;
+}
+
+function DialogBanner({
+  dialog,
+  disabled,
+  onAnswer,
+}: {
+  dialog: BrowserDialog;
+  disabled: boolean;
+  onAnswer: (message: BrowserClientMessage) => void;
+}) {
+  const [text, setText] = useState(dialog.default);
+  const isPrompt = dialog.kind === 'prompt';
+  const accept = () =>
+    onAnswer(isPrompt ? { type: 'dialog', accept: true, text } : { type: 'dialog', accept: true });
+  return (
+    <>
+      <span className={styles['dialog-message']} title={dialog.message}>
+        {dialog.message}
+      </span>
+      {isPrompt && (
+        <Input
+          variant="unstyled"
+          className={styles['dialog-input']}
+          value={text}
+          disabled={disabled}
+          aria-label="Dialog response"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && accept()}
+        />
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        className={styles['toolbar-button']}
+        disabled={disabled}
+        onClick={accept}
+      >
+        OK
+      </Button>
+      {dialog.kind !== 'alert' && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={styles['toolbar-button']}
+          disabled={disabled}
+          onClick={() => onAnswer({ type: 'dialog', accept: false })}
+        >
+          Cancel
+        </Button>
+      )}
+    </>
+  );
+}
+
+export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<ImageBitmap | null>(null);
+  const pendingMoveRef = useRef<BrowserClientMessage | null>(null);
+  const moveFrameRef = useRef<number | null>(null);
+  const pendingWheelRef = useRef<WheelInputMessage | null>(null);
+  const wheelFrameRef = useRef<number | null>(null);
+  const [size, setSize] = useState<ViewSize | null>(null);
+  const [urlDraft, setUrlDraft] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
+
+  const serverRef = useRef<BrowserServerState | null>(null);
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    const frame = frameRef.current;
+    const viewport = serverRef.current?.viewport;
+    const context = frame && viewport ? canvas?.getContext('2d') : null;
+    if (!canvas || !frame || !viewport || !context) return;
+    const { scale, offsetX, offsetY } = letterbox(canvas.width, canvas.height, viewport);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(frame, offsetX, offsetY, viewport.width * scale, viewport.height * scale);
+  }, []);
+
+  const handleFrame = useCallback(
+    async (blob: Blob) => {
+      const bitmap = await createImageBitmap(blob);
+      frameRef.current?.close();
+      frameRef.current = bitmap;
+      draw();
+    },
+    [draw],
+  );
+
+  const { state, send, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
+  const server = state.phase === 'live' ? state.server : null;
+  serverRef.current = server;
+  // Input goes out only to a running browser.
+  const live = state.phase === 'live' && state.server.status === 'ready' ? state.server : null;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const isLive = state.phase === 'live';
+
+  const sendView = useCallback(() => {
+    if (size) send({ type: 'view', ...size, visible: isVisible && pageVisible });
+  }, [send, size, isVisible, pageVisible]);
+
+  useEffect(() => {
+    const handleVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (isLive) sendView();
+  }, [isLive, sendView]);
+
+  const viewportWidth = server?.viewport.width;
+  const viewportHeight = server?.viewport.height;
+  useEffect(() => draw(), [draw, viewportWidth, viewportHeight]);
+
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      // Hidden tiles are zero-size; keep the last real size for their `visible: false` view.
+      if (!rect?.width || !rect.height) return;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = Math.round(rect.width * window.devicePixelRatio);
+        canvas.height = Math.round(rect.height * window.devicePixelRatio);
+        draw();
+      }
+      clearTimeout(timer);
+      timer = setTimeout(
+        () => setSize({ width: Math.round(rect.width), height: Math.round(rect.height) }),
+        VIEW_DEBOUNCE_MS,
+      );
+    });
+    observer.observe(surface);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [draw]);
+
+  // Each wheel op holds the remote queue for a frame, so one native event per op piles up.
+  const flushWheel = useCallback(() => {
+    if (wheelFrameRef.current !== null) cancelAnimationFrame(wheelFrameRef.current);
+    wheelFrameRef.current = null;
+    const wheel = pendingWheelRef.current;
+    pendingWheelRef.current = null;
+    if (wheel && liveRef.current) send(wheel);
+  }, [send]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // React registers wheel listeners as passive, so preventDefault needs a native one.
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const current = liveRef.current;
+      if (!current) return;
+      const wheel = wheelMessage(e, canvas.getBoundingClientRect(), current.viewport);
+      const pending = pendingWheelRef.current;
+      if (pending && pending.modifiers === wheel.modifiers) {
+        pendingWheelRef.current = {
+          ...wheel,
+          dx: pending.dx + wheel.dx,
+          dy: pending.dy + wheel.dy,
+        };
+      } else {
+        flushWheel();
+        pendingWheelRef.current = wheel;
+      }
+      wheelFrameRef.current ??= requestAnimationFrame(flushWheel);
+    };
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [flushWheel]);
+
+  useEffect(
+    () => () => {
+      if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
+      if (wheelFrameRef.current !== null) cancelAnimationFrame(wheelFrameRef.current);
+      frameRef.current?.close();
+    },
+    [],
+  );
+
+  const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
+    // Hovering must not take the browser away from a working agent; only a deliberate action does.
+    if (!live || live.control === 'agent') return;
+    pendingMoveRef.current = mouseMessage(
+      'move',
+      e,
+      e.currentTarget.getBoundingClientRect(),
+      live.viewport,
+    );
+    if (moveFrameRef.current !== null) return;
+    moveFrameRef.current = requestAnimationFrame(() => {
+      moveFrameRef.current = null;
+      const move = pendingMoveRef.current;
+      pendingMoveRef.current = null;
+      const current = liveRef.current;
+      if (move && current && current.control !== 'agent') send(move);
+    });
+  };
+
+  const handleMouseButton = (action: 'down' | 'up', e: MouseEvent<HTMLCanvasElement>) => {
+    if (action === 'down') {
+      e.preventDefault();
+      e.currentTarget.focus();
+    }
+    if (!live) return;
+    pendingMoveRef.current = null;
+    flushWheel();
+    send(mouseMessage(action, e, e.currentTarget.getBoundingClientRect(), live.viewport));
+  };
+
+  const handleKey = (action: 'down' | 'up', e: KeyboardEvent<HTMLCanvasElement>) => {
+    // App shortcuts are consumed (and prevented) by window capture listeners first.
+    if (e.defaultPrevented || !live || e.nativeEvent.isComposing) return;
+    if (isPasteChord(e, IS_MAC_PLATFORM)) return;
+    e.preventDefault();
+    flushWheel();
+    send(keyMessage(action, e, IS_MAC_PLATFORM));
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain');
+    if (!live || !text) return;
+    flushWheel();
+    send({ type: 'text', text });
+  };
+
+  const navigate = (url: string) => {
+    const trimmed = url.trim();
+    if (trimmed) send({ type: 'navigate', url: trimmed });
+  };
+
+  const overlay = overlayFor(state);
+  const status = controlStatus(state);
+  const controlLabel = controlButtonLabel(state);
+  const tabs = server?.tabs ?? [];
+  const overlayAction = overlay?.action;
+
+  return (
+    <div className={styles.pane}>
+      <PaneTabStrip
+        tabs={tabs.map((tab) => ({
+          id: tab.id,
+          label: tab.title || tab.url || 'New tab',
+          title: tab.title || tab.url,
+        }))}
+        activeId={tabs.find((tab) => tab.active)?.id ?? null}
+        onSelect={(tab) => send({ type: 'tab_select', tab })}
+        onClose={(tab) => send({ type: 'tab_close', tab })}
+        onAdd={() => send({ type: 'tab_new' })}
+        closeLabel="Close tab"
+        addLabel="New tab"
+        disabled={!live}
+      />
+
+      <div className={styles.toolbar}>
+        <FloatingTooltip content="Back">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'back' })}
+            disabled={!live}
+            aria-label="Back"
+          >
+            <ArrowLeft className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+        <FloatingTooltip content="Forward">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'forward' })}
+            disabled={!live}
+            aria-label="Forward"
+          >
+            <ArrowRight className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+        <FloatingTooltip content="Reload">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: 'reload' })}
+            disabled={!live}
+            aria-label="Reload"
+          >
+            {server?.loading ? (
+              <Spinner size="xs" />
+            ) : (
+              <RotateCw className={styles['toolbar-icon']} />
+            )}
+          </Button>
+        </FloatingTooltip>
+        <Input
+          variant="unstyled"
+          className={styles.url}
+          value={urlDraft ?? server?.url ?? ''}
+          disabled={!live}
+          spellCheck={false}
+          aria-label="Address"
+          onFocus={(e) => {
+            setUrlDraft(server?.url ?? '');
+            e.currentTarget.select();
+          }}
+          onChange={(e) => setUrlDraft(e.target.value)}
+          onBlur={() => setUrlDraft(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              navigate(e.currentTarget.value);
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        <span className="sr-only" aria-live="polite">
+          {status}
+        </span>
+        <FloatingTooltip content={controlLabel}>
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: server?.control === 'user' ? 'release' : 'take_control' })}
+            disabled={!live}
+            aria-pressed={server?.control === 'user'}
+            aria-label={controlLabel}
+          >
+            <Hand className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+        <FloatingTooltip content="Restart browser">
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => setConfirmReset(true)}
+            disabled={!server}
+            aria-label="Restart browser"
+          >
+            <Power className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
+      </div>
+
+      <div className={styles.body}>
+        <div
+          ref={surfaceRef}
+          className={clsx(styles.surface, server?.control === 'agent' && styles['surface--agent'])}
+        >
+          <canvas
+            ref={canvasRef}
+            className={styles.canvas}
+            tabIndex={0}
+            aria-label="Workspace browser page"
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onMouseMove={handleMouseMove}
+            onMouseDown={(e) => handleMouseButton('down', e)}
+            onMouseUp={(e) => handleMouseButton('up', e)}
+            onContextMenu={(e) => e.preventDefault()}
+            onKeyDown={(e) => handleKey('down', e)}
+            onKeyUp={(e) => handleKey('up', e)}
+            onPaste={handlePaste}
+          />
+          {/* Laid over the canvas: resizing it would resize the remote page under the agent. */}
+          {server?.dialog && (
+            <div className={styles['dialog-bar']} role="alertdialog" aria-label="Page dialog">
+              <DialogBanner
+                key={`${server.dialog.kind}:${server.dialog.message}`}
+                dialog={server.dialog}
+                disabled={!live}
+                onAnswer={send}
+              />
+            </div>
+          )}
+        </div>
+        {overlay && (
+          <div className={styles.overlay}>
+            <div className={styles['overlay-message']}>{overlay.message}</div>
+            {overlayAction && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => (overlayAction.run === 'view' ? sendView() : reconnect())}
+              >
+                {overlayAction.label}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        isOpen={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          reset();
+          sendView();
+        }}
+        title="Restart browser"
+        message={RESET_MESSAGE}
+        confirmLabel="Restart"
+        destructive
+      />
+    </div>
+  );
+}

@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import {
+  browserReducer,
+  INITIAL_BROWSER_STATE,
+  type BrowserAction,
+  type BrowserServerState,
+  type BrowserState,
+} from './browserReducer';
+
+const SERVER_STATE: BrowserServerState = {
+  status: 'ready',
+  install_progress: null,
+  tabs: [{ id: 't1', url: 'http://localhost:3000/', title: 'App', active: true }],
+  url: 'http://localhost:3000/',
+  loading: false,
+  viewport: { width: 1280, height: 800 },
+  control: 'agent',
+  agent_chat: { title: 'Fix login' },
+  dialog: null,
+  error: null,
+};
+
+function run(actions: BrowserAction[]): BrowserState {
+  return actions.reduce(browserReducer, INITIAL_BROWSER_STATE);
+}
+
+function stateMessage(overrides: Partial<BrowserServerState> = {}): BrowserAction {
+  return { type: 'message', message: { type: 'state', ...SERVER_STATE, ...overrides } };
+}
+
+describe('browserReducer', () => {
+  it('tells the attach-time stopped state apart from a browser that stopped', () => {
+    const attached = run([stateMessage({ status: 'stopped' })]);
+    expect(attached).toMatchObject({ phase: 'live', hasRun: false });
+
+    const stopped = [stateMessage({ status: 'starting' }), stateMessage({ status: 'stopped' })];
+    expect(stopped.reduce(browserReducer, attached)).toMatchObject({ hasRun: true });
+  });
+
+  it.each([
+    [4001, 'auth_failed'],
+    [4004, 'sandbox_not_found'],
+    [1006, 'unsupported_machine'],
+  ])('maps close %i before the first state to %s', (code, reason) => {
+    expect(run([{ type: 'close', code }])).toEqual({ phase: 'closed', reason });
+  });
+
+  it('treats a close after a state as a disconnect', () => {
+    expect(run([stateMessage(), { type: 'close', code: 1006 }])).toEqual({
+      phase: 'closed',
+      reason: 'disconnected',
+    });
+  });
+});

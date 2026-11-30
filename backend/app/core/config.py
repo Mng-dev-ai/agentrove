@@ -220,6 +220,7 @@ class Settings(BaseSettings):
     # Idle reaping is lossless (session_id persists); trades respawn latency
     # for ~500MB per warm session (agent CLI + wrapper + MCP server).
     CHAT_PROCESS_IDLE_TTL_SECONDS: float = 600.0
+    BROWSER_IDLE_TTL_SECONDS: float = 600.0
 
     class Config:
         env_file = ".env"

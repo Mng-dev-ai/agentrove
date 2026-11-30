@@ -84,6 +84,7 @@ const VIEW_COMMANDS: ViewCommandItem[] = [
   { type: 'view', id: 'editor', label: 'Editor', icon: VIEW_ICONS.editor, shortcut: 'e' },
   { type: 'view', id: 'terminal', label: 'Terminal', icon: VIEW_ICONS.terminal, shortcut: 't' },
   { type: 'view', id: 'diff', label: 'Diff', icon: VIEW_ICONS.diff, shortcut: 'd' },
+  { type: 'view', id: 'browser', label: 'Browser', icon: VIEW_ICONS.browser, shortcut: 'y' },
 ];
 
 const ACTION_COMMANDS: ActionCommandItem[] = [

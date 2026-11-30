@@ -30,6 +30,8 @@ const PYTHON_VERSION = '3.12.12';
 const NODE_VERSION = '22.12.0';
 const RELEASE_TAG = '20260211';
 const RIPGREP_VERSION = '14.1.1';
+// The library only: Chromium downloads on first use. Must match backend/Dockerfile's playwright pin.
+const PLAYWRIGHT_VERSION = '1.64.1';
 const ACP_PROVIDERS_FILE = join(rootDir, 'scripts', 'acp-providers.env');
 const { CLAUDE_AGENT_ACP_VERSION, CLAUDE_CODE_VERSION, CODEX_ACP_VERSION } = Object.fromEntries(
   readFileSync(ACP_PROVIDERS_FILE, 'utf-8')
@@ -63,12 +65,13 @@ const claudeAcpBin = join(sidecarBinDir, 'claude-agent-acp');
 const codexAcpBin = join(sidecarBinDir, 'codex-acp');
 const nodeModulesDir = join(sidecarDir, 'node_modules');
 const claudeCliBin = join(nodeModulesDir, '.bin', 'claude');
+const playwrightCli = join(nodeModulesDir, 'playwright-core', 'cli.js');
 const claudeCodeNativeBin = join(nodeModulesDir, '@anthropic-ai', `claude-code-${platform}-${arch}`, 'claude');
 
 const PYTHON_STAMP = `${PYTHON_VERSION}+${RELEASE_TAG}-${arch}-${platform}`;
 const NODE_STAMP = `${NODE_VERSION}-${arch}-${platform}`;
 const RG_STAMP = `${RIPGREP_VERSION}-${arch}-${platform}`;
-const ACP_STAMP = `${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${NODE_STAMP}`;
+const ACP_STAMP = `${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${PLAYWRIGHT_VERSION}-${NODE_STAMP}`;
 
 function stampPath(name) {
   return join(sidecarDir, `.${name}-stamp`);
@@ -219,7 +222,7 @@ function installPyDeps() {
 }
 
 function installAcpAdapters() {
-  console.log('Installing ACP adapters...');
+  console.log('Installing ACP adapters and playwright-core...');
   rmSync(stampPath('acp'), { force: true });
   rmSync(nodeModulesDir, { recursive: true, force: true });
   execFileSync(
@@ -230,9 +233,12 @@ function installAcpAdapters() {
       `@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}`,
       `@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}`,
       `@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`,
+      `playwright-core@${PLAYWRIGHT_VERSION}`,
     ],
     { stdio: 'inherit' },
   );
+  // Tauri would bundle the symlink as a copy of cli.js whose relative requires break; the backend runs cli.js itself.
+  rmSync(join(nodeModulesDir, '.bin', 'playwright-core'), { force: true });
   writeStamp('acp', ACP_STAMP);
 }
 
@@ -408,7 +414,7 @@ function run() {
   else console.log('Node already installed, skipping download.');
   replaceNodeShims();
 
-  if (!nodeChanged && upToDate('acp', ACP_STAMP, claudeAcpBin, codexAcpBin)) {
+  if (!nodeChanged && upToDate('acp', ACP_STAMP, claudeAcpBin, codexAcpBin, playwrightCli)) {
     console.log('ACP adapters already installed, skipping install.');
   } else {
     installAcpAdapters();

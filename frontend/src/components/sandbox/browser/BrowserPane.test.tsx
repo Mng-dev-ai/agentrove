@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BrowserServerState } from './browserReducer';
+import { BrowserPane } from './BrowserPane';
+
+const SERVER_STATE: BrowserServerState = {
+  status: 'ready',
+  install_progress: null,
+  tabs: [{ id: 't1', url: 'http://localhost:3000/', title: 'App', active: true }],
+  url: 'http://localhost:3000/',
+  loading: false,
+  viewport: { width: 1280, height: 800 },
+  control: 'agent',
+  agent_chat: { title: 'Fix login' },
+  dialog: null,
+  error: null,
+};
+
+const mocks = vi.hoisted(() => ({
+  getValidToken: vi.fn().mockResolvedValue('browser-token'),
+}));
+
+vi.mock('@/lib/api', () => ({
+  resolveSandboxClient: () => ({ getValidToken: mocks.getValidToken }),
+  resolveSandboxWs: () => 'wss://sandbox.example.test',
+}));
+
+// Reports an 800×600 surface, so the pane can send its view.
+class SizedResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe() {
+    const entry = { contentRect: { width: 800, height: 600 } } as ResizeObserverEntry;
+    this.callback([entry], this as unknown as ResizeObserver);
+  }
+  disconnect() {}
+}
+
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = [];
+  static OPEN = 1;
+
+  readyState = 0;
+  send = vi.fn();
+  private listeners = new Map<string, Set<EventListener>>();
+
+  constructor(readonly url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: EventListener): void {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: EventListener): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  close(): void {
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = FakeWebSocket.OPEN;
+    this.dispatch('open', new Event('open'));
+  }
+
+  message(data: Record<string, unknown>): void {
+    this.dispatch('message', new MessageEvent('message', { data: JSON.stringify(data) }));
+  }
+
+  serverClose(code: number): void {
+    this.readyState = 3;
+    this.dispatch('close', new CloseEvent('close', { code }));
+  }
+
+  sentMessages(): unknown[] {
+    return this.send.mock.calls.map(([payload]) => JSON.parse(payload as string) as unknown);
+  }
+
+  private dispatch(type: string, event: Event): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+}
+
+async function connect(state: Partial<BrowserServerState> = {}): Promise<FakeWebSocket> {
+  render(<BrowserPane sandboxId="sandbox-1" isVisible />);
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  const ws = FakeWebSocket.instances[0]!;
+  act(() => {
+    ws.open();
+    ws.message({ type: 'state', ...SERVER_STATE, ...state });
+  });
+  return ws;
+}
+
+describe('BrowserPane', () => {
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('takes control from the agent and releases it once the state says user', async () => {
+    const ws = await connect();
+    expect(ws.url).toBe('wss://sandbox.example.test/sandbox-1/browser');
+    expect(ws.sentMessages()[0]).toEqual({ type: 'auth', token: 'browser-token' });
+    const takeControl = screen.getByRole('button', {
+      name: 'Take control · agent is using the browser (Fix login)',
+    });
+
+    fireEvent.click(takeControl);
+    expect(ws.sentMessages()).toContainEqual({ type: 'take_control' });
+
+    act(() => ws.message({ type: 'state', ...SERVER_STATE, control: 'user', agent_chat: null }));
+    expect(screen.getByText('You have control')).toBeTruthy();
+
+    const release = screen.getByRole('button', { name: 'Release to agent' });
+    expect(release.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(release);
+    expect(ws.sentMessages()).toContainEqual({ type: 'release' });
+  });
+
+  it('answers a page dialog with OK', async () => {
+    const ws = await connect({
+      control: 'idle',
+      dialog: { kind: 'alert', message: 'Saved', default: '' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(ws.sentMessages()).toContainEqual({ type: 'dialog', accept: true });
+  });
+
+  it('reopens the socket from the disconnected overlay', async () => {
+    const ws = await connect();
+    act(() => ws.serverClose(1006));
+
+    expect(screen.getByText('Browser disconnected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  });
+
+  it('shows the first-use download, then its failure with a Retry that sends the view', async () => {
+    vi.stubGlobal('ResizeObserver', SizedResizeObserver);
+    const ws = await connect({ status: 'installing', install_progress: 40, tabs: [], url: '' });
+    expect(screen.getByText('Downloading the browser for first use… 40%')).toBeTruthy();
+
+    act(() =>
+      ws.message({
+        type: 'state',
+        ...SERVER_STATE,
+        status: 'unavailable',
+        error: { code: 'browser_install_failed', message: 'The browser download failed: 503' },
+      }),
+    );
+    expect(screen.getByText('The browser download failed: 503')).toBeTruthy();
+    const views = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'view');
+    await waitFor(() => expect(views()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(views()).toEqual([
+      { type: 'view', width: 800, height: 600, visible: true },
+      { type: 'view', width: 800, height: 600, visible: true },
+    ]);
+  });
+
+  it('sends the wheel events of one animation frame as one summed wheel message', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    const wheels = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'wheel');
+
+    for (const deltaY of [4, 6, 10]) fireEvent.wheel(canvas, { deltaX: 1, deltaY });
+    expect(wheels()).toHaveLength(0);
+    act(() => frames.splice(0).forEach((callback) => callback(0)));
+
+    expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
+  });
+
+  it('sends a pending wheel before a key pressed in the same animation frame', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+
+    fireEvent.wheel(canvas, { deltaY: 10 });
+    fireEvent.keyDown(canvas, { key: 'a', code: 'KeyA', keyCode: 65 });
+
+    expect(
+      ws
+        .sentMessages()
+        .map((message) => (message as { type: string }).type)
+        .filter((type) => type === 'wheel' || type === 'key'),
+    ).toEqual(['wheel', 'key']);
+  });
+
+  it('reports a hidden document as an invisible view and a visible one again', async () => {
+    vi.stubGlobal('ResizeObserver', SizedResizeObserver);
+    const ws = await connect();
+    const views = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'view');
+    await waitFor(() => expect(views()).toHaveLength(1));
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      setVisibility('hidden');
+      setVisibility('visible');
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+    }
+
+    expect(views().slice(1)).toEqual([
+      { type: 'view', width: 800, height: 600, visible: false },
+      { type: 'view', width: 800, height: 600, visible: true },
+    ]);
+  });
+
+  it('does not forward a keydown that an app shortcut already handled', async () => {
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    const keyMessages = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'key');
+
+    const consumeShortcut = (e: KeyboardEvent) => e.preventDefault();
+    window.addEventListener('keydown', consumeShortcut, { capture: true });
+    try {
+      fireEvent.keyDown(canvas, { key: 'd', code: 'KeyD', ctrlKey: true, shiftKey: true });
+    } finally {
+      window.removeEventListener('keydown', consumeShortcut, { capture: true });
+    }
+    expect(keyMessages()).toHaveLength(0);
+
+    fireEvent.keyDown(canvas, { key: 'd', code: 'KeyD', keyCode: 68 });
+    expect(keyMessages()).toEqual([
+      {
+        type: 'key',
+        action: 'down',
+        key: 'd',
+        code: 'KeyD',
+        text: 'd',
+        keyCode: 68,
+        modifiers: 0,
+      },
+    ]);
+  });
+});

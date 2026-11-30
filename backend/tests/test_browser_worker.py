@@ -1,0 +1,387 @@
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import pytest
+
+from app.services.browser import launch
+from app.services.browser.control import BrowserError
+from app.services.browser.process import BrowserWorker
+from app.services.sandbox_providers import SandboxProviderType
+
+NODE = shutil.which("node")
+PLAYWRIGHT_AVAILABLE = (
+    NODE is not None
+    and subprocess.run(
+        [
+            NODE,
+            "-e",
+            "try { require('playwright-core') } catch { require('playwright') }",
+        ],
+        capture_output=True,
+    ).returncode
+    == 0
+)
+
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.skipif(
+        not PLAYWRIGHT_AVAILABLE, reason="needs node and Playwright on this machine"
+    ),
+]
+
+
+@dataclass
+class RealWorker:
+    worker: BrowserWorker
+    process: asyncio.subprocess.Process
+    profile: Path
+    events: list[dict[str, Any]]
+
+    async def open(self, html: str) -> str:
+        url = "data:text/html," + quote(f"<!doctype html><title>Page</title>{html}")
+        await self.worker.request({"op": "navigate", "url": url})
+        await self.worker.request({"op": "wait_load", "timeout_ms": 5000})
+        snapshot = await self.worker.request({"op": "snapshot"})
+        return str(snapshot["snapshot"])
+
+    async def click(self, ref: str, timeout: float | None = None) -> None:
+        await self.worker.request(
+            {"op": "act", "kind": "click", "ref": ref}, timeout=timeout
+        )
+
+    async def state(self, predicate: Callable[[dict[str, Any]], bool]) -> None:
+        deadline = time.monotonic() + 5
+        while not (
+            (states := [e for e in self.events if e["event"] == "state"])
+            and predicate(states[-1])
+        ):
+            assert time.monotonic() < deadline, self.events
+            await asyncio.sleep(0.05)
+
+
+ALERT_PAGE = (
+    "<button onclick=\"alert('hi')\">Alert</button>"
+    "<button onclick=\"document.title='clicked'\">Go</button>"
+)
+
+BUSY_PAGE = (
+    "<script>setTimeout(() => {"
+    " const end = Date.now() + 6000; while (Date.now() < end) {} }, 1000)</script>"
+)
+
+
+SIGNALS_PAGE = b"""<!doctype html><title>Signals</title>
+<button onclick="window.open('/popup')">Popup</button>
+<script>
+const data = navigator.userAgentData;
+data.getHighEntropyValues(['fullVersionList']).then(({fullVersionList}) =>
+  fetch('/report', {method: 'POST', body: JSON.stringify({
+    userAgent: navigator.userAgent,
+    brands: data.brands.map((brand) => brand.brand),
+    fullVersionList: fullVersionList.map((brand) => brand.brand),
+    webdriver: navigator.webdriver,
+  })}));
+if (location.pathname === '/') new SharedWorker('/worker.js');
+</script>"""
+
+SIGNALS_WORKER = b"""fetch('/report', {method: 'POST', body: JSON.stringify({
+  userAgent: navigator.userAgent,
+})});"""
+
+
+class SignalsHandler(BaseHTTPRequestHandler):
+    reports: list[dict[str, Any]] = []
+
+    def do_GET(self) -> None:
+        worker = self.path == "/worker.js"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/javascript" if worker else "text/html")
+        self.end_headers()
+        self.wfile.write(SIGNALS_WORKER if worker else SIGNALS_PAGE)
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.reports.append(
+            {"path": self.headers["Referer"], "header": self.headers["User-Agent"]}
+            | json.loads(body)
+        )
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def ref_of(snapshot: str, element: str) -> str:
+    match = re.search(rf"{re.escape(element)}.*?\[ref=(\w+)\]", snapshot)
+    assert match, snapshot
+    return match.group(1)
+
+
+def live_processes_using(profile: Path) -> list[int]:
+    pids = []
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if str(profile).encode() in cmdline.read_bytes():
+                pids.append(int(cmdline.parent.name))
+        except OSError:
+            continue
+    return pids
+
+
+@pytest.fixture
+async def real_worker(
+    anyio_backend: str, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[RealWorker]:
+    # The worker may run as appuser, so the profile must sit under a directory
+    # that account can traverse; pytest's tmp_path is private to root.
+    storage = Path(tempfile.mkdtemp(prefix="agentrove-browser-"))
+    storage.chmod(0o755)
+    monkeypatch.setattr(launch.settings, "STORAGE_PATH", str(storage))
+    profile = launch.profile_dir("real-worker")
+    events: list[dict[str, Any]] = []
+    worker = await BrowserWorker.spawn(
+        launch.spawn_command(SandboxProviderType.HOST),
+        env=None,
+        on_event=lambda _worker, event: events.append(event),
+        on_exit=lambda _worker: None,
+    )
+    await worker.request(
+        {
+            "op": "start",
+            "profile_dir": str(profile),
+            "viewport": {"width": 800, "height": 600},
+        },
+        timeout=60,
+    )
+    yield RealWorker(worker, worker._process, profile, events)
+    await worker.close()
+    shutil.rmtree(storage, ignore_errors=True)
+
+
+async def test_stale_ref_fails_fast(real_worker: RealWorker) -> None:
+    await real_worker.open("<button>Go</button>")
+
+    started = time.monotonic()
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request({"op": "act", "kind": "click", "ref": "e99"})
+
+    assert error.value.code == "stale_ref"
+    assert time.monotonic() - started < 1
+
+
+async def test_cancel_aborts_a_pending_click(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        "<button id=b disabled onclick=\"document.title='clicked'\">Go</button>"
+        "<script>setTimeout(() => { b.disabled = false }, 1500)</script>"
+    )
+    request_id, reply = real_worker.worker.submit(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Go"')}
+    )
+    await asyncio.sleep(0.3)
+
+    await real_worker.worker.request({"op": "cancel", "target": request_id})
+    with pytest.raises(BrowserError) as error:
+        await reply
+    await asyncio.sleep(1.7)
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert error.value.code == "cancelled"
+    assert after["title"] == "Page"
+
+
+async def test_a_popup_becomes_the_active_tab(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        "<button onclick=\"window.open('about:blank')\">Open</button>"
+    )
+
+    await real_worker.worker.request(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Open"')}
+    )
+    deadline = time.monotonic() + 5
+    while not any(
+        len(e["tabs"]) == 2 and e["tab"] == e["tabs"][1]["id"]
+        for e in real_worker.events
+        if e["event"] == "state"
+    ):
+        assert time.monotonic() < deadline, real_worker.events
+        await asyncio.sleep(0.05)
+    popup = await real_worker.worker.request({"op": "snapshot"})
+
+    assert popup["url"] == "about:blank"
+
+
+async def test_select_sets_the_value(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(
+        '<select onchange="document.title = this.value">'
+        "<option value=a>Apple</option><option value=b>Banana</option></select>"
+    )
+
+    await real_worker.worker.request(
+        {
+            "op": "act",
+            "kind": "select",
+            "ref": ref_of(snapshot, "combobox"),
+            "values": ["Banana"],
+        }
+    )
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert after["title"] == "b"
+
+
+async def test_closing_stdin_ends_the_worker_and_chromium(
+    real_worker: RealWorker,
+) -> None:
+    assert live_processes_using(real_worker.profile)
+    assert real_worker.process.stdin is not None
+
+    real_worker.process.stdin.close()
+    await asyncio.wait_for(real_worker.process.wait(), 5)
+
+    assert live_processes_using(real_worker.profile) == []
+
+
+async def test_ops_on_a_page_with_an_open_dialog_fail_fast(
+    real_worker: RealWorker,
+) -> None:
+    snapshot = await real_worker.open(ALERT_PAGE)
+    go = ref_of(snapshot, 'button "Go"')
+    await real_worker.click(ref_of(snapshot, 'button "Alert"'))
+
+    errors = []
+    for op in (
+        {"op": "act", "kind": "click", "ref": go},
+        {"op": "navigate", "url": "about:blank"},
+        {"op": "wait_for", "text": "never", "timeout_ms": 5000},
+    ):
+        with pytest.raises(BrowserError) as error:
+            await real_worker.worker.request(op, timeout=1)
+        errors.append(error.value.code)
+    await real_worker.worker.request(
+        {"op": "viewport", "width": 700, "height": 500}, timeout=1
+    )
+    await real_worker.worker.request({"op": "dialog", "accept": True})
+    await real_worker.click(go)
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert errors == ["dialog_open"] * 3
+    assert after["title"] == "clicked"
+
+
+async def test_dialog_state_follows_the_active_tab(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(ALERT_PAGE)
+    await real_worker.click(ref_of(snapshot, 'button "Alert"'))
+    await real_worker.state(lambda state: state["dialog"] is not None)
+    [first] = [tab["id"] for tab in real_worker.events[-1]["tabs"]]
+
+    await real_worker.worker.request({"op": "tab", "action": "new"})
+    await real_worker.state(
+        lambda state: len(state["tabs"]) == 2 and state["dialog"] is None
+    )
+    other = await real_worker.open(ALERT_PAGE)
+    await real_worker.click(ref_of(other, 'button "Go"'), timeout=1)
+    clicked = await real_worker.worker.request({"op": "snapshot"})
+    await real_worker.worker.request({"op": "tab", "action": "select", "tab": first})
+    await real_worker.state(
+        lambda state: (
+            state["tab"] == first
+            and state["dialog"] == {"kind": "alert", "message": "hi", "default": ""}
+        )
+    )
+    await real_worker.worker.request({"op": "tab", "action": "close", "tab": first})
+
+    await real_worker.state(
+        lambda state: len(state["tabs"]) == 1 and state["dialog"] is None
+    )
+    assert clicked["title"] == "clicked"
+
+
+async def test_dialog_state_precedes_the_reply_while_another_tab_is_busy(
+    real_worker: RealWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines: list[dict[str, Any]] = []
+    dispatch = real_worker.worker._dispatch
+
+    def record(message: dict[str, Any]) -> None:
+        lines.append(message)
+        dispatch(message)
+
+    monkeypatch.setattr(real_worker.worker, "_dispatch", record)
+    await real_worker.open(BUSY_PAGE)
+    await real_worker.worker.request({"op": "tab", "action": "new"})
+    snapshot = await real_worker.open(ALERT_PAGE)
+    await asyncio.sleep(1.2)
+
+    click_id, click = real_worker.worker.submit(
+        {"op": "act", "kind": "click", "ref": ref_of(snapshot, 'button "Alert"')}
+    )
+    await asyncio.wait_for(click, 2)
+    answer_id, answer = real_worker.worker.submit({"op": "dialog", "accept": True})
+    await asyncio.wait_for(answer, 2)
+
+    order = [
+        ("state", m["dialog"] is not None) if "id" not in m else ("reply", m["id"])
+        for m in lines
+        if m.get("event") == "state" or m.get("id") in (click_id, answer_id)
+    ]
+    opened = order.index(("state", True))
+    assert opened < order.index(("reply", click_id))
+    assert order.index(("state", False), opened) < order.index(("reply", answer_id))
+
+
+async def test_a_same_document_navigation_does_not_report_loading(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open(
+        "<script>addEventListener('load', () => setTimeout(() =>"
+        " history.pushState({}, '', '#next'), 300))</script>"
+    )
+
+    await real_worker.state(
+        lambda state: state["tabs"][0]["url"].endswith("#next") and not state["loading"]
+    )
+
+
+async def test_tabs_and_popups_present_as_ordinary_chrome(
+    real_worker: RealWorker,
+) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SignalsHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    SignalsHandler.reports = []
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        await real_worker.worker.request({"op": "navigate", "url": f"{base}/"})
+        await real_worker.worker.request({"op": "wait_load", "timeout_ms": 5000})
+        snapshot = await real_worker.worker.request({"op": "snapshot"})
+        await real_worker.click(ref_of(str(snapshot["snapshot"]), 'button "Popup"'))
+        deadline = time.monotonic() + 5
+        while len(SignalsHandler.reports) < 3:
+            assert time.monotonic() < deadline, SignalsHandler.reports
+            await asyncio.sleep(0.05)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    reports = {report["path"]: report for report in SignalsHandler.reports}
+    assert sorted(reports) == [f"{base}/", f"{base}/popup", f"{base}/worker.js"]
+    for report in reports.values():
+        assert "Headless" not in report["header"]
+        assert "Headless" not in report["userAgent"]
+    for page in (reports[f"{base}/"], reports[f"{base}/popup"]):
+        assert not any("Headless" in brand for brand in page["brands"])
+        assert page["webdriver"] is False
+    first = reports[f"{base}/"]
+    assert first["fullVersionList"] == first["brands"]

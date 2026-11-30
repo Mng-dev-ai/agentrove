@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -60,6 +61,7 @@ from app.models.schemas.chat import (
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
+from app.models.schemas.browser import BrowserActionRequest
 from app.models.schemas.sandbox import (
     GitCommandResponse,
 )
@@ -76,6 +78,8 @@ from app.models.schemas.queue import (
     QueuedMessageEdit,
     QueueMessageContent,
 )
+from app.services.browser.control import BrowserError
+from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
@@ -744,6 +748,44 @@ async def attach_sandbox_file_to_current_message(
         headers=Headers({"content-type": content_type}),
     )
     return await _attach_to_current_message(chat, file, current_user, chat_service)
+
+
+@router.post("/browser")
+async def browser_action(
+    request: BrowserActionRequest = Body(),
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(get_chat_service),
+) -> dict[str, Any]:
+    if current_user.agent_chat_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Browser tools need an Agentrove chat session.",
+        )
+    try:
+        chat = await chat_service.get_chat(
+            current_user.agent_chat_id, current_user, include_channel=True
+        )
+    except ChatException:
+        chat = None
+    # get_chat eager-loads the workspace but doesn't check that it is live.
+    if (
+        chat is None
+        or chat.workspace is None
+        or chat.workspace.deleted_at is not None
+        or chat.workspace.user_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Chat not found or access denied",
+        )
+    try:
+        sandbox = browser_registry.sandbox(
+            chat.sandbox_id, SandboxProviderType(chat.sandbox_provider)
+        )
+        result = await sandbox.agent_action(chat.title, request)
+    except BrowserError as error:
+        return {"error": error.body()}
+    return {"result": result}
 
 
 @router.post(
