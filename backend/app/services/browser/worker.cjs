@@ -1,8 +1,10 @@
 'use strict';
 
+const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { promisify } = require('util');
 
 const SNAPSHOT_LIMIT = 50000;
 const CONSOLE_ENTRIES = 100;
@@ -12,6 +14,9 @@ const ACTION_TIMEOUT_MS = 10000;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
 const SCREENCAST_QUALITY = 60;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
+const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
+const DEFAULTS_TIMEOUT_MS = 3000;
+const run = promisify(execFile);
 
 function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
@@ -32,6 +37,43 @@ function chromiumInstalled(chromium) {
     if (fs.existsSync(path.join(dir, 'INSTALLATION_COMPLETE'))) return fs.existsSync(executable);
   }
   return false;
+}
+
+function appBundlePath(executable) {
+  const match = executable.match(/^(.*\.app)\/Contents\/MacOS\/[^/]+$/);
+  return match ? match[1] : null;
+}
+
+function bundleIdFromPlist(xml) {
+  const match = xml.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/);
+  return match ? match[1].trim() : null;
+}
+
+async function readBundleId(executable) {
+  const bundle = appBundlePath(executable);
+  if (!bundle) return null;
+  const plist = path.join(bundle, 'Contents', 'Info.plist');
+  const data = fs.readFileSync(plist);
+  if (data.subarray(0, 6).toString() !== 'bplist') return bundleIdFromPlist(data.toString('utf8'));
+  const { stdout } = await run('plutil', ['-convert', 'xml1', '-o', '-', plist], { timeout: DEFAULTS_TIMEOUT_MS });
+  return bundleIdFromPlist(stdout);
+}
+
+// macOS App Nap throttles the windowless browser, so every pointer move waits on a late remote frame.
+async function disableAppNap(executable) {
+  let bundleId = FALLBACK_BUNDLE_ID;
+  try {
+    bundleId = (await readBundleId(executable)) || FALLBACK_BUNDLE_ID;
+  } catch (error) {
+    process.stderr.write(`app nap: can't read the bundle id of ${executable}: ${error.message}\n`);
+  }
+  try {
+    const { stdout } = await run('defaults', ['read', bundleId, 'NSAppSleepDisabled'], { timeout: DEFAULTS_TIMEOUT_MS }).catch(() => ({ stdout: '' }));
+    if (stdout.trim() === '1') return;
+    await run('defaults', ['write', bundleId, 'NSAppSleepDisabled', '-bool', 'YES'], { timeout: DEFAULTS_TIMEOUT_MS });
+  } catch (error) {
+    process.stderr.write(`app nap: can't disable it for ${bundleId}: ${error.message}\n`);
+  }
 }
 
 let pendingFrame = null;
@@ -92,6 +134,7 @@ class Browser {
 
   async start({ profile_dir, viewport }) {
     this.viewport = clampViewport(viewport || this.viewport);
+    if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
     this.context = await this.chromium.launchPersistentContext(profile_dir, {
       headless: true,
       channel: 'chromium',
@@ -543,4 +586,6 @@ function main() {
   process.stdin.on('close', () => shutdown(1));
 }
 
-main();
+module.exports = { appBundlePath, bundleIdFromPlist };
+
+if (require.main === module) main();

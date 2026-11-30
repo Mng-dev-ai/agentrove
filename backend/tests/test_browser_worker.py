@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import shutil
 import subprocess
@@ -77,6 +78,17 @@ BUSY_PAGE = (
     "<script>setTimeout(() => {"
     " const end = Date.now() + 6000; while (Date.now() < end) {} }, 1000)</script>"
 )
+
+CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Google Chrome for Testing</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.google.chrome.for.testing</string>
+</dict>
+</plist>
+"""
 
 
 def ref_of(snapshot: str, element: str) -> str:
@@ -308,3 +320,32 @@ async def test_a_same_document_navigation_does_not_report_loading(
     await real_worker.state(
         lambda state: state["tabs"][0]["url"].endswith("#next") and not state["loading"]
     )
+
+
+async def test_app_nap_bundle_id_comes_from_the_executables_app_bundle() -> None:
+    assert NODE is not None
+    script = (
+        "const worker = require(process.argv[1]);"
+        "console.log(JSON.stringify([worker.appBundlePath(process.argv[2]),"
+        " worker.appBundlePath('/ms-playwright/chrome-linux64/chrome'),"
+        " worker.bundleIdFromPlist(process.argv[3])]))"
+    )
+    app = "/Users/me/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/"
+    app += "Google Chrome for Testing.app"
+    executable = f"{app}/Contents/MacOS/Google Chrome for Testing"
+
+    output = subprocess.run(
+        [
+            NODE,
+            "-e",
+            script,
+            str(launch.WORKER_SCRIPT),
+            executable,
+            CHROME_FOR_TESTING_PLIST,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert json.loads(output) == [app, None, "com.google.chrome.for.testing"]
