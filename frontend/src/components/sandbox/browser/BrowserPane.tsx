@@ -23,7 +23,12 @@ import {
   wheelMessage,
   type BrowserClientMessage,
 } from './browserInput';
-import type { BrowserDialog, BrowserServerState, BrowserState } from './browserReducer';
+import type {
+  BrowserCloseReason,
+  BrowserDialog,
+  BrowserServerState,
+  BrowserState,
+} from './browserReducer';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
 
@@ -48,29 +53,25 @@ interface ViewSize {
   height: number;
 }
 
+const CLOSED_OVERLAYS: Record<BrowserCloseReason, Overlay> = {
+  auth_failed: {
+    message: 'Browser authentication failed',
+    action: { label: 'Reconnect', run: 'reconnect' },
+  },
+  sandbox_not_found: { message: "This workspace's sandbox wasn't found", action: null },
+  unsupported_machine: {
+    message: 'Browser not available on this machine. Update Agentrove there.',
+    action: { label: 'Retry', run: 'reconnect' },
+  },
+  disconnected: {
+    message: 'Browser disconnected',
+    action: { label: 'Reconnect', run: 'reconnect' },
+  },
+};
+
 function overlayFor(state: BrowserState): Overlay | null {
   if (state.phase === 'connecting') return { message: 'Starting browser…', action: null };
-  if (state.phase === 'closed') {
-    switch (state.reason) {
-      case 'auth_failed':
-        return {
-          message: 'Browser authentication failed',
-          action: { label: 'Reconnect', run: 'reconnect' },
-        };
-      case 'sandbox_not_found':
-        return { message: "This workspace's sandbox wasn't found", action: null };
-      case 'unsupported_machine':
-        return {
-          message: 'Browser not available on this machine. Update Agentrove there.',
-          action: { label: 'Retry', run: 'reconnect' },
-        };
-      case 'disconnected':
-        return {
-          message: 'Browser disconnected',
-          action: { label: 'Reconnect', run: 'reconnect' },
-        };
-    }
-  }
+  if (state.phase === 'closed') return CLOSED_OVERLAYS[state.reason];
   const { status, error, install_progress } = state.server;
   if (status === 'installing') {
     const progress = install_progress === null ? '' : ` ${install_progress}%`;
@@ -104,9 +105,10 @@ function controlStatus(state: BrowserState): string {
   return '';
 }
 
-function takeControlLabel(state: BrowserState): string {
+function controlButtonLabel(state: BrowserState): string {
   if (state.phase !== 'live') return 'Take control';
   const { control, agent_chat } = state.server;
+  if (control === 'user') return 'Release to agent';
   if (control !== 'agent') return 'Take control';
   const chat = agent_chat ? ` (${agent_chat.title})` : '';
   return `Take control · agent is using the browser${chat}`;
@@ -205,15 +207,15 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const live = state.phase === 'live' && state.server.status === 'ready' ? state.server : null;
   const liveRef = useRef(live);
   liveRef.current = live;
-  const isOpen = state.phase === 'live' || (state.phase === 'connecting' && state.open);
+  const isLive = state.phase === 'live';
 
   const sendView = useCallback(() => {
     if (size) send({ type: 'view', ...size, visible: isVisible });
   }, [send, size, isVisible]);
 
   useEffect(() => {
-    if (isOpen) sendView();
-  }, [isOpen, sendView]);
+    if (isLive) sendView();
+  }, [isLive, sendView]);
 
   const viewportWidth = server?.viewport.width;
   const viewportHeight = server?.viewport.height;
@@ -318,7 +320,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
 
   const overlay = overlayFor(state);
   const status = controlStatus(state);
-  const takeLabel = takeControlLabel(state);
+  const controlLabel = controlButtonLabel(state);
   const tabs = server?.tabs ?? [];
   const overlayAction = overlay?.action;
 
@@ -426,33 +428,18 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
         <span className="sr-only" aria-live="polite">
           {status}
         </span>
-        {server?.control === 'user' ? (
-          <FloatingTooltip content="Release to agent">
-            <Button
-              variant="unstyled"
-              className={styles['icon-button']}
-              onClick={() => send({ type: 'release' })}
-              disabled={!live}
-              aria-pressed
-              aria-label="Release to agent"
-            >
-              <Hand className={styles['toolbar-icon']} />
-            </Button>
-          </FloatingTooltip>
-        ) : (
-          <FloatingTooltip content={takeLabel}>
-            <Button
-              variant="unstyled"
-              className={styles['icon-button']}
-              onClick={() => send({ type: 'take_control' })}
-              disabled={!live}
-              aria-pressed={false}
-              aria-label={takeLabel}
-            >
-              <Hand className={styles['toolbar-icon']} />
-            </Button>
-          </FloatingTooltip>
-        )}
+        <FloatingTooltip content={controlLabel}>
+          <Button
+            variant="unstyled"
+            className={styles['icon-button']}
+            onClick={() => send({ type: server?.control === 'user' ? 'release' : 'take_control' })}
+            disabled={!live}
+            aria-pressed={server?.control === 'user'}
+            aria-label={controlLabel}
+          >
+            <Hand className={styles['toolbar-icon']} />
+          </Button>
+        </FloatingTooltip>
         <FloatingTooltip content="Restart browser">
           <Button
             variant="unstyled"

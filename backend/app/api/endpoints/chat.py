@@ -78,7 +78,7 @@ from app.models.schemas.queue import (
     QueuedMessageEdit,
     QueueMessageContent,
 )
-from app.services.browser.control import AgentRef, BrowserError
+from app.services.browser.control import BrowserError
 from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
@@ -782,9 +782,7 @@ async def browser_action(
         sandbox = browser_registry.sandbox(
             chat.sandbox_id, SandboxProviderType(chat.sandbox_provider)
         )
-        result = await sandbox.agent_action(
-            AgentRef(chat_id=str(chat.id), title=chat.title), request
-        )
+        result = await sandbox.agent_action(chat.title, request)
     except BrowserError as error:
         return {"error": error.body()}
     return {"result": result}

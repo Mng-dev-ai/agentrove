@@ -2,7 +2,11 @@ import asyncio
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    # registry imports this module.
+    from app.services.browser.registry import BrowserSandbox
 
 HUMAN_HAS_CONTROL_MESSAGE = (
     "The user has taken control of the workspace browser. Ask them to press "
@@ -22,12 +26,6 @@ class BrowserError(Exception):
         return {"code": self.code, "message": self.message}
 
 
-@dataclass(frozen=True)
-class AgentRef:
-    chat_id: str
-    title: str
-
-
 def _new_future() -> asyncio.Future[dict[str, Any]]:
     return asyncio.get_running_loop().create_future()
 
@@ -35,7 +33,8 @@ def _new_future() -> asyncio.Future[dict[str, Any]]:
 @dataclass(eq=False)
 class Mutation:
     op: dict[str, Any]
-    agent: AgentRef | None
+    # The title of the agent's chat; None for the user's own input.
+    agent: str | None
     future: asyncio.Future[dict[str, Any]] = field(default_factory=_new_future)
     request_id: int | None = None
     taken_over: bool = False
@@ -51,18 +50,10 @@ class Mutation:
         return self.op.get("kind") == "mouse" and self.op.get("action") == "move"
 
 
-class BrowserExecutor(Protocol):
-    async def run(self, mutation: Mutation) -> dict[str, Any]: ...
-
-    async def cancel(self, mutation: Mutation) -> None: ...
-
-    async def stop(self) -> None: ...
-
-
 class BrowserControl:
     def __init__(
         self,
-        executor: BrowserExecutor,
+        executor: "BrowserSandbox",
         on_change: Callable[[], None],
     ) -> None:
         self.paused = False
@@ -80,7 +71,7 @@ class BrowserControl:
         return "agent" if self.agent is not None else "idle"
 
     @property
-    def agent(self) -> AgentRef | None:
+    def agent(self) -> str | None:
         if self.inflight is not None and self.inflight.agent is not None:
             return self.inflight.agent
         return next((m.agent for m in self._queue if m.agent is not None), None)
@@ -89,7 +80,7 @@ class BrowserControl:
     def busy(self) -> bool:
         return self.inflight is not None or bool(self._queue)
 
-    async def submit_agent(self, agent: AgentRef, op: dict[str, Any]) -> dict[str, Any]:
+    async def submit_agent(self, agent: str, op: dict[str, Any]) -> dict[str, Any]:
         if self.paused:
             raise self._human_has_control()
         mutation = Mutation(op, agent)

@@ -71,7 +71,7 @@ class FakeBrowser:
         op = request["op"]
         if op == "start":
             self.state()
-            return {"chromium": "fake"}
+            return {}
         if op == "screencast" and request["on"]:
             for index in range(1, FRAME_COUNT + 1):
                 await asyncio.sleep(0.05)
@@ -160,9 +160,6 @@ async def main() -> None:
     write(
         {
             "event": "hello",
-            "protocol": 1,
-            "playwright": "1.64.1",
-            "node": "fake",
             "chromium_installed": CHROMIUM_PATH is None or Path(CHROMIUM_PATH).exists(),
             "installer": __file__,
         }

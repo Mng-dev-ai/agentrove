@@ -4,21 +4,20 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const PROTOCOL = 1;
 const SNAPSHOT_LIMIT = 50000;
 const CONSOLE_ENTRIES = 100;
 const CONSOLE_BYTES = 64 * 1024;
 const CONSOLE_TEXT_LIMIT = 2000;
 const ACTION_TIMEOUT_MS = 10000;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
-const MUTATING_OPS = new Set(['navigate', 'back', 'forward', 'reload', 'act', 'input', 'tab', 'dialog']);
+const SCREENCAST_QUALITY = 60;
+const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 
 function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
     try {
       const module = require(name);
-      const packageJson = require.resolve(`${name}/package.json`);
-      return { module, version: require(packageJson).version, installer: path.join(path.dirname(packageJson), 'cli.js') };
+      return { module, installer: path.join(path.dirname(require.resolve(`${name}/package.json`)), 'cli.js') };
     } catch (error) {
       if (error.code !== 'MODULE_NOT_FOUND') throw error;
     }
@@ -72,7 +71,7 @@ class Browser {
     this.nextTab = 0;
     this.active = null;
     this.viewport = { width: 1280, height: 800 };
-    this.screencast = { on: false, quality: 60, page: null };
+    this.screencast = { on: false, page: null };
     this.controllers = new Map();
     this.stateQueued = false;
     this.onClose = () => {};
@@ -91,12 +90,12 @@ class Browser {
     return page;
   }
 
-  async start({ profile_dir, viewport, sandbox }) {
+  async start({ profile_dir, viewport }) {
     this.viewport = clampViewport(viewport || this.viewport);
     this.context = await this.chromium.launchPersistentContext(profile_dir, {
       headless: true,
       channel: 'chromium',
-      chromiumSandbox: sandbox,
+      chromiumSandbox: true,
       viewport: this.viewport,
     });
     this.context.on('close', () => this.onClose());
@@ -107,10 +106,7 @@ class Browser {
     for (const page of this.context.pages()) this.register(page);
     if (this.tabs.size === 0) await this.context.newPage();
     else this.activate([...this.tabs.keys()][0]);
-    const session = await this.context.newCDPSession(this.page());
-    const { product } = await session.send('Browser.getVersion');
-    await session.detach();
-    return { chromium: product };
+    return {};
   }
 
   register(page) {
@@ -234,15 +230,12 @@ class Browser {
     const page = this.tabs.get(this.active);
     if (!this.screencast.on || !page || this.screencast.page === page) return;
     this.screencast.page = page;
-    const tab = this.active;
     await page.screencast.start({
-      onFrame: ({ data, viewportWidth, viewportHeight }) => {
-        if (this.screencast.page === page) {
-          sendFrame({ event: 'frame', tab, w: viewportWidth, h: viewportHeight, data: data.toString('base64') });
-        }
+      onFrame: ({ data }) => {
+        if (this.screencast.page === page) sendFrame({ event: 'frame', data: data.toString('base64') });
       },
       size: this.viewport,
-      quality: this.screencast.quality,
+      quality: SCREENCAST_QUALITY,
       fps: 15,
     });
   }
@@ -269,7 +262,6 @@ class Browser {
         return this.start(request);
       case 'screencast':
         this.screencast.on = request.on;
-        this.screencast.quality = request.quality || 60;
         await this.restartScreencast();
         return {};
       case 'viewport':
@@ -281,17 +273,11 @@ class Browser {
         const page = this.pageWithoutDialog();
         return untilDialog(page, () => page.goto(request.url, { waitUntil: 'commit', signal }));
       }
-      case 'back': {
-        const page = this.pageWithoutDialog();
-        return untilDialog(page, () => page.goBack({ waitUntil: 'commit', signal }));
-      }
-      case 'forward': {
-        const page = this.pageWithoutDialog();
-        return untilDialog(page, () => page.goForward({ waitUntil: 'commit', signal }));
-      }
+      case 'back':
+      case 'forward':
       case 'reload': {
         const page = this.pageWithoutDialog();
-        return untilDialog(page, () => page.reload({ waitUntil: 'commit', signal }));
+        return untilDialog(page, () => page[HISTORY[request.op]]({ waitUntil: 'commit', signal }));
       }
       case 'act':
         return untilDialog(this.pageWithoutDialog(), () => this.act(request, signal));
@@ -337,8 +323,6 @@ class Browser {
       }
       case 'close':
         return {};
-      default:
-        throw new OpError('unknown_op', `Unknown op ${request.op}.`);
     }
   }
 
@@ -366,10 +350,8 @@ class Browser {
       await locator.fill(request.text, options);
       throwIfAborted(signal);
       if (request.submit) await locator.press('Enter', options);
-    } else if (kind === 'select') {
-      await locator.selectOption(request.values, options);
     } else {
-      throw new OpError('unknown_op', `Unknown act kind ${kind}.`);
+      await locator.selectOption(request.values, options);
     }
     return {};
   }
@@ -409,8 +391,6 @@ class Browser {
       case 'text':
         await session.send('Input.insertText', { text: request.text });
         return {};
-      default:
-        throw new OpError('unknown_op', `Unknown input kind ${request.kind}.`);
     }
   }
 
@@ -421,11 +401,9 @@ class Browser {
       const page = this.tabs.get(request.tab);
       if (!page) throw new OpError('no_tab', `No tab ${request.tab}.`);
       await page.close();
-    } else if (request.action === 'new') {
+    } else {
       const page = await this.context.newPage();
       if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
-    } else {
-      throw new OpError('unknown_op', `Unknown tab action ${request.action}.`);
     }
     return {};
   }
@@ -515,15 +493,12 @@ function toError(error, signal) {
 function main() {
   const playwright = loadPlaywright();
   if (!playwright) {
-    writeLine({ event: 'hello', protocol: PROTOCOL, error: 'playwright_missing' });
+    writeLine({ event: 'hello', error: 'playwright_missing' });
     process.stdout.end(() => process.exit(0));
     return;
   }
   writeLine({
     event: 'hello',
-    protocol: PROTOCOL,
-    playwright: playwright.version,
-    node: process.version,
     chromium_installed: chromiumInstalled(playwright.module.chromium),
     installer: playwright.installer,
   });
@@ -541,7 +516,7 @@ function main() {
 
   async function run(request) {
     const controller = new AbortController();
-    if (MUTATING_OPS.has(request.op)) browser.controllers.set(request.id, controller);
+    browser.controllers.set(request.id, controller);
     try {
       const result = await browser.handle(request, controller.signal);
       writeLine({ id: request.id, ok: true, result });

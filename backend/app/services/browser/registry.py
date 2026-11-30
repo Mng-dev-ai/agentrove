@@ -47,7 +47,6 @@ from app.models.schemas.browser import (
     WheelMessage,
 )
 from app.services.browser.control import (
-    AgentRef,
     BrowserControl,
     BrowserError,
     Mutation,
@@ -83,12 +82,10 @@ DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
 EMPTY_PAGE: dict[str, Any] = {
     "tabs": [],
     "url": "",
-    "title": "",
     "loading": False,
     "viewport": DEFAULT_VIEWPORT,
     "dialog": None,
 }
-SCREENCAST_QUALITY = 60
 
 BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
 
@@ -196,13 +193,10 @@ class BrowserSandbox:
             "install_progress": self.install_progress,
             "tabs": self.page["tabs"],
             "url": self.page["url"],
-            "title": self.page["title"],
             "loading": self.page["loading"],
             "viewport": self.page["viewport"],
             "control": self.control.state,
-            "agent_chat": (
-                {"id": agent.chat_id, "title": agent.title} if agent else None
-            ),
+            "agent_chat": {"title": agent} if agent is not None else None,
             "dialog": self.page["dialog"],
             "error": self.error.body() if self.error else None,
         }
@@ -371,7 +365,6 @@ class BrowserSandbox:
                     "op": "start",
                     "profile_dir": str(profile),
                     "viewport": self.wanted_viewport,
-                    "sandbox": True,
                 },
                 timeout=START_TIMEOUT_SECONDS,
             )
@@ -434,7 +427,7 @@ class BrowserSandbox:
         self._screencast = wanted
         with suppress(BrowserError):
             await self.worker.request(
-                {"op": "screencast", "on": wanted, "quality": SCREENCAST_QUALITY},
+                {"op": "screencast", "on": wanted},
                 SCREENCAST_TIMEOUT_SECONDS,
             )
 
@@ -491,7 +484,7 @@ class BrowserSandbox:
         await self.stop()
 
     async def agent_action(
-        self, agent: AgentRef, request: BrowserActionRequest
+        self, agent: str, request: BrowserActionRequest
     ) -> dict[str, Any]:
         self.touch()
         fields = request.model_dump(exclude={"action"})

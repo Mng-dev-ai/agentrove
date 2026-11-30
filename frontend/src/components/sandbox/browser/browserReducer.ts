@@ -2,7 +2,7 @@
 export const WS_CLOSE_AUTH_FAILED = 4001;
 export const WS_CLOSE_SANDBOX_NOT_FOUND = 4004;
 
-export const INITIAL_BROWSER_STATE: BrowserState = { phase: 'connecting', open: false };
+export const INITIAL_BROWSER_STATE: BrowserState = { phase: 'connecting' };
 
 export type BrowserControl = 'idle' | 'agent' | 'user';
 
@@ -29,11 +29,10 @@ export interface BrowserServerState {
   install_progress: number | null;
   tabs: BrowserTab[];
   url: string;
-  title: string;
   loading: boolean;
   viewport: BrowserViewport;
   control: BrowserControl;
-  agent_chat: { id: string; title: string } | null;
+  agent_chat: { title: string } | null;
   dialog: BrowserDialog | null;
   error: { code: string; message: string } | null;
 }
@@ -50,14 +49,13 @@ export type BrowserCloseReason =
   | 'disconnected';
 
 export type BrowserState =
-  | { phase: 'connecting'; open: boolean }
+  | { phase: 'connecting' }
   // hasRun: the browser left `stopped` since connect or Reset, so a later `stopped` is a real stop.
   | { phase: 'live'; server: BrowserServerState; hasRun: boolean }
   | { phase: 'closed'; reason: BrowserCloseReason };
 
 export type BrowserAction =
   | { type: 'connect' }
-  | { type: 'open' }
   | { type: 'message'; message: BrowserServerMessage }
   | { type: 'reset' }
   | { type: 'close'; code: number }
@@ -85,8 +83,6 @@ export function browserReducer(state: BrowserState, action: BrowserAction): Brow
   switch (action.type) {
     case 'connect':
       return INITIAL_BROWSER_STATE;
-    case 'open':
-      return state.phase === 'connecting' ? { phase: 'connecting', open: true } : state;
     case 'message':
       return applyMessage(state, action.message);
     case 'reset':

@@ -25,6 +25,7 @@ from app.core.security import (
     resolve_websocket_sandbox_access,
     wait_for_websocket_auth,
 )
+from app.models.db_models.user import User
 from app.models.schemas.browser import BrowserClientMessage
 from app.services.browser.registry import (
     BrowserSandbox,
@@ -32,6 +33,7 @@ from app.services.browser.registry import (
     browser_registry,
 )
 from app.services.device_session import DeviceSession
+from app.services.sandbox_providers import SandboxProviderType
 from app.services.terminal import TerminalSessionRecord, terminal_session_registry
 from app.utils.parsing import parse_pty_dimension
 from app.utils.sandbox import normalize_relative_path
@@ -45,6 +47,32 @@ BROWSER_CLIENT_MESSAGE: TypeAdapter[BrowserClientMessage] = TypeAdapter(
 )
 
 
+async def _authenticate(
+    websocket: WebSocket, sandbox_id: str
+) -> tuple[User, DeviceSession, SandboxProviderType, str] | None:
+    await websocket.accept()
+    user = await wait_for_websocket_auth(websocket)
+    if not user:
+        await websocket.close(code=WS_CLOSE_AUTH_FAILED, reason="Authentication failed")
+        return None
+    device_session = DeviceSession(user.id, user.device_ids)
+    access = await resolve_websocket_sandbox_access(websocket, sandbox_id, user)
+    if access is None:
+        return None
+    return user, device_session, *access
+
+
+async def _close(websocket: WebSocket, code: int, reason: str | None) -> None:
+    try:
+        await websocket.close(code=code, reason=reason)
+    except RuntimeError:
+        # Already closed (attach takeover / PTY exit); second close raises.
+        pass
+    except OSError as exc:
+        if exc.errno != errno.EPIPE:
+            logger.error("Failed to close websocket cleanly: %s", exc)
+
+
 @router.websocket("/{sandbox_id}/terminal")
 async def terminal_websocket(
     websocket: WebSocket,
@@ -52,18 +80,10 @@ async def terminal_websocket(
 ) -> None:
     # After accept: first frame = auth; then raw PTY stdin or JSON control
     # (init/refresh/resize/close/detach). 30s receive timeout → keepalive ping.
-    await websocket.accept()
-
-    user = await wait_for_websocket_auth(websocket)
-    if not user:
-        await websocket.close(code=WS_CLOSE_AUTH_FAILED, reason="Authentication failed")
+    authenticated = await _authenticate(websocket, sandbox_id)
+    if authenticated is None:
         return
-    device_session = DeviceSession(user.id, user.device_ids)
-
-    access = await resolve_websocket_sandbox_access(websocket, sandbox_id, user)
-    if access is None:
-        return
-    provider_type, workspace_path = access
+    user, device_session, provider_type, workspace_path = authenticated
 
     # worktree_cwd lands the shell in a worktree-backed chat's tree, not root.
     try:
@@ -97,14 +117,7 @@ async def terminal_websocket(
         await asyncio.gather(serve, watchdog, return_exceptions=True)
         if session.active_websocket is websocket:
             await session.detach()
-        try:
-            await websocket.close(code=close_code, reason=close_reason)
-        except RuntimeError:
-            # Already closed (attach takeover / PTY exit); second close raises.
-            pass
-        except OSError as exc:
-            if exc.errno != errno.EPIPE:
-                logger.error("Failed to close websocket cleanly: %s", exc)
+        await _close(websocket, close_code, close_reason)
 
 
 async def serve_terminal(
@@ -204,18 +217,10 @@ async def serve_terminal(
 
 @router.websocket("/{sandbox_id}/browser")
 async def browser_websocket(websocket: WebSocket, sandbox_id: str) -> None:
-    await websocket.accept()
-
-    user = await wait_for_websocket_auth(websocket)
-    if not user:
-        await websocket.close(code=WS_CLOSE_AUTH_FAILED, reason="Authentication failed")
+    authenticated = await _authenticate(websocket, sandbox_id)
+    if authenticated is None:
         return
-    device_session = DeviceSession(user.id, user.device_ids)
-
-    access = await resolve_websocket_sandbox_access(websocket, sandbox_id, user)
-    if access is None:
-        return
-    provider_type, _workspace_path = access
+    _user, device_session, provider_type, _workspace_path = authenticated
 
     sandbox = browser_registry.sandbox(sandbox_id, provider_type)
     viewer = BrowserViewer(websocket)
@@ -243,13 +248,7 @@ async def browser_websocket(websocket: WebSocket, sandbox_id: str) -> None:
             task.cancel()
         await asyncio.gather(serve, writer, watchdog, return_exceptions=True)
         await sandbox.detach(viewer)
-        try:
-            await websocket.close(code=close_code, reason=close_reason)
-        except RuntimeError:
-            pass
-        except OSError as exc:
-            if exc.errno != errno.EPIPE:
-                logger.error("Failed to close websocket cleanly: %s", exc)
+        await _close(websocket, close_code, close_reason)
 
 
 async def serve_browser(

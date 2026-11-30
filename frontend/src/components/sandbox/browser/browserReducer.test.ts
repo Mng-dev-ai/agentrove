@@ -12,11 +12,10 @@ const SERVER_STATE: BrowserServerState = {
   install_progress: null,
   tabs: [{ id: 't1', url: 'http://localhost:3000/', title: 'App', active: true }],
   url: 'http://localhost:3000/',
-  title: 'App',
   loading: false,
   viewport: { width: 1280, height: 800 },
   control: 'agent',
-  agent_chat: { id: 'chat-1', title: 'Fix login' },
+  agent_chat: { title: 'Fix login' },
   dialog: null,
   error: null,
 };
@@ -31,7 +30,7 @@ function stateMessage(overrides: Partial<BrowserServerState> = {}): BrowserActio
 
 describe('browserReducer', () => {
   it('tells the attach-time stopped state apart from a browser that stopped', () => {
-    const attached = run([{ type: 'open' }, stateMessage({ status: 'stopped' })]);
+    const attached = run([stateMessage({ status: 'stopped' })]);
     expect(attached).toMatchObject({ phase: 'live', hasRun: false });
 
     const stopped = [stateMessage({ status: 'starting' }), stateMessage({ status: 'stopped' })];
@@ -43,7 +42,7 @@ describe('browserReducer', () => {
     [4004, 'sandbox_not_found'],
     [1006, 'unsupported_machine'],
   ])('maps close %i before the first state to %s', (code, reason) => {
-    expect(run([{ type: 'open' }, { type: 'close', code }])).toEqual({ phase: 'closed', reason });
+    expect(run([{ type: 'close', code }])).toEqual({ phase: 'closed', reason });
   });
 
   it('treats a close after a state as a disconnect', () => {

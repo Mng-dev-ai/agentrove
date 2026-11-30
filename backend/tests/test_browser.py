@@ -516,7 +516,7 @@ async def test_two_chats_take_turns(
     bodies = await asyncio.gather(first, second)
 
     assert [error_code(body) for body in bodies] == [None, None]
-    assert queued_agent is not None and queued_agent.chat_id == str(setup.chat.id)
+    assert queued_agent == setup.chat.title
     [_held, later] = fake_browser.ops("act")
     assert later["ref"] == "e1" and later["ts"] >= released_at
 

@@ -16,8 +16,6 @@ STDOUT_LIMIT = 32 * 1024 * 1024
 HELLO_TIMEOUT_SECONDS = 15.0
 WORKER_FORCED_EXIT_SECONDS = 5.0
 CLOSE_TIMEOUT_SECONDS = WORKER_FORCED_EXIT_SECONDS + 3.0
-PROTOCOL = 1
-MIN_PLAYWRIGHT = (1, 64)
 RUNTIME_MISSING_MESSAGE = "The browser runtime isn't installed on this machine."
 INSTALL_PROGRESS = re.compile(rb"(\d+)% of ")
 
@@ -99,19 +97,6 @@ class BrowserWorker:
             )
         if hello.get("error") == "playwright_missing":
             raise BrowserError("browser_unavailable", RUNTIME_MISSING_MESSAGE)
-        version = str(hello.get("playwright", ""))
-        try:
-            major_minor = tuple(int(part) for part in version.split(".")[:2])
-        except ValueError:
-            major_minor = ()
-        if hello.get("protocol") != PROTOCOL or major_minor < MIN_PLAYWRIGHT:
-            raise BrowserError(
-                "browser_runtime_unsupported",
-                f"The browser worker speaks protocol {hello.get('protocol')} with "
-                f"Playwright {version or 'unknown'}; this backend needs protocol "
-                f"{PROTOCOL} and Playwright "
-                f"{'.'.join(map(str, MIN_PLAYWRIGHT))} or newer.",
-            )
         return None if hello["chromium_installed"] else str(hello["installer"])
 
     def submit(

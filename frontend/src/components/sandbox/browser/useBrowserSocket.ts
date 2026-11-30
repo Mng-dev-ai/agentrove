@@ -33,7 +33,6 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
 
       const handleOpen = () => {
         ws.send(JSON.stringify({ type: 'auth', token } satisfies BrowserClientMessage));
-        dispatch({ type: 'open' });
       };
 
       const handleMessage = (event: MessageEvent) => {
