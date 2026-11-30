@@ -587,8 +587,9 @@ class BrowserRegistry:
     async def terminate_all(self) -> None:
         sandboxes = list(self._sandboxes.values())
         self._sandboxes.clear()
-        await asyncio.gather(*(sandbox.terminate() for sandbox in sandboxes))
+        # A start waiting on the download holds its sandbox's start lock.
         await self._installer.close()
+        await asyncio.gather(*(sandbox.terminate() for sandbox in sandboxes))
 
     async def close_idle(self, ttl: float) -> None:
         now = time.monotonic()

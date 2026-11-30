@@ -26,6 +26,7 @@ from app.main import create_application
 from app.models.db_models.user import User, UserSettings
 from app.services import push as push_module
 from app.services.browser import registry as browser_registry_module
+from app.services.browser.process import ChromiumInstaller
 from app.services.browser.registry import browser_registry
 from app.services.email import email_service
 from app.services.push import PushService
@@ -323,5 +324,7 @@ async def fake_browser(
         return [sys.executable, str(FAKE_BROWSER_SCRIPT)]
 
     monkeypatch.setattr(browser_registry_module, "spawn_command", spawn_fake)
+    # terminate_all closes the installer for good, as at backend shutdown.
+    monkeypatch.setattr(browser_registry, "_installer", ChromiumInstaller())
     yield fake
     await browser_registry.terminate_all()

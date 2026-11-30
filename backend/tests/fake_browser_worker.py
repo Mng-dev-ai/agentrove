@@ -145,7 +145,7 @@ class ActError(Exception):
 
 
 def install() -> None:
-    log({"installer": sys.argv[1:]})
+    log({"installer": sys.argv[1:], "pid": os.getpid()})
     print("|■■■■■■■■■■■■■■■■■■■■| 50% of 1 MiB", flush=True)
     if os.environ.get("FAKE_BROWSER_INSTALL_FAILS"):
         print("Error: Download failed: server returned code 503", flush=True)

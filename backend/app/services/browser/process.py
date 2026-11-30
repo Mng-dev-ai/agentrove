@@ -217,6 +217,7 @@ class ChromiumInstaller:
     def __init__(self) -> None:
         self._task: asyncio.Task[None] | None = None
         self._listeners: set[Callable[[int], None]] = set()
+        self._closed = False
 
     async def install(
         self,
@@ -224,6 +225,8 @@ class ChromiumInstaller:
         env: dict[str, str] | None,
         on_progress: Callable[[int], None],
     ) -> None:
+        if self._closed:
+            raise BrowserError("browser_unavailable", "The workspace browser closed.")
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run(command, env))
         self._listeners.add(on_progress)
@@ -234,6 +237,7 @@ class ChromiumInstaller:
             self._listeners.discard(on_progress)
 
     async def close(self) -> None:
+        self._closed = True
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)

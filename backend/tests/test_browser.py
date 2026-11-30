@@ -655,6 +655,28 @@ async def test_a_failed_chromium_install_is_reported_and_retried_on_view(
     assert len(fake_browser.ops("start")) == 1
 
 
+async def test_shutdown_stops_an_install_and_refuses_new_ones(
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    installing = browser_registry.sandbox("sandbox-a", SandboxProviderType.HOST)
+    start = asyncio.create_task(installing.ensure_worker())
+    await wait_until(lambda: any("installer" in e for e in fake_browser.entries()))
+
+    await asyncio.wait_for(browser_registry.terminate_all(), 5)
+    later = browser_registry.sandbox("sandbox-b", SandboxProviderType.HOST)
+    with pytest.raises(BrowserError):
+        await asyncio.wait_for(later.ensure_worker(), 5)
+    await asyncio.gather(start, return_exceptions=True)
+
+    [install] = [e for e in fake_browser.entries() if "installer" in e]
+    with pytest.raises(ProcessLookupError):
+        os.kill(install["pid"], 0)
+
+
 async def test_missing_chromium_outside_desktop_mode_is_never_installed(
     setup: BrowserChat,
     fake_browser: FakeBrowserWorker,
