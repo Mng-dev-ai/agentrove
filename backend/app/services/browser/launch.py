@@ -21,6 +21,9 @@ BLOCKED_HOSTS = frozenset(
     {ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")}
 )
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")
+# Chromium parses hosts differently from urlsplit, so only canonical forms pass.
+NONCANONICAL_URL = re.compile(r"[\x00-\x20\x7f\\]")
+CANONICAL_AUTHORITY = re.compile(r"[A-Za-z0-9.:\[\]-]*")
 NODE_MISSING_MESSAGE = "Node.js isn't available to start the browser."
 
 
@@ -119,10 +122,13 @@ def validate_url(url: str) -> str:
         url = f"http://{url}"
     elif not match.group(2):
         raise blocked
+    if NONCANONICAL_URL.search(url):
+        raise blocked
     try:
         parts = urlsplit(url)
         allowed = (
             parts.scheme in ("http", "https")
+            and CANONICAL_AUTHORITY.fullmatch(parts.netloc) is not None
             and parts.port != 0
             and parts.hostname is not None
             and not _blocked_host(parts.hostname)

@@ -622,6 +622,17 @@ def test_live_profile_lock_is_kept_and_dead_or_foreign_locks_removed(
         ("http://[fd00:ec2::254]/", None),
         ("http://[::ffff:169.254.169.254]/", None),
         ("http://example.com:99999/", None),
+        ("localhost:5173", "http://localhost:5173"),
+        ("example.com/path?q=a%20b", "http://example.com/path?q=a%20b"),
+        ("http://[::1]:3000/", "http://[::1]:3000/"),
+        ("http://169.254.169.254./", None),
+        ("http://%31%36%39.254.169.254/", None),
+        ("http://169.254.169.254\\@example.com/", None),
+        ("http://１６９.２５４.１６９.２５４/", None),
+        ("http://169.254.169.254%2e/", None),
+        ("http://169。254。169。254/", None),
+        ("http://user@169.254.169.254/", None),
+        ("http://exa\tmple.com/", None),
     ],
 )
 def test_validate_url(url: str, expected: str | None) -> None:
