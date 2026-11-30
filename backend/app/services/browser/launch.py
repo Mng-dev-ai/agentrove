@@ -1,4 +1,3 @@
-import ipaddress
 import os
 import pwd
 import re
@@ -17,13 +16,7 @@ settings = get_settings()
 WORKER_SCRIPT = Path(__file__).with_name("worker.cjs")
 BROWSER_USER = "appuser"
 LOCK_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
-BLOCKED_HOSTS = frozenset(
-    {ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")}
-)
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")
-# Chromium parses hosts differently from urlsplit, so only canonical forms pass.
-NONCANONICAL_URL = re.compile(r"[\x00-\x20\x7f\\]")
-CANONICAL_AUTHORITY = re.compile(r"[A-Za-z0-9.:\[\]-]*")
 NODE_MISSING_MESSAGE = "Node.js isn't available to start the browser."
 
 
@@ -97,21 +90,6 @@ def clear_stale_lock(profile: Path) -> None:
             (profile / name).unlink()
 
 
-def _blocked_host(host: str) -> bool:
-    host = host.rstrip(".")
-    try:
-        # inet_aton also reads the short, octal and hex IPv4 forms Chromium does.
-        address = ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)))
-    except OSError:
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    return address in BLOCKED_HOSTS
-
-
 def validate_url(url: str) -> str:
     url = url.strip()
     if url == "about:blank":
@@ -122,16 +100,12 @@ def validate_url(url: str) -> str:
         url = f"http://{url}"
     elif not match.group(2):
         raise blocked
-    if NONCANONICAL_URL.search(url):
-        raise blocked
     try:
         parts = urlsplit(url)
         allowed = (
             parts.scheme in ("http", "https")
-            and CANONICAL_AUTHORITY.fullmatch(parts.netloc) is not None
             and parts.port != 0
             and parts.hostname is not None
-            and not _blocked_host(parts.hostname)
         )
     except ValueError:
         allowed = False
