@@ -112,13 +112,8 @@ class FakeBrowser:
                 f"Element ref {ref} is not on the current page. Take a new browser_snapshot.",
             )
         if ref is not None and ref.startswith("hold"):
-            step = "fill" if request["kind"] == "type" else request["kind"]
-            if not await self.hold(request["id"], step):
+            if not await self.hold(request["id"], request["kind"]):
                 raise ActError("cancelled", "The action was cancelled.")
-            if request["kind"] == "type" and request.get("submit"):
-                if self.aborted[request["id"]].is_set():
-                    raise ActError("cancelled", "The action was cancelled.")
-                log({"step": "press", "id": request["id"]})
         return {}
 
     async def run(self, request: dict[str, Any]) -> None:

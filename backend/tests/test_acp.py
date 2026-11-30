@@ -3473,50 +3473,7 @@ async def browser_mcp_authorization(
     return await docker_chat_authorization(db_session, docker_workspace, monkeypatch)
 
 
-async def test_browser_tools_surface_backend_errors(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    auth_workspace: tuple[dict[str, str], Workspace],
-    monkeypatch: pytest.MonkeyPatch,
-    fake_browser: FakeBrowserWorker,
-) -> None:
-    authorization = await browser_mcp_authorization(
-        monkeypatch, client, db_session, auth_workspace
-    )
-    async with main_module.mcp_endpoint.run():
-        clicked = await mcp_call_tool(client, authorization, "browser_click", ref="e9")
-
-    [start] = fake_browser.ops("start")
-    assert Path(start["profile_dir"]).name == auth_workspace[1].sandbox_id
-    assert [(op["kind"], op["ref"]) for op in fake_browser.ops("act")] == [
-        ("click", "e9")
-    ]
-    assert clicked["isError"], clicked
-    assert "Take a new browser_snapshot" in clicked["content"][0]["text"]
-
-
-async def test_browser_screenshot_returns_text_and_a_jpeg(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    auth_workspace: tuple[dict[str, str], Workspace],
-    monkeypatch: pytest.MonkeyPatch,
-    fake_browser: FakeBrowserWorker,
-) -> None:
-    authorization = await browser_mcp_authorization(
-        monkeypatch, client, db_session, auth_workspace
-    )
-    async with main_module.mcp_endpoint.run():
-        shot = await mcp_call_tool(client, authorization, "browser_screenshot")
-
-    assert not shot.get("isError"), shot
-    [text, image] = shot["content"]
-    assert text["type"] == "text"
-    assert text["text"] == "about:blank · Fake · 1280×800"
-    assert (image["type"], image["mimeType"]) == ("image", "image/jpeg")
-    assert base64.b64decode(image["data"]) == b"\xff\xd8fake-jpeg"
-
-
-async def test_browser_tools_reach_the_worker(
+async def test_browser_tools_reach_the_host_workspace_worker(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     auth_workspace: tuple[dict[str, str], Workspace],
@@ -3538,6 +3495,8 @@ async def test_browser_tools_reach_the_worker(
         ("browser_dialog", {"accept": True}),
         ("browser_wait_for", {"text": "Done", "seconds": 1}),
         ("browser_console", {"clear": True}),
+        ("browser_screenshot", {}),
+        ("browser_click", {"ref": "e9"}),
     ]
     async with main_module.mcp_endpoint.run():
         results = [
@@ -3545,9 +3504,18 @@ async def test_browser_tools_reach_the_worker(
             for name, arguments in calls
         ]
 
-    assert [r.get("isError") for r in results] == [False] * len(calls), results
-    assert results[1]["structuredContent"]["snapshot"] == "- button [ref=e1]"
-    assert results[-1]["structuredContent"]["entries"][0]["text"] == "hi"
+    *succeeded, shot, clicked = results
+    assert [r.get("isError") for r in succeeded + [shot]] == [False] * 12, results
+    assert succeeded[1]["structuredContent"]["snapshot"] == "- button [ref=e1]"
+    assert succeeded[-1]["structuredContent"]["entries"][0]["text"] == "hi"
+    [text, image] = shot["content"]
+    assert text["text"] == "http://localhost:3000 · Fake · 1280×800"
+    assert (image["type"], image["mimeType"]) == ("image", "image/jpeg")
+    assert base64.b64decode(image["data"]) == b"\xff\xd8fake-jpeg"
+    assert clicked["isError"], clicked
+    assert "Take a new browser_snapshot" in clicked["content"][0]["text"]
+    [start] = fake_browser.ops("start")
+    assert Path(start["profile_dir"]).name == auth_workspace[1].sandbox_id
     worker_ops = [
         entry["op"]
         for entry in fake_browser.entries()
@@ -3565,8 +3533,11 @@ async def test_browser_tools_reach_the_worker(
         "dialog",
         "wait_for",
         "console",
+        "screenshot",
+        "act",
     ]
     assert fake_browser.ops("navigate")[0]["url"] == "http://localhost:3000"
+    assert fake_browser.ops("act")[-1]["ref"] == "e9"
 
 
 async def settings_personas(

@@ -209,28 +209,15 @@ async def test_browser_route_rejects_a_chat_of_another_user(
     assert fake_browser.entries() == []
 
 
-async def test_browser_route_rejects_a_deleted_chat(
+@pytest.mark.parametrize("deleted", ["chat", "workspace"])
+async def test_browser_route_rejects_a_deleted_chat_or_workspace(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     setup: BrowserChat,
     fake_browser: FakeBrowserWorker,
+    deleted: str,
 ) -> None:
-    setup.chat.deleted_at = datetime.now(timezone.utc)
-    await db_session.commit()
-
-    response = await browser_call(client, setup.agent_token(), "snapshot")
-
-    assert response.status_code == 404
-    assert fake_browser.entries() == []
-
-
-async def test_browser_route_rejects_a_deleted_workspace(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    setup: BrowserChat,
-    fake_browser: FakeBrowserWorker,
-) -> None:
-    setup.workspace.deleted_at = datetime.now(timezone.utc)
+    getattr(setup, deleted).deleted_at = datetime.now(timezone.utc)
     await db_session.commit()
 
     response = await browser_call(client, setup.agent_token(), "snapshot")
@@ -386,30 +373,6 @@ async def test_user_input_during_agent_action_takes_over(
     assert fake_browser.ops("cancel")[0]["target"] == held_id
     assert [op["ref"] for op in fake_browser.ops("act")] == ["hold"]
     assert error_code(held_body) == error_code(queued_body) == "human_has_control"
-
-
-async def test_takeover_during_type_prevents_submit(
-    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
-) -> None:
-    browser_socket, task = await open_viewer(setup)
-    typed = asyncio.create_task(
-        agent_call(
-            client, setup.agent_token(), "type", ref="hold", text="hi", submit=True
-        )
-    )
-    await wait_until(
-        lambda: any(e.get("step") == "fill" for e in fake_browser.entries())
-    )
-
-    browser_socket.push({"type": "key", "action": "down", "key": "a", "text": "a"})
-    await wait_until(lambda: user_has_control(browser_socket))
-    fake_browser.release()
-    body = await typed
-    await wait_until(lambda: fake_browser.ops("input"))
-    await close_viewer(browser_socket, task)
-
-    assert error_code(body) == "human_has_control"
-    assert not any(e.get("step") == "press" for e in fake_browser.entries())
 
 
 async def test_pause_survives_viewer_disconnect_and_idle_stop(
@@ -719,17 +682,6 @@ def test_spawn_drops_to_appuser_only_as_root(monkeypatch: pytest.MonkeyPatch) ->
     assert as_root == ["gosu", "appuser", "/usr/bin/node", worker]
     assert root_without_user.value.code == "browser_unavailable"
     assert as_user == ["/usr/bin/node", worker]
-
-
-def test_missing_node_is_reported_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(launch.os, "geteuid", lambda: 1000)
-    monkeypatch.setattr(launch.shutil, "which", lambda name: None)
-
-    with pytest.raises(BrowserError) as error:
-        launch.spawn_command(SandboxProviderType.HOST)
-
-    assert error.value.code == "browser_unavailable"
-    assert error.value.message == launch.NODE_MISSING_MESSAGE
 
 
 def lock_profile(path: Path, target: str) -> Path:

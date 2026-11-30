@@ -17,7 +17,6 @@ WORKER_SCRIPT = Path(__file__).with_name("worker.cjs")
 BROWSER_USER = "appuser"
 LOCK_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")
-NODE_MISSING_MESSAGE = "Node.js isn't available to start the browser."
 INSTALL_ARGS = ("install", "chromium", "--no-shell")
 
 
@@ -43,7 +42,9 @@ def spawn_command(provider: SandboxProviderType) -> list[str]:
     prefix = ["gosu", BROWSER_USER] if _browser_user() is not None else []
     node = shutil.which("node")
     if node is None:
-        raise BrowserError("browser_unavailable", NODE_MISSING_MESSAGE)
+        raise BrowserError(
+            "browser_unavailable", "Node.js isn't available to start the browser."
+        )
     return [*prefix, node, str(WORKER_SCRIPT)]
 
 
