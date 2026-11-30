@@ -2,7 +2,7 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import styles from './PaneTabStrip.module.scss';
 
-export interface PaneTab {
+interface PaneTab {
   id: string;
   label: string;
   title?: string;
