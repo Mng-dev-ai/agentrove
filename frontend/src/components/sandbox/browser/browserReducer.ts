@@ -51,7 +51,8 @@ export type BrowserCloseReason =
 
 export type BrowserState =
   | { phase: 'connecting'; open: boolean }
-  | { phase: 'live'; server: BrowserServerState; takingControl: boolean }
+  // hasRun: this connection saw the browser leave `stopped`, so a later `stopped` is a real stop.
+  | { phase: 'live'; server: BrowserServerState; takingControl: boolean; hasRun: boolean }
   | { phase: 'closed'; reason: BrowserCloseReason };
 
 export type BrowserAction =
@@ -71,16 +72,17 @@ function closeReason(code: number, hadState: boolean): BrowserCloseReason {
 
 function applyMessage(state: BrowserState, message: BrowserServerMessage): BrowserState {
   if (message.type === 'state') {
-    const takingControl = state.phase === 'live' && state.takingControl;
+    const live = state.phase === 'live' ? state : null;
     return {
       phase: 'live',
       server: message,
-      takingControl: takingControl && message.control !== 'user',
+      takingControl: !!live?.takingControl && message.control !== 'user',
+      hasRun: !!live?.hasRun || message.status !== 'stopped',
     };
   }
   if (message.type === 'control' && state.phase === 'live') {
     return {
-      phase: 'live',
+      ...state,
       server: { ...state.server, control: message.control },
       takingControl: false,
     };

@@ -51,6 +51,14 @@ describe('browserReducer', () => {
     expect(userState).toMatchObject({ takingControl: false, server: { control: 'user' } });
   });
 
+  it('tells the attach-time stopped state apart from a browser that stopped', () => {
+    const attached = run([{ type: 'open' }, stateMessage({ status: 'stopped' })]);
+    expect(attached).toMatchObject({ phase: 'live', hasRun: false });
+
+    const stopped = [stateMessage({ status: 'starting' }), stateMessage({ status: 'stopped' })];
+    expect(stopped.reduce(browserReducer, attached)).toMatchObject({ hasRun: true });
+  });
+
   it.each([
     [4001, 'auth_failed'],
     [4004, 'sandbox_not_found'],

@@ -14,6 +14,9 @@ const MOUSE_BUTTONS = ['left', 'middle', 'right'] as const;
 
 const WHEEL_LINE_PX = 16;
 
+// The server's MouseMessage schema caps clickCount; a larger one is dropped silently.
+const MAX_CLICK_COUNT = 3;
+
 type MouseButton = (typeof MOUSE_BUTTONS)[number] | 'none';
 
 export type BrowserInputMessage =
@@ -145,7 +148,7 @@ export function mouseMessage(
     action,
     ...toPagePoint(e.clientX, e.clientY, rect, viewport),
     button: action === 'move' ? heldButton(e.buttons) : (MOUSE_BUTTONS[e.button] ?? 'none'),
-    clickCount: action === 'move' ? 0 : e.detail,
+    clickCount: action === 'move' ? 0 : Math.min(e.detail, MAX_CLICK_COUNT),
     modifiers: modifierMask(e),
   };
 }
