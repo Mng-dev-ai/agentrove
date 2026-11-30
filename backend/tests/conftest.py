@@ -31,6 +31,7 @@ from app.services.browser.registry import browser_registry
 from app.services.email import email_service
 from app.services.push import PushService
 from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
@@ -142,6 +143,10 @@ class LoginClient:
 class FakeBrowserWorker:
     log_path: Path
     gate_path: Path
+    written: list[tuple[str, str, bytes]] = field(default_factory=list)
+
+    async def write_tmp_file(self, sandbox_id: str, name: str, content: bytes) -> None:
+        self.written.append((sandbox_id, name, content))
 
     def entries(self) -> list[dict[str, Any]]:
         if not self.log_path.exists():
@@ -309,6 +314,10 @@ def apns(monkeypatch: pytest.MonkeyPatch) -> FakeApns:
     return fake
 
 
+def spawn_fake_browser(provider: SandboxProviderType, sandbox_id: str) -> list[str]:
+    return [sys.executable, str(FAKE_BROWSER_SCRIPT)]
+
+
 @pytest.fixture
 async def fake_browser(
     anyio_backend: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -316,14 +325,8 @@ async def fake_browser(
     fake = FakeBrowserWorker(tmp_path / "browser.jsonl", tmp_path / "browser.gate")
     monkeypatch.setenv("FAKE_BROWSER_LOG", str(fake.log_path))
     monkeypatch.setenv("FAKE_BROWSER_GATE", str(fake.gate_path))
-    spawn_command = browser_registry_module.spawn_command
-
-    def spawn_fake(provider: SandboxProviderType) -> list[str]:
-        if provider != SandboxProviderType.HOST:
-            return spawn_command(provider)
-        return [sys.executable, str(FAKE_BROWSER_SCRIPT)]
-
-    monkeypatch.setattr(browser_registry_module, "spawn_command", spawn_fake)
+    monkeypatch.setattr(browser_registry_module, "spawn_command", spawn_fake_browser)
+    monkeypatch.setattr(LocalDockerProvider, "write_tmp_file", fake.write_tmp_file)
     # terminate_all closes the installer for good, as at backend shutdown.
     monkeypatch.setattr(browser_registry, "_installer", ChromiumInstaller())
     yield fake

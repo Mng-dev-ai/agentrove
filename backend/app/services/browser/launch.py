@@ -7,14 +7,30 @@ from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from app.constants import SANDBOX_HOME_DIR
 from app.core.config import get_settings
 from app.services.browser.control import BrowserError
-from app.services.sandbox_providers import SandboxProviderType
+from app.services.exceptions import SandboxException
+from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
+from app.services.sandbox_providers.docker_provider import (
+    DOCKER_SANDBOX_CONTAINER_PREFIX,
+    LocalDockerProvider,
+)
 
 settings = get_settings()
 
 WORKER_SCRIPT = Path(__file__).with_name("worker.cjs")
 DOCKER_RUNTIME_DIR = "/opt/agentrove-browser"
+DOCKER_WORKER_NAME = "agentrove-browser-worker.cjs"
+DOCKER_WORKER_PATH = f"/tmp/{DOCKER_WORKER_NAME}"
+DOCKER_PROFILE_DIR = f"{SANDBOX_HOME_DIR}/.cache/agentrove-browser"
+RUNTIME_MISSING_MESSAGES = {
+    SandboxProviderType.HOST: "The browser runtime isn't installed on this machine.",
+    SandboxProviderType.DOCKER: (
+        "This workspace's container was created before Docker workspaces had a "
+        "browser. Recreate the workspace to use it."
+    ),
+}
 BROWSER_USER = "appuser"
 LOCK_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")
@@ -34,12 +50,22 @@ def _browser_user() -> pwd.struct_passwd | None:
         ) from None
 
 
-def spawn_command(provider: SandboxProviderType) -> list[str]:
-    if provider != SandboxProviderType.HOST:
-        raise BrowserError(
-            "unsupported_provider",
-            "The workspace browser isn't available for Docker workspaces yet.",
-        )
+def spawn_command(provider: SandboxProviderType, sandbox_id: str) -> list[str]:
+    if provider == SandboxProviderType.DOCKER:
+        return [
+            "docker",
+            "exec",
+            "-i",
+            "-u",
+            "user",
+            "-e",
+            f"NODE_PATH={DOCKER_RUNTIME_DIR}/node_modules",
+            "-e",
+            f"PLAYWRIGHT_BROWSERS_PATH={DOCKER_RUNTIME_DIR}/ms-playwright",
+            f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{sandbox_id}",
+            "node",
+            DOCKER_WORKER_PATH,
+        ]
     prefix = ["gosu", BROWSER_USER] if _browser_user() is not None else []
     node = shutil.which("node")
     if node is None:
@@ -102,6 +128,24 @@ def clear_stale_lock(profile: Path) -> None:
     for name in LOCK_FILES:
         with suppress(FileNotFoundError):
             (profile / name).unlink()
+
+
+async def prepare_launch(provider: SandboxProviderType, sandbox_id: str) -> str:
+    if provider == SandboxProviderType.HOST:
+        profile = profile_dir(sandbox_id)
+        clear_stale_lock(profile)
+        return str(profile)
+    docker = SandboxProvider.create_provider(provider)
+    assert isinstance(docker, LocalDockerProvider)
+    try:
+        await docker.write_tmp_file(
+            sandbox_id, DOCKER_WORKER_NAME, WORKER_SCRIPT.read_bytes()
+        )
+    except SandboxException as error:
+        raise BrowserError("browser_unavailable", str(error)) from None
+    finally:
+        await docker.cleanup()
+    return DOCKER_PROFILE_DIR
 
 
 def validate_url(url: str) -> str:

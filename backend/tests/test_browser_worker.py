@@ -169,8 +169,11 @@ async def real_worker(
     profile = launch.profile_dir("real-worker")
     events: list[dict[str, Any]] = []
     worker = await BrowserWorker.spawn(
-        launch.spawn_command(SandboxProviderType.HOST),
+        launch.spawn_command(SandboxProviderType.HOST, "real-worker"),
         env=None,
+        runtime_missing_message=launch.RUNTIME_MISSING_MESSAGES[
+            SandboxProviderType.HOST
+        ],
         on_event=lambda _worker, event: events.append(event),
         on_exit=lambda _worker: None,
     )

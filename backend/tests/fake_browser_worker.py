@@ -13,6 +13,7 @@ from typing import Any
 # plus the steps of held actions, to FAKE_BROWSER_LOG. Run with `install`, it is
 # the Chromium installer the worker names, creating FAKE_BROWSER_CHROMIUM once
 # FAKE_BROWSER_GATE exists, or failing when FAKE_BROWSER_INSTALL_FAILS is set.
+# With FAKE_BROWSER_PLAYWRIGHT_MISSING set, its hello reports playwright_missing.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
 CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
@@ -152,6 +153,9 @@ def install() -> None:
 
 
 async def main() -> None:
+    if os.environ.get("FAKE_BROWSER_PLAYWRIGHT_MISSING"):
+        write({"event": "hello", "error": "playwright_missing"})
+        return
     write(
         {
             "event": "hello",

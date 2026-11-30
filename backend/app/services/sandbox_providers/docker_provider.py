@@ -521,6 +521,11 @@ class LocalDockerProvider(SandboxProvider):
             await container.put_archive("/tmp", tar)
             return posixpath.join("/tmp", filename)
 
+    async def write_tmp_file(self, sandbox_id: str, name: str, content: bytes) -> None:
+        async with self._docker_operation("write file in Docker sandbox"):
+            container = await self._get_container(sandbox_id)
+            await container.put_archive("/tmp", self._build_file_tar(name, content))
+
     async def _read_exec_stdout(
         self, sandbox_id: str, cmd: list[str], path: str
     ) -> bytes:
