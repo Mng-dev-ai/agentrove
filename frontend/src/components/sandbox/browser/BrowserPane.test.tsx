@@ -194,6 +194,22 @@ describe('BrowserPane', () => {
     expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
   });
 
+  it('sends a pending wheel before a key pressed in the same animation frame', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+
+    fireEvent.wheel(canvas, { deltaY: 10 });
+    fireEvent.keyDown(canvas, { key: 'a', code: 'KeyA', keyCode: 65 });
+
+    expect(
+      ws
+        .sentMessages()
+        .map((message) => (message as { type: string }).type)
+        .filter((type) => type === 'wheel' || type === 'key'),
+    ).toEqual(['wheel', 'key']);
+  });
+
   it('reports a hidden document as an invisible view and a visible one again', async () => {
     vi.stubGlobal('ResizeObserver', SizedResizeObserver);
     const ws = await connect();

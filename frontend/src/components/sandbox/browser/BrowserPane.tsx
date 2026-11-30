@@ -339,13 +339,16 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     if (e.defaultPrevented || !live || e.nativeEvent.isComposing) return;
     if (isPasteChord(e, IS_MAC_PLATFORM)) return;
     e.preventDefault();
+    flushWheel();
     send(keyMessage(action, e, IS_MAC_PLATFORM));
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
-    if (live && text) send({ type: 'text', text });
+    if (!live || !text) return;
+    flushWheel();
+    send({ type: 'text', text });
   };
 
   const navigate = (url: string) => {
