@@ -1,4 +1,4 @@
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, FiniteFloat
 
@@ -7,151 +7,86 @@ Ref = Annotated[str, Field(min_length=1, max_length=64)]
 Url = Annotated[str, Field(min_length=1, max_length=8192)]
 
 
-class EmptyArgs(BaseModel):
-    pass
-
-
-class NavigateArgs(BaseModel):
+class NavigateAction(BaseModel):
+    action: Literal["navigate"]
     url: Url
 
 
-class ClickArgs(BaseModel):
+class PageAction(BaseModel):
+    action: Literal["snapshot", "screenshot", "back"]
+
+
+class ClickAction(BaseModel):
+    action: Literal["click"]
     ref: Ref
     double: bool = False
 
 
-class TypeArgs(BaseModel):
+class TypeAction(BaseModel):
+    action: Literal["type"]
     ref: Ref
     text: str
     submit: bool = False
 
 
-class PressKeyArgs(BaseModel):
+class PressKeyAction(BaseModel):
+    action: Literal["press_key"]
     key: Annotated[str, Field(min_length=1, max_length=64)]
 
 
-class ScrollArgs(BaseModel):
+class ScrollAction(BaseModel):
+    action: Literal["scroll"]
     dy: int
 
 
-class SelectArgs(BaseModel):
+class SelectAction(BaseModel):
+    action: Literal["select"]
     ref: Ref
     values: Annotated[list[str], Field(min_length=1)]
 
 
-class DialogArgs(BaseModel):
+class TabNewAction(BaseModel):
+    action: Literal["tab_new"]
+    url: Url | None = None
+
+
+class TabAction(BaseModel):
+    action: Literal["tab_select", "tab_close"]
+    tab: Annotated[str, Field(min_length=1)]
+
+
+class DialogAction(BaseModel):
+    action: Literal["dialog"]
     accept: bool
     text: str | None = None
 
 
-class WaitForArgs(BaseModel):
+class WaitForAction(BaseModel):
+    action: Literal["wait_for"]
     text: str | None = None
     seconds: Annotated[float, Field(gt=0, le=30)] = 10.0
 
 
-class ConsoleArgs(BaseModel):
+class ConsoleAction(BaseModel):
+    action: Literal["console"]
     clear: bool = False
 
 
-class TabsList(BaseModel):
-    action: Literal["list"]
-
-
-class TabsSelect(BaseModel):
-    action: Literal["select", "close"]
-    tab: Annotated[str, Field(min_length=1)]
-
-
-class TabsNew(BaseModel):
-    action: Literal["new"]
-    url: Url | None = None
-
-
-class BrowserNavigate(BaseModel):
-    action: Literal["navigate"]
-    args: NavigateArgs
-
-
-class BrowserNoArgs(BaseModel):
-    action: Literal["snapshot", "screenshot", "back"]
-    args: EmptyArgs = Field(default_factory=EmptyArgs)
-
-
-class BrowserClick(BaseModel):
-    action: Literal["click"]
-    args: ClickArgs
-
-
-class BrowserType(BaseModel):
-    action: Literal["type"]
-    args: TypeArgs
-
-
-class BrowserPressKey(BaseModel):
-    action: Literal["press_key"]
-    args: PressKeyArgs
-
-
-class BrowserScroll(BaseModel):
-    action: Literal["scroll"]
-    args: ScrollArgs
-
-
-class BrowserSelect(BaseModel):
-    action: Literal["select"]
-    args: SelectArgs
-
-
-class BrowserTabs(BaseModel):
-    action: Literal["tabs"]
-    args: Annotated[TabsList | TabsSelect | TabsNew, Field(discriminator="action")]
-
-
-class BrowserDialog(BaseModel):
-    action: Literal["dialog"]
-    args: DialogArgs
-
-
-class BrowserWaitFor(BaseModel):
-    action: Literal["wait_for"]
-    args: WaitForArgs = Field(default_factory=WaitForArgs)
-
-
-class BrowserConsole(BaseModel):
-    action: Literal["console"]
-    args: ConsoleArgs = Field(default_factory=ConsoleArgs)
-
-
 BrowserActionRequest = Annotated[
-    BrowserNavigate
-    | BrowserNoArgs
-    | BrowserClick
-    | BrowserType
-    | BrowserPressKey
-    | BrowserScroll
-    | BrowserSelect
-    | BrowserTabs
-    | BrowserDialog
-    | BrowserWaitFor
-    | BrowserConsole,
+    NavigateAction
+    | PageAction
+    | ClickAction
+    | TypeAction
+    | PressKeyAction
+    | ScrollAction
+    | SelectAction
+    | TabNewAction
+    | TabAction
+    | DialogAction
+    | WaitForAction
+    | ConsoleAction,
     Field(discriminator="action"),
 ]
-
-
-class BrowserErrorBody(BaseModel):
-    code: str
-    message: str
-
-
-class BrowserActionResult(BaseModel):
-    result: dict[str, Any]
-
-
-class BrowserActionFailure(BaseModel):
-    error: BrowserErrorBody
-
-
-BrowserActionResponse = BrowserActionResult | BrowserActionFailure
 
 
 class ViewMessage(BaseModel):
@@ -215,7 +150,6 @@ class TabMessage(BaseModel):
 
 class TabNewMessage(BaseModel):
     type: Literal["tab_new"]
-    url: Url | None = None
 
 
 class DialogMessage(BaseModel):

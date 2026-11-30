@@ -143,7 +143,7 @@ async def browser_call(
 ) -> httpx.Response:
     return await client.post(
         "/api/v1/chat/browser",
-        json={"action": action, "args": args},
+        json={"action": action, **args},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -820,13 +820,10 @@ async def test_blocked_urls_never_reach_the_worker(
 ) -> None:
     browser_socket, task = await open_viewer(setup, visible=True)
     browser_socket.push({"type": "navigate", "url": FILE_URL})
-    browser_socket.push({"type": "tab_new", "url": FILE_URL})
-    await wait_until(lambda: len(browser_socket.messages("error")) == 2)
+    await wait_until(lambda: browser_socket.messages("error"))
 
     navigate = await agent_call(client, setup.agent_token(), "navigate", url=FILE_URL)
-    new_tab = await agent_call(
-        client, setup.agent_token(), "tabs", action="new", url=FILE_URL
-    )
+    new_tab = await agent_call(client, setup.agent_token(), "tab_new", url=FILE_URL)
     await close_viewer(browser_socket, task)
 
     assert {m["code"] for m in browser_socket.messages("error")} == {

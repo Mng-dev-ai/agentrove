@@ -313,7 +313,7 @@ class AgentroveClient:
 
     async def browser(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
         body = await self._request_object(
-            "POST", "/chat/browser", json={"action": action, "args": args}
+            "POST", "/chat/browser", json={"action": action, **args}
         )
         if "error" in body:
             raise AgentroveError(body["error"]["message"])

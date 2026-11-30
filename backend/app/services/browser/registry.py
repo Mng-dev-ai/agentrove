@@ -21,31 +21,29 @@ from app.core.config import get_settings
 from app.models.schemas.browser import (
     BrowserActionRequest,
     BrowserClientMessage,
-    BrowserClick,
-    BrowserConsole,
-    BrowserDialog,
-    BrowserNavigate,
-    BrowserNoArgs,
-    BrowserPressKey,
-    BrowserScroll,
-    BrowserSelect,
-    BrowserTabs,
-    BrowserType,
-    BrowserWaitFor,
+    ClickAction,
+    ConsoleAction,
     ControlMessage,
+    DialogAction,
     DialogMessage,
     FrameAckMessage,
     HistoryMessage,
     KeyMessage,
     MouseMessage,
+    NavigateAction,
     NavigateMessage,
+    PageAction,
+    PressKeyAction,
+    ScrollAction,
+    SelectAction,
+    TabAction,
     TabMessage,
+    TabNewAction,
     TabNewMessage,
-    TabsList,
-    TabsNew,
-    TabsSelect,
     TextMessage,
+    TypeAction,
     ViewMessage,
+    WaitForAction,
     WheelMessage,
 )
 from app.services.browser.control import (
@@ -286,9 +284,8 @@ class BrowserSandbox:
                 await self.user_input(
                     viewer, {"op": "tab", "action": action, "tab": tab}
                 )
-            case TabNewMessage(url=url):
-                fields = {"url": validate_url(url)} if url else {}
-                await self.user_input(viewer, {"op": "tab", "action": "new", **fields})
+            case TabNewMessage():
+                await self.user_input(viewer, {"op": "tab", "action": "new"})
             case DialogMessage(accept=accept, text=text):
                 await self.user_input(
                     viewer, {"op": "dialog", "accept": accept, "text": text}
@@ -497,61 +494,48 @@ class BrowserSandbox:
         self, agent: AgentRef, request: BrowserActionRequest
     ) -> dict[str, Any]:
         self.touch()
+        fields = request.model_dump(exclude={"action"})
         match request:
-            case BrowserNavigate(args=args):
+            case NavigateAction(url=url):
                 await self.control.submit_agent(
-                    agent, {"op": "navigate", "url": validate_url(args.url)}
+                    agent, {"op": "navigate", "url": validate_url(url)}
                 )
                 await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
-            case BrowserNoArgs(action="snapshot"):
-                pass
-            case BrowserNoArgs(action="screenshot"):
+            case PageAction(action="screenshot"):
                 return await self.read({"op": "screenshot"})
-            case BrowserNoArgs(action="back"):
+            case PageAction(action="back"):
                 await self.control.submit_agent(agent, {"op": "back"})
-            case BrowserClick(args=args):
-                await self._act(agent, "click", ref=args.ref, double=args.double)
-            case BrowserType(args=args):
-                await self._act(
-                    agent, "type", ref=args.ref, text=args.text, submit=args.submit
+            case (
+                ClickAction()
+                | TypeAction()
+                | PressKeyAction()
+                | ScrollAction()
+                | SelectAction()
+            ):
+                await self.control.submit_agent(
+                    agent, {"op": "act", "kind": request.action, **fields}
                 )
-            case BrowserPressKey(args=args):
-                await self._act(agent, "press", key=args.key)
-            case BrowserScroll(args=args):
-                await self._act(agent, "scroll", dy=args.dy)
-            case BrowserSelect(args=args):
-                await self._act(agent, "select", ref=args.ref, values=args.values)
-            case BrowserTabs(args=TabsList()):
-                pass
-            case BrowserTabs(args=TabsNew(url=None)):
+            case TabNewAction(url=None):
                 await self.control.submit_agent(agent, {"op": "tab", "action": "new"})
-            case BrowserTabs(args=TabsNew(url=str(url))):
+            case TabNewAction(url=str(url)):
                 await self.control.submit_agent(
                     agent, {"op": "tab", "action": "new", "url": validate_url(url)}
                 )
                 await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
-            case BrowserTabs(args=TabsSelect(action=action, tab=tab)):
+            case TabAction(action=action, tab=tab):
                 await self.control.submit_agent(
-                    agent, {"op": "tab", "action": action, "tab": tab}
+                    agent,
+                    {"op": "tab", "action": action.removeprefix("tab_"), "tab": tab},
                 )
-            case BrowserDialog(args=args):
-                await self.control.submit_agent(
-                    agent, {"op": "dialog", "accept": args.accept, "text": args.text}
-                )
-            case BrowserWaitFor(args=args):
+            case DialogAction():
+                await self.control.submit_agent(agent, {"op": "dialog", **fields})
+            case WaitForAction(text=text, seconds=seconds):
                 await self.read(
-                    {
-                        "op": "wait_for",
-                        "text": args.text,
-                        "timeout_ms": int(args.seconds * 1000),
-                    }
+                    {"op": "wait_for", "text": text, "timeout_ms": int(seconds * 1000)}
                 )
-            case BrowserConsole(args=args):
-                return await self.read({"op": "console", "clear": args.clear})
+            case ConsoleAction():
+                return await self.read({"op": "console", **fields})
         return await self.read({"op": "snapshot"})
-
-    async def _act(self, agent: AgentRef, kind: str, **fields: Any) -> None:
-        await self.control.submit_agent(agent, {"op": "act", "kind": kind, **fields})
 
 
 class BrowserRegistry:
@@ -566,15 +550,6 @@ class BrowserRegistry:
                 sandbox_id, provider, self._installer
             )
         return sandbox
-
-    async def agent_action(
-        self,
-        sandbox_id: str,
-        provider: SandboxProviderType,
-        agent: AgentRef,
-        request: BrowserActionRequest,
-    ) -> dict[str, Any]:
-        return await self.sandbox(sandbox_id, provider).agent_action(agent, request)
 
     async def terminate_for_sandbox(self, sandbox_id: str) -> None:
         sandbox = self._sandboxes.pop(sandbox_id, None)

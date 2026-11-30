@@ -61,13 +61,7 @@ from app.models.schemas.chat import (
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
-from app.models.schemas.browser import (
-    BrowserActionFailure,
-    BrowserActionRequest,
-    BrowserActionResponse,
-    BrowserActionResult,
-    BrowserErrorBody,
-)
+from app.models.schemas.browser import BrowserActionRequest
 from app.models.schemas.sandbox import (
     GitCommandResponse,
 )
@@ -756,12 +750,12 @@ async def attach_sandbox_file_to_current_message(
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 
-@router.post("/browser", response_model=BrowserActionResponse)
+@router.post("/browser")
 async def browser_action(
     request: BrowserActionRequest = Body(),
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
-) -> BrowserActionResult | BrowserActionFailure:
+) -> dict[str, Any]:
     if current_user.agent_chat_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -785,15 +779,15 @@ async def browser_action(
             detail="Chat not found or access denied",
         )
     try:
-        result = await browser_registry.agent_action(
-            chat.sandbox_id,
-            SandboxProviderType(chat.sandbox_provider),
-            AgentRef(chat_id=str(chat.id), title=chat.title),
-            request,
+        sandbox = browser_registry.sandbox(
+            chat.sandbox_id, SandboxProviderType(chat.sandbox_provider)
+        )
+        result = await sandbox.agent_action(
+            AgentRef(chat_id=str(chat.id), title=chat.title), request
         )
     except BrowserError as error:
-        return BrowserActionFailure(error=BrowserErrorBody(**error.body()))
-    return BrowserActionResult(result=result)
+        return {"error": error.body()}
+    return {"result": result}
 
 
 @router.post(

@@ -345,7 +345,7 @@ class Browser {
   async act(request, signal) {
     const page = this.page();
     const kind = request.kind;
-    if (kind === 'press') {
+    if (kind === 'press_key') {
       await page.keyboard.press(request.key);
       return {};
     }
