@@ -83,6 +83,14 @@ MUTATION_TIMEOUT_SECONDS = 35.0
 SCREENCAST_TIMEOUT_SECONDS = 5.0
 CANCEL_TIMEOUT_SECONDS = 2.0
 DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
+EMPTY_PAGE: dict[str, Any] = {
+    "tabs": [],
+    "url": "",
+    "title": "",
+    "loading": False,
+    "viewport": DEFAULT_VIEWPORT,
+    "dialog": None,
+}
 SCREENCAST_QUALITY = 60
 
 BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
@@ -168,12 +176,8 @@ class BrowserSandbox:
         self.error: BrowserError | None = None
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
-        self.tabs: list[dict[str, Any]] = []
-        self.active_tab: str | None = None
-        self.loading = False
-        self.viewport = dict(DEFAULT_VIEWPORT)
+        self.page = dict(EMPTY_PAGE)
         self.wanted_viewport = dict(DEFAULT_VIEWPORT)
-        self.dialog: dict[str, Any] | None = None
         self.last_activity = time.monotonic()
         self._screencast = False
         self._closed = False
@@ -190,22 +194,21 @@ class BrowserSandbox:
         self.last_activity = time.monotonic()
 
     def state_message(self) -> dict[str, Any]:
-        active = next((t for t in self.tabs if t["id"] == self.active_tab), None)
         agent = self.control.agent
         return {
             "type": WS_MSG_STATE,
             "status": self.status,
             "install_progress": self.install_progress,
-            "tabs": [{**t, "active": t["id"] == self.active_tab} for t in self.tabs],
-            "url": active["url"] if active else "",
-            "title": active["title"] if active else "",
-            "loading": self.loading,
-            "viewport": self.viewport,
+            "tabs": self.page["tabs"],
+            "url": self.page["url"],
+            "title": self.page["title"],
+            "loading": self.page["loading"],
+            "viewport": self.page["viewport"],
             "control": self.control.state,
             "agent_chat": (
                 {"id": agent.chat_id, "title": agent.title} if agent else None
             ),
-            "dialog": self.dialog,
+            "dialog": self.page["dialog"],
             "error": self.error.body() if self.error else None,
         }
 
@@ -247,7 +250,7 @@ class BrowserSandbox:
         if self.worker is None:
             self._spawn(self._start_quietly(viewer))
             return
-        if self.wanted_viewport != self.viewport:
+        if self.wanted_viewport != self.page["viewport"]:
             await self.user_input(
                 viewer, {"op": "viewport", **self.wanted_viewport}, passive=True
             )
@@ -324,7 +327,7 @@ class BrowserSandbox:
     async def _start_quietly(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
             await self.ensure_worker()
-            if viewer.visible and self.wanted_viewport != self.viewport:
+            if viewer.visible and self.wanted_viewport != self.page["viewport"]:
                 await self.user_input(
                     viewer, {"op": "viewport", **self.wanted_viewport}, passive=True
                 )
@@ -418,11 +421,7 @@ class BrowserSandbox:
                     viewer.offer_frame(self.latest_frame)
                 return
             case "state":
-                self.tabs = event["tabs"]
-                self.active_tab = event["active"]
-                self.loading = event["loading"]
-                self.viewport = event["viewport"]
-                self.dialog = event["dialog"]
+                self.page = {key: event[key] for key in EMPTY_PAGE}
         self.broadcast_state()
 
     def _on_exit(self, worker: BrowserWorker) -> None:
@@ -436,7 +435,7 @@ class BrowserSandbox:
     def _reset_page_state(self) -> None:
         self._screencast = False
         self.latest_frame = None
-        self.tabs, self.active_tab, self.loading, self.dialog = [], None, False, None
+        self.page = {**EMPTY_PAGE, "viewport": self.page["viewport"]}
 
     async def _sync_screencast(self) -> None:
         wanted = any(viewer.visible for viewer in self.viewers)
@@ -507,16 +506,16 @@ class BrowserSandbox:
         self.touch()
         match request:
             case BrowserNavigate(args=args):
-                await self._agent_mutation(
+                await self.control.submit_agent(
                     agent, {"op": "navigate", "url": validate_url(args.url)}
                 )
                 await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
             case BrowserNoArgs(action="snapshot"):
                 pass
             case BrowserNoArgs(action="screenshot"):
-                return await self._screenshot()
+                return await self.read({"op": "screenshot"})
             case BrowserNoArgs(action="back"):
-                await self._agent_mutation(agent, {"op": "back"})
+                await self.control.submit_agent(agent, {"op": "back"})
             case BrowserClick(args=args):
                 await self._act(agent, "click", ref=args.ref, double=args.double)
             case BrowserType(args=args):
@@ -532,18 +531,18 @@ class BrowserSandbox:
             case BrowserTabs(args=TabsList()):
                 pass
             case BrowserTabs(args=TabsNew(url=None)):
-                await self._agent_mutation(agent, {"op": "tab", "action": "new"})
+                await self.control.submit_agent(agent, {"op": "tab", "action": "new"})
             case BrowserTabs(args=TabsNew(url=str(url))):
-                await self._agent_mutation(
+                await self.control.submit_agent(
                     agent, {"op": "tab", "action": "new", "url": validate_url(url)}
                 )
                 await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
             case BrowserTabs(args=TabsSelect(action=action, tab=tab)):
-                await self._agent_mutation(
+                await self.control.submit_agent(
                     agent, {"op": "tab", "action": action, "tab": tab}
                 )
             case BrowserDialog(args=args):
-                await self._agent_mutation(
+                await self.control.submit_agent(
                     agent, {"op": "dialog", "accept": args.accept, "text": args.text}
                 )
             case BrowserWaitFor(args=args):
@@ -556,46 +555,10 @@ class BrowserSandbox:
                 )
             case BrowserConsole(args=args):
                 return await self.read({"op": "console", "clear": args.clear})
-        return await self._page_state()
+        return await self.read({"op": "snapshot"})
 
     async def _act(self, agent: AgentRef, kind: str, **fields: Any) -> None:
-        await self._agent_mutation(agent, {"op": "act", "kind": kind, **fields})
-
-    async def _agent_mutation(self, agent: AgentRef, op: dict[str, Any]) -> None:
-        if self.dialog is not None and op["op"] not in ("dialog", "tab"):
-            raise BrowserError(
-                "dialog_open",
-                f"A page dialog is open: '{self.dialog['message']}'. Answer it "
-                "with browser_dialog.",
-            )
-        await self.control.submit_agent(agent, op)
-
-    async def _screenshot(self) -> dict[str, Any]:
-        shot = await self.read({"op": "screenshot"})
-        active = self._active_tab()
-        return {**shot, "url": active["url"], "title": active["title"]}
-
-    def _active_tab(self) -> dict[str, Any]:
-        return next(
-            (t for t in self.tabs if t["id"] == self.active_tab),
-            {"id": self.active_tab, "url": "", "title": ""},
-        )
-
-    async def _page_state(self) -> dict[str, Any]:
-        try:
-            page = await self.read({"op": "snapshot"})
-        except BrowserError as error:
-            if error.code != "dialog_open":
-                raise
-            active = self._active_tab()
-            page = {
-                "tab": active["id"],
-                "url": active["url"],
-                "title": active["title"],
-                "snapshot": None,
-            }
-        state = self.state_message()
-        return {**page, "tabs": state["tabs"], "dialog": state["dialog"]}
+        await self.control.submit_agent(agent, {"op": "act", "kind": kind, **fields})
 
 
 class BrowserRegistry:

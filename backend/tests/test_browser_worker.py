@@ -168,7 +168,7 @@ async def test_a_popup_becomes_the_active_tab(real_worker: RealWorker) -> None:
     )
     deadline = time.monotonic() + 5
     while not any(
-        len(e["tabs"]) == 2 and e["active"] == e["tabs"][1]["id"]
+        len(e["tabs"]) == 2 and e["tab"] == e["tabs"][1]["id"]
         for e in real_worker.events
         if e["event"] == "state"
     ):
@@ -252,7 +252,7 @@ async def test_dialog_state_follows_the_active_tab(real_worker: RealWorker) -> N
     await real_worker.worker.request({"op": "tab", "action": "select", "tab": first})
     await real_worker.state(
         lambda state: (
-            state["active"] == first
+            state["tab"] == first
             and state["dialog"] == {"kind": "alert", "message": "hi", "default": ""}
         )
     )

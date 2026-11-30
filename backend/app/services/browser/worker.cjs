@@ -202,16 +202,26 @@ class Browser {
     }
   }
 
-  sendState() {
+  // Built from cached titles, so it never evaluates in a page that a dialog blocks.
+  pageState() {
     const active = this.tabs.get(this.active);
     const dialog = active?.agentrove.dialog;
+    return {
+      tab: this.active,
+      url: active ? active.url() : '',
+      title: active ? active.agentrove.title : '',
+      tabs: [...this.tabs].map(([id, page]) => ({ id, url: page.url(), title: page.agentrove.title, active: id === this.active })),
+      dialog: dialog ? { kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() } : null,
+    };
+  }
+
+  sendState() {
+    const active = this.tabs.get(this.active);
     writeLine({
       event: 'state',
-      tabs: [...this.tabs].map(([id, page]) => ({ id, url: page.url(), title: page.agentrove.title })),
-      active: this.active,
+      ...this.pageState(),
       loading: active ? active.agentrove.loading : false,
       viewport: this.viewport,
-      dialog: dialog ? { kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() } : null,
     });
   }
 
@@ -309,7 +319,7 @@ class Browser {
       case 'screenshot': {
         const page = this.pageWithoutDialog();
         const data = await page.screenshot({ type: 'jpeg', quality: 70, timeout: ACTION_TIMEOUT_MS });
-        return { jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
+        return { ...this.pageState(), jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
       }
       case 'console': {
         const buffer = this.page().agentrove;
@@ -453,13 +463,13 @@ class Browser {
 
   async snapshot() {
     const page = this.page();
-    const base = { tab: this.active, url: page.url(), title: await page.title().catch(() => '') };
-    if (page.agentrove.dialog) throw dialogOpen(page);
+    if (page.agentrove.dialog) return { ...this.pageState(), snapshot: null };
+    const title = await page.title().catch(() => '');
     let snapshot = await page.ariaSnapshot({ mode: 'ai', timeout: ACTION_TIMEOUT_MS });
     if (snapshot.length > SNAPSHOT_LIMIT) {
       snapshot = `${snapshot.slice(0, SNAPSHOT_LIMIT)}\n[snapshot cut at ${SNAPSHOT_LIMIT} characters]`;
     }
-    return { ...base, snapshot };
+    return { ...this.pageState(), title, snapshot };
   }
 }
 

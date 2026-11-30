@@ -37,15 +37,22 @@ class FakeBrowser:
         self.url = "about:blank"
         self.aborted: dict[int, asyncio.Event] = {}
 
+    def page_state(self) -> dict[str, Any]:
+        return {
+            "tab": "t1",
+            "url": self.url,
+            "title": "Fake",
+            "tabs": [{"id": "t1", "url": self.url, "title": "Fake", "active": True}],
+            "dialog": None,
+        }
+
     def state(self) -> None:
         write(
             {
                 "event": "state",
-                "tabs": [{"id": "t1", "url": self.url, "title": "Fake"}],
-                "active": "t1",
+                **self.page_state(),
                 "loading": False,
                 "viewport": VIEWPORT,
-                "dialog": None,
             }
         )
 
@@ -80,15 +87,15 @@ class FakeBrowser:
         if op == "act":
             return await self.act(request)
         if op == "snapshot":
-            return {
-                "tab": "t1",
-                "url": self.url,
-                "title": "Fake",
-                "snapshot": "- button [ref=e1]",
-            }
+            return {**self.page_state(), "snapshot": "- button [ref=e1]"}
         if op == "screenshot":
             data = base64.b64encode(b"\xff\xd8fake-jpeg").decode()
-            return {"jpeg_b64": data, "width": 1280, "height": 800}
+            return {
+                **self.page_state(),
+                "jpeg_b64": data,
+                "width": 1280,
+                "height": 800,
+            }
         if op == "console":
             return {
                 "entries": [
