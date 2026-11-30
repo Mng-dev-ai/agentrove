@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import clsx from 'clsx';
-import { Plus, X } from 'lucide-react';
-import { Button } from '@/components/ui/primitives/Button/Button';
+import { PaneTabStrip } from '@/components/ui/shared/PaneTabStrip/PaneTabStrip';
 import { TerminalTab } from '@/components/sandbox/terminal/TerminalTab/TerminalTab';
 import { terminalStorageKey } from '@/utils/terminal';
 import styles from './Container.module.scss';
@@ -143,41 +142,15 @@ export function Container({
 
   return (
     <div className={styles['terminal-container']}>
-      <div className={styles.tablist} role="tablist">
-        {terminals.map((terminal) => (
-          <Button
-            variant="unstyled"
-            key={terminal.id}
-            className={styles.tab}
-            onClick={() => setActiveTerminalId(terminal.id)}
-            role="tab"
-            aria-selected={activeTerminalId === terminal.id}
-          >
-            <span>{terminal.label}</span>
-            {terminals.length > 1 && (
-              <span
-                className={styles['tab-close']}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTerminal(terminal.id);
-                }}
-                role="button"
-                aria-label="Close terminal"
-              >
-                <X className={styles['tab-close-icon']} />
-              </span>
-            )}
-          </Button>
-        ))}
-        <Button
-          variant="unstyled"
-          className={styles['tab-add']}
-          onClick={addTerminal}
-          aria-label="Add new terminal"
-        >
-          <Plus className={styles['tab-add-icon']} />
-        </Button>
-      </div>
+      <PaneTabStrip
+        tabs={terminals}
+        activeId={activeTerminalId}
+        onSelect={setActiveTerminalId}
+        onClose={closeTerminal}
+        onAdd={addTerminal}
+        closeLabel="Close terminal"
+        addLabel="Add new terminal"
+      />
 
       <div className={styles.panels}>
         {terminals.map((terminal) => (

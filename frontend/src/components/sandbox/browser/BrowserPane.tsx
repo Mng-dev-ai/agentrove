@@ -8,10 +8,11 @@ import {
   type MouseEvent,
 } from 'react';
 import clsx from 'clsx';
-import { ArrowLeft, ArrowRight, Hand, Plus, Power, RotateCw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Hand, Power, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
+import { PaneTabStrip } from '@/components/ui/shared/PaneTabStrip/PaneTabStrip';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
@@ -326,44 +327,20 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
 
   return (
     <div className={styles.pane}>
-      <div className={styles.tablist} role="tablist">
-        {tabs.map((tab) => (
-          <Button
-            variant="unstyled"
-            key={tab.id}
-            className={styles.tab}
-            onClick={() => send({ type: 'tab_select', tab: tab.id })}
-            disabled={!live}
-            role="tab"
-            aria-selected={tab.active}
-            title={tab.title || tab.url}
-          >
-            <span className={styles['tab-label']}>{tab.title || tab.url || 'New tab'}</span>
-            {tabs.length > 1 && (
-              <span
-                className={styles['tab-close']}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  send({ type: 'tab_close', tab: tab.id });
-                }}
-                role="button"
-                aria-label="Close tab"
-              >
-                <X className={styles['tab-close-icon']} />
-              </span>
-            )}
-          </Button>
-        ))}
-        <Button
-          variant="unstyled"
-          className={styles['tab-add']}
-          onClick={() => send({ type: 'tab_new' })}
-          disabled={!live}
-          aria-label="New tab"
-        >
-          <Plus className={styles['tab-add-icon']} />
-        </Button>
-      </div>
+      <PaneTabStrip
+        tabs={tabs.map((tab) => ({
+          id: tab.id,
+          label: tab.title || tab.url || 'New tab',
+          title: tab.title || tab.url,
+        }))}
+        activeId={tabs.find((tab) => tab.active)?.id ?? null}
+        onSelect={(tab) => send({ type: 'tab_select', tab })}
+        onClose={(tab) => send({ type: 'tab_close', tab })}
+        onAdd={() => send({ type: 'tab_new' })}
+        closeLabel="Close tab"
+        addLabel="New tab"
+        disabled={!live}
+      />
 
       <div className={styles.toolbar}>
         <FloatingTooltip content="Back">
