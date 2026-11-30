@@ -17,17 +17,62 @@ const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
 const run = promisify(execFile);
+// Chromium's frozen user-agent platform strings; headless differs only by "HeadlessChrome".
+const USER_AGENT_SYSTEMS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', linux: 'X11; Linux x86_64' };
+const CLIENT_HINT_PLATFORMS = { darwin: 'macOS', linux: 'Linux' };
+// Chromium's GREASE brand inputs (components/embedder_support/user_agent_utils.cc).
+const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+const GREASE_VERSIONS = ['8', '99', '24'];
 
 function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
     try {
       const module = require(name);
-      return { module, installer: path.join(path.dirname(require.resolve(`${name}/package.json`)), 'cli.js') };
+      const root = path.dirname(require.resolve(`${name}/package.json`));
+      return { module, installer: path.join(root, 'cli.js'), chromiumVersion: chromiumVersion(root) };
     } catch (error) {
       if (error.code !== 'MODULE_NOT_FOUND') throw error;
     }
   }
   return null;
+}
+
+// The version of the Chromium build this Playwright launches, known before launching it.
+function chromiumVersion(root) {
+  const core = path.dirname(require.resolve('playwright-core/package.json', { paths: [root] }));
+  const { browsers } = JSON.parse(fs.readFileSync(path.join(core, 'browsers.json'), 'utf8'));
+  return browsers.find((browser) => browser.name === 'chromium').browserVersion;
+}
+
+function chromeUserAgent(version) {
+  const system = USER_AGENT_SYSTEMS[process.platform];
+  if (!system) return null;
+  return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version.split('.')[0]}.0.0.0 Safari/537.36`;
+}
+
+// The brands Chromium itself reports, with full versions: the launch user agent leaves the list empty.
+function fullVersionList(version) {
+  const major = Number(version.split('.')[0]);
+  const grease = {
+    brand: `Not${GREASE_CHARS[major % GREASE_CHARS.length]}A${GREASE_CHARS[(major + 1) % GREASE_CHARS.length]}Brand`,
+    version: `${GREASE_VERSIONS[major % GREASE_VERSIONS.length]}.0.0.0`,
+  };
+  const list = [];
+  list[major % 2] = grease;
+  list[(major + 1) % 2] = { brand: 'Chromium', version };
+  return list;
+}
+
+// Chromium reports macOS as major.minor.patch and Linux as an empty string.
+async function platformVersion() {
+  if (process.platform !== 'darwin') return '';
+  try {
+    const { stdout } = await run('sw_vers', ['-productVersion'], { timeout: DEFAULTS_TIMEOUT_MS });
+    return [...stdout.trim().split('.'), '0', '0'].slice(0, 3).join('.');
+  } catch (error) {
+    process.stderr.write(`user agent: can't read the macOS version: ${error.message}\n`);
+    return '';
+  }
 }
 
 // Playwright writes INSTALLATION_COMPLETE into the browser directory only once a download is fully extracted.
@@ -105,8 +150,10 @@ class OpError extends Error {
 }
 
 class Browser {
-  constructor(chromium) {
+  constructor(chromium, chromiumVersion) {
     this.chromium = chromium;
+    this.chromiumVersion = chromiumVersion;
+    this.identity = null;
     this.context = null;
     this.tabs = new Map();
     this.tabIds = new WeakMap();
@@ -135,11 +182,28 @@ class Browser {
   async start({ profile_dir, viewport }) {
     this.viewport = clampViewport(viewport || this.viewport);
     if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
+    // The user's own browser: sites block HeadlessChrome and navigator.webdriver as bots.
+    const userAgent = chromeUserAgent(this.chromiumVersion);
+    this.identity = userAgent && {
+      userAgent,
+      userAgentMetadata: {
+        fullVersionList: fullVersionList(this.chromiumVersion),
+        platform: CLIENT_HINT_PLATFORMS[process.platform],
+        platformVersion: await platformVersion(),
+        architecture: process.arch.startsWith('arm') ? 'arm' : 'x86',
+        bitness: '64',
+        model: '',
+        mobile: false,
+        wow64: false,
+      },
+    };
     this.context = await this.chromium.launchPersistentContext(profile_dir, {
       headless: true,
       channel: 'chromium',
       chromiumSandbox: true,
       viewport: this.viewport,
+      // A page's override never reaches shared or service workers, so the browser itself names Chrome.
+      args: ['--disable-blink-features=AutomationControlled', ...(userAgent ? [`--user-agent=${userAgent}`] : [])],
     });
     this.context.on('close', () => this.onClose());
     this.context.on('page', (page) => {
@@ -149,6 +213,7 @@ class Browser {
     for (const page of this.context.pages()) this.register(page);
     if (this.tabs.size === 0) await this.context.newPage();
     else this.activate([...this.tabs.keys()][0]);
+    await Promise.all([...this.tabs.values()].map((page) => page.agentrove.presented));
     return {};
   }
 
@@ -158,7 +223,11 @@ class Browser {
     this.tabIds.set(page, id);
     this.tabs.set(id, page);
     const cdp = this.context.newCDPSession(page);
-    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, title: '' };
+    // A popup's first document commits before this lands and keeps empty high-entropy client hints.
+    const presented = this.identity
+      ? cdp.then((session) => session.send('Emulation.setUserAgentOverride', this.identity)).catch((error) => process.stderr.write(`user agent: ${error}\n`))
+      : Promise.resolve();
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, presented, title: '' };
     this.watchLoading(page).catch((error) => process.stderr.write(`loading: ${error}\n`));
     page.on('framenavigated', (frame) => {
       if (frame === page.mainFrame()) this.queueState();
@@ -446,6 +515,7 @@ class Browser {
       await page.close();
     } else {
       const page = await this.context.newPage();
+      await page.agentrove.presented;
       if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
     }
     return {};
@@ -545,7 +615,7 @@ function main() {
     chromium_installed: chromiumInstalled(playwright.module.chromium),
     installer: playwright.installer,
   });
-  const browser = new Browser(playwright.module.chromium);
+  const browser = new Browser(playwright.module.chromium, playwright.chromiumVersion);
   let closing = false;
   browser.onClose = () => shutdown(1);
 

@@ -4,9 +4,11 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -89,6 +91,47 @@ CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 """
+
+SIGNALS_PAGE = b"""<!doctype html><title>Signals</title>
+<button onclick="window.open('/popup')">Popup</button>
+<script>
+const data = navigator.userAgentData;
+data.getHighEntropyValues(['fullVersionList']).then(({fullVersionList}) =>
+  fetch('/report', {method: 'POST', body: JSON.stringify({
+    userAgent: navigator.userAgent,
+    brands: data.brands.map((brand) => brand.brand),
+    fullVersionList: fullVersionList.map((brand) => brand.brand),
+    webdriver: navigator.webdriver,
+  })}));
+if (location.pathname === '/') new SharedWorker('/worker.js');
+</script>"""
+
+SIGNALS_WORKER = b"""fetch('/report', {method: 'POST', body: JSON.stringify({
+  userAgent: navigator.userAgent,
+})});"""
+
+
+class SignalsHandler(BaseHTTPRequestHandler):
+    reports: list[dict[str, Any]] = []
+
+    def do_GET(self) -> None:
+        worker = self.path == "/worker.js"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/javascript" if worker else "text/html")
+        self.end_headers()
+        self.wfile.write(SIGNALS_WORKER if worker else SIGNALS_PAGE)
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.reports.append(
+            {"path": self.headers["Referer"], "header": self.headers["User-Agent"]}
+            | json.loads(body)
+        )
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
 
 
 def ref_of(snapshot: str, element: str) -> str:
@@ -349,3 +392,35 @@ async def test_app_nap_bundle_id_comes_from_the_executables_app_bundle() -> None
     ).stdout
 
     assert json.loads(output) == [app, None, "com.google.chrome.for.testing"]
+
+
+async def test_tabs_and_popups_present_as_ordinary_chrome(
+    real_worker: RealWorker,
+) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SignalsHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    SignalsHandler.reports = []
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        await real_worker.worker.request({"op": "navigate", "url": f"{base}/"})
+        await real_worker.worker.request({"op": "wait_load", "timeout_ms": 5000})
+        snapshot = await real_worker.worker.request({"op": "snapshot"})
+        await real_worker.click(ref_of(str(snapshot["snapshot"]), 'button "Popup"'))
+        deadline = time.monotonic() + 5
+        while len(SignalsHandler.reports) < 3:
+            assert time.monotonic() < deadline, SignalsHandler.reports
+            await asyncio.sleep(0.05)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    reports = {report["path"]: report for report in SignalsHandler.reports}
+    assert sorted(reports) == [f"{base}/", f"{base}/popup", f"{base}/worker.js"]
+    for report in reports.values():
+        assert "Headless" not in report["header"]
+        assert "Headless" not in report["userAgent"]
+    for page in (reports[f"{base}/"], reports[f"{base}/popup"]):
+        assert not any("Headless" in brand for brand in page["brands"])
+        assert page["webdriver"] is False
+    first = reports[f"{base}/"]
+    assert first["fullVersionList"] == first["brands"]
