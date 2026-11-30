@@ -42,6 +42,7 @@ class FakeBrowser:
                 "active": "t1",
                 "loading": False,
                 "viewport": VIEWPORT,
+                "dialog": None,
             }
         )
 

@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,6 +52,26 @@ class RealWorker:
         await self.worker.request({"op": "wait_load", "timeout_ms": 5000})
         snapshot = await self.worker.request({"op": "snapshot"})
         return str(snapshot["snapshot"])
+
+    async def click(self, ref: str, timeout: float | None = None) -> None:
+        await self.worker.request(
+            {"op": "act", "kind": "click", "ref": ref}, timeout=timeout
+        )
+
+    async def state(self, predicate: Callable[[dict[str, Any]], bool]) -> None:
+        deadline = time.monotonic() + 5
+        while not (
+            (states := [e for e in self.events if e["event"] == "state"])
+            and predicate(states[-1])
+        ):
+            assert time.monotonic() < deadline, self.events
+            await asyncio.sleep(0.05)
+
+
+ALERT_PAGE = (
+    "<button onclick=\"alert('hi')\">Alert</button>"
+    "<button onclick=\"document.title='clicked'\">Go</button>"
+)
 
 
 def ref_of(snapshot: str, element: str) -> str:
@@ -182,3 +202,57 @@ async def test_closing_stdin_ends_the_worker_and_chromium(
     await asyncio.wait_for(real_worker.process.wait(), 5)
 
     assert live_processes_using(real_worker.profile) == []
+
+
+async def test_ops_on_a_page_with_an_open_dialog_fail_fast(
+    real_worker: RealWorker,
+) -> None:
+    snapshot = await real_worker.open(ALERT_PAGE)
+    go = ref_of(snapshot, 'button "Go"')
+    await real_worker.click(ref_of(snapshot, 'button "Alert"'))
+
+    errors = []
+    for op in (
+        {"op": "act", "kind": "click", "ref": go},
+        {"op": "navigate", "url": "about:blank"},
+    ):
+        with pytest.raises(BrowserError) as error:
+            await real_worker.worker.request(op, timeout=1)
+        errors.append(error.value.code)
+    await real_worker.worker.request(
+        {"op": "viewport", "width": 700, "height": 500}, timeout=1
+    )
+    await real_worker.worker.request({"op": "dialog", "accept": True})
+    await real_worker.click(go)
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert errors == ["dialog_open", "dialog_open"]
+    assert after["title"] == "clicked"
+
+
+async def test_dialog_state_follows_the_active_tab(real_worker: RealWorker) -> None:
+    snapshot = await real_worker.open(ALERT_PAGE)
+    await real_worker.click(ref_of(snapshot, 'button "Alert"'))
+    await real_worker.state(lambda state: state["dialog"] is not None)
+    [first] = [tab["id"] for tab in real_worker.events[-1]["tabs"]]
+
+    await real_worker.worker.request({"op": "tab", "action": "new"})
+    await real_worker.state(
+        lambda state: len(state["tabs"]) == 2 and state["dialog"] is None
+    )
+    other = await real_worker.open(ALERT_PAGE)
+    await real_worker.click(ref_of(other, 'button "Go"'), timeout=1)
+    clicked = await real_worker.worker.request({"op": "snapshot"})
+    await real_worker.worker.request({"op": "tab", "action": "select", "tab": first})
+    await real_worker.state(
+        lambda state: (
+            state["active"] == first
+            and state["dialog"] == {"kind": "alert", "message": "hi", "default": ""}
+        )
+    )
+    await real_worker.worker.request({"op": "tab", "action": "close", "tab": first})
+
+    await real_worker.state(
+        lambda state: len(state["tabs"]) == 1 and state["dialog"] is None
+    )
+    assert clicked["title"] == "clicked"

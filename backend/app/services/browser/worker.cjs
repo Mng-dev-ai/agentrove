@@ -72,6 +72,13 @@ class Browser {
     return page;
   }
 
+  // A dialog-blocked page never settles an action, so ops fail before touching it.
+  pageWithoutDialog() {
+    const page = this.page();
+    if (page.agentrove.dialog) throw dialogOpen(page);
+    return page;
+  }
+
   async start({ profile_dir, viewport, sandbox }) {
     this.viewport = clampViewport(viewport || this.viewport);
     this.context = await this.chromium.launchPersistentContext(profile_dir, {
@@ -122,7 +129,7 @@ class Browser {
     });
     page.on('dialog', (dialog) => {
       page.agentrove.dialog = dialog;
-      writeLine({ event: 'dialog', tab: id, kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() });
+      this.queueState();
     });
     page.on('console', (message) => {
       const location = message.location();
@@ -164,12 +171,14 @@ class Browser {
     const entries = [...this.tabs.entries()];
     const titles = await Promise.all(entries.map(([, page]) => page.title().catch(() => '')));
     const active = this.tabs.get(this.active);
+    const dialog = active?.agentrove.dialog;
     writeLine({
       event: 'state',
       tabs: entries.map(([id, page], index) => ({ id, url: page.url(), title: titles[index] })),
       active: this.active,
       loading: active ? active.agentrove.loading : false,
       viewport: this.viewport,
+      dialog: dialog ? { kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() } : null,
     });
   }
 
@@ -225,23 +234,34 @@ class Browser {
         await this.applyViewport();
         this.queueState();
         return {};
-      case 'navigate':
-        return untilDialog(this.page(), () => this.page().goto(request.url, { waitUntil: 'commit', signal }));
-      case 'back':
-        return untilDialog(this.page(), () => this.page().goBack({ waitUntil: 'commit', signal }));
-      case 'forward':
-        return untilDialog(this.page(), () => this.page().goForward({ waitUntil: 'commit', signal }));
-      case 'reload':
-        return untilDialog(this.page(), () => this.page().reload({ waitUntil: 'commit', signal }));
+      case 'navigate': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page.goto(request.url, { waitUntil: 'commit', signal }));
+      }
+      case 'back': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page.goBack({ waitUntil: 'commit', signal }));
+      }
+      case 'forward': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page.goForward({ waitUntil: 'commit', signal }));
+      }
+      case 'reload': {
+        const page = this.pageWithoutDialog();
+        return untilDialog(page, () => page.reload({ waitUntil: 'commit', signal }));
+      }
       case 'act':
-        return untilDialog(this.page(), () => this.act(request, signal));
+        return untilDialog(this.pageWithoutDialog(), () => this.act(request, signal));
       case 'input':
+        // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
+        if (this.page().agentrove.dialog) return {};
         return untilDialog(this.page(), () => this.input(request));
       case 'tab':
         return this.tab(request, signal);
       case 'dialog':
         return this.dialog(request);
       case 'wait_load':
+        if (this.page().agentrove.dialog) return { timed_out: false };
         try {
           await this.page().waitForLoadState('domcontentloaded', { timeout: Math.min(request.timeout_ms, 15000) });
           return { timed_out: false };
@@ -254,8 +274,7 @@ class Browser {
       case 'snapshot':
         return this.snapshot();
       case 'screenshot': {
-        const page = this.page();
-        if (page.agentrove.dialog) throw dialogOpen(page);
+        const page = this.pageWithoutDialog();
         const data = await page.screenshot({ type: 'jpeg', quality: 70, timeout: ACTION_TIMEOUT_MS });
         return { jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
       }
@@ -380,7 +399,7 @@ class Browser {
     page.agentrove.dialog = null;
     if (request.accept) await dialog.accept(request.text ?? undefined);
     else await dialog.dismiss();
-    writeLine({ event: 'dialog_closed', tab: this.tabIds.get(page) });
+    this.queueState();
     await this.applyViewport();
     return {};
   }

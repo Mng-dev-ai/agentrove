@@ -184,11 +184,7 @@ class BrowserSandbox:
             "agent_chat": (
                 {"id": agent.chat_id, "title": agent.title} if agent else None
             ),
-            "dialog": (
-                {k: self.dialog[k] for k in ("kind", "message", "default")}
-                if self.dialog
-                else None
-            ),
+            "dialog": self.dialog,
             "error": self.error.body() if self.error else None,
         }
 
@@ -375,10 +371,7 @@ class BrowserSandbox:
                 self.active_tab = event["active"]
                 self.loading = event["loading"]
                 self.viewport = event["viewport"]
-            case "dialog":
-                self.dialog = event
-            case "dialog_closed":
-                self.dialog = None
+                self.dialog = event["dialog"]
         self.broadcast_state()
 
     def _on_exit(self, worker: BrowserWorker) -> None:
@@ -503,7 +496,7 @@ class BrowserSandbox:
         await self._agent_mutation(agent, {"op": "act", "kind": kind, **fields})
 
     async def _agent_mutation(self, agent: AgentRef, op: dict[str, Any]) -> None:
-        if self.dialog is not None and op["op"] != "dialog":
+        if self.dialog is not None and op["op"] not in ("dialog", "tab"):
             raise BrowserError(
                 "dialog_open",
                 f"A page dialog is open: '{self.dialog['message']}'. Answer it "
