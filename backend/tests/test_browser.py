@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -39,6 +40,17 @@ from tests.helpers import create_authenticated_workspace, create_chat_row
 pytestmark = pytest.mark.anyio
 
 FILE_URL = "file:///etc/passwd"
+NODE = shutil.which("node")
+CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Google Chrome for Testing</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.google.chrome.for.testing</string>
+</dict>
+</plist>
+"""
 
 
 @dataclass
@@ -817,3 +829,33 @@ async def test_blocked_urls_never_reach_the_worker(
     }
     assert error_code(navigate) == error_code(new_tab) == "navigation_blocked"
     assert fake_browser.ops("navigate") == fake_browser.ops("tab") == []
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node on this machine")
+async def test_app_nap_bundle_id_comes_from_the_executables_app_bundle() -> None:
+    assert NODE is not None
+    script = (
+        "const worker = require(process.argv[1]);"
+        "console.log(JSON.stringify([worker.appBundlePath(process.argv[2]),"
+        " worker.appBundlePath('/ms-playwright/chrome-linux64/chrome'),"
+        " worker.bundleIdFromPlist(process.argv[3])]))"
+    )
+    app = "/Users/me/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/"
+    app += "Google Chrome for Testing.app"
+    executable = f"{app}/Contents/MacOS/Google Chrome for Testing"
+
+    output = subprocess.run(
+        [
+            NODE,
+            "-e",
+            script,
+            str(launch.WORKER_SCRIPT),
+            executable,
+            CHROME_FOR_TESTING_PLIST,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert json.loads(output) == [app, None, "com.google.chrome.for.testing"]

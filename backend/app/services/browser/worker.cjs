@@ -38,15 +38,23 @@ function loadPlaywright() {
 }
 
 // The version of the Chromium build this Playwright launches, known before launching it.
+// Without it the browser starts with its own headless user agent.
 function chromiumVersion(root) {
-  const core = path.dirname(require.resolve('playwright-core/package.json', { paths: [root] }));
-  const { browsers } = JSON.parse(fs.readFileSync(path.join(core, 'browsers.json'), 'utf8'));
-  return browsers.find((browser) => browser.name === 'chromium').browserVersion;
+  try {
+    const core = path.dirname(require.resolve('playwright-core/package.json', { paths: [root] }));
+    const { browsers } = JSON.parse(fs.readFileSync(path.join(core, 'browsers.json'), 'utf8'));
+    const version = browsers.find((browser) => browser.name === 'chromium').browserVersion;
+    if (typeof version !== 'string') throw new Error(`no chromium browserVersion: ${version}`);
+    return version;
+  } catch (error) {
+    process.stderr.write(`user agent: can't read the Chromium version: ${error.message}\n`);
+    return null;
+  }
 }
 
 function chromeUserAgent(version) {
   const system = USER_AGENT_SYSTEMS[process.platform];
-  if (!system) return null;
+  if (!version || !system) return null;
   return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version.split('.')[0]}.0.0.0 Safari/537.36`;
 }
 
@@ -113,7 +121,14 @@ async function disableAppNap(executable) {
     process.stderr.write(`app nap: can't read the bundle id of ${executable}: ${error.message}\n`);
   }
   try {
-    const { stdout } = await run('defaults', ['read', bundleId, 'NSAppSleepDisabled'], { timeout: DEFAULTS_TIMEOUT_MS }).catch(() => ({ stdout: '' }));
+    const { stdout } = await run('defaults', ['read', bundleId, 'NSAppSleepDisabled'], { timeout: DEFAULTS_TIMEOUT_MS }).catch((error) => {
+      // An unset key exits non-zero by design; only a timeout or a failed spawn is worth a line.
+      if (error.killed || typeof error.code === 'string') {
+        const reason = error.killed ? `timed out after ${DEFAULTS_TIMEOUT_MS} ms` : error.message;
+        process.stderr.write(`app nap: can't read the setting for ${bundleId}: ${reason}\n`);
+      }
+      return { stdout: '' };
+    });
     if (stdout.trim() === '1') return;
     await run('defaults', ['write', bundleId, 'NSAppSleepDisabled', '-bool', 'YES'], { timeout: DEFAULTS_TIMEOUT_MS });
   } catch (error) {
