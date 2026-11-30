@@ -583,6 +583,101 @@ async def test_stalled_viewer_is_closed_without_more_frames(
     assert browser_socket.binary == [b"frame-1"]
 
 
+def view_visible(browser_socket: FakeBrowserSocket) -> None:
+    browser_socket.push({"type": "view", "width": 1280, "height": 800, "visible": True})
+
+
+def statuses(browser_socket: FakeBrowserSocket) -> list[tuple[str, int | None]]:
+    seen: list[tuple[str, int | None]] = []
+    for message in browser_socket.messages("state"):
+        status = (message["status"], message["install_progress"])
+        if not seen or seen[-1] != status:
+            seen.append(status)
+    return seen
+
+
+async def test_desktop_start_installs_missing_chromium_once(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    other = browser_registry.sandbox("sandbox-other", SandboxProviderType.HOST)
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: ("installing", 50) in statuses(browser_socket))
+    other_start = asyncio.create_task(other.ensure_worker())
+    await wait_until(lambda: other.status == "installing")
+    fake_browser.release()
+    await other_start
+    await wait_until(lambda: setup.sandbox.status == "ready")
+    await close_viewer(browser_socket, task)
+
+    installs = [e["installer"] for e in fake_browser.entries() if "installer" in e]
+    assert installs == [["install", "chromium", "--no-shell"]]
+    assert statuses(browser_socket)[-3:] == [
+        ("installing", 50),
+        ("starting", None),
+        ("ready", None),
+    ]
+    assert len(fake_browser.ops("start")) == 2
+
+
+async def test_a_failed_chromium_install_is_reported_and_retried_on_view(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    monkeypatch.setenv("FAKE_BROWSER_INSTALL_FAILS", "1")
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    failed = browser_socket.messages("state")[-1]["error"]
+    monkeypatch.delenv("FAKE_BROWSER_INSTALL_FAILS")
+    fake_browser.release()
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "ready")
+    await close_viewer(browser_socket, task)
+
+    assert failed == {
+        "code": "browser_install_failed",
+        "message": "The browser download failed: Error: Download failed: server "
+        "returned code 503",
+    }
+    assert len([e for e in fake_browser.entries() if "installer" in e]) == 2
+    assert len(fake_browser.ops("start")) == 1
+
+
+async def test_missing_chromium_outside_desktop_mode_is_never_installed(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
+    fake_browser.release()
+    browser_socket, task = await open_viewer(setup)
+
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "unavailable")
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("state")[-1]["error"] == {
+        "code": "browser_unavailable",
+        "message": "The browser runtime isn't installed on this machine.",
+    }
+    assert "installing" not in [status for status, _ in statuses(browser_socket)]
+    assert not [e for e in fake_browser.entries() if "installer" in e]
+    assert fake_browser.ops("start") == []
+
+
 def test_spawn_drops_to_appuser_only_as_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launch.shutil, "which", lambda name: "/usr/bin/node")
     monkeypatch.setattr(launch.pwd, "getpwnam", lambda name: object())
@@ -645,6 +740,30 @@ def test_live_profile_lock_is_kept_and_dead_or_foreign_locks_removed(
     assert in_use.value.code == "browser_in_use"
     assert lock_files(live) == ["SingletonCookie", "SingletonLock", "SingletonSocket"]
     assert lock_files(dead) == lock_files(foreign) == []
+
+
+def test_lock_check_without_proc_trusts_kill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = socket.gethostname()
+    finished = subprocess.Popen(["true"])
+    finished.wait()
+    live = lock_profile(tmp_path / "live", f"{host}-{os.getpid()}")
+    dead = lock_profile(tmp_path / "dead", f"{host}-{finished.pid}")
+    read_text = Path.read_text
+
+    def no_proc(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.parts[1:2] == ("proc",):
+            raise FileNotFoundError(path)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", no_proc)
+    with pytest.raises(BrowserError) as in_use:
+        launch.clear_stale_lock(live)
+    launch.clear_stale_lock(dead)
+
+    assert in_use.value.code == "browser_in_use"
+    assert lock_files(dead) == []
 
 
 @pytest.mark.parametrize(

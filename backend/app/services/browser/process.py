@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import signal
 from collections.abc import Callable
 from contextlib import suppress
@@ -17,6 +18,8 @@ WORKER_FORCED_EXIT_SECONDS = 5.0
 CLOSE_TIMEOUT_SECONDS = WORKER_FORCED_EXIT_SECONDS + 3.0
 PROTOCOL = 1
 MIN_PLAYWRIGHT = (1, 64)
+RUNTIME_MISSING_MESSAGE = "The browser runtime isn't installed on this machine."
+INSTALL_PROGRESS = re.compile(rb"(\d+)% of ")
 
 
 class BrowserWorker:
@@ -26,6 +29,8 @@ class BrowserWorker:
         on_event: Callable[["BrowserWorker", dict[str, Any]], None],
         on_exit: Callable[["BrowserWorker"], None],
     ) -> None:
+        # The Playwright CLI to run when the worker reports Chromium isn't installed.
+        self.chromium_installer: str | None = None
         self._process = process
         self._on_event = on_event
         self._on_exit = on_exit
@@ -39,6 +44,7 @@ class BrowserWorker:
         cls,
         command: list[str],
         *,
+        env: dict[str, str] | None,
         on_event: Callable[["BrowserWorker", dict[str, Any]], None],
         on_exit: Callable[["BrowserWorker"], None],
     ) -> "BrowserWorker":
@@ -50,6 +56,7 @@ class BrowserWorker:
                 stderr=asyncio.subprocess.PIPE,
                 limit=STDOUT_LIMIT,
                 start_new_session=True,
+                env=env,
             )
         except FileNotFoundError:
             raise BrowserError(
@@ -66,7 +73,7 @@ class BrowserWorker:
             line = await asyncio.wait_for(
                 process.stdout.readline(), HELLO_TIMEOUT_SECONDS
             )
-            cls._check_hello(line)
+            worker.chromium_installer = cls._check_hello(line)
         except BaseException as error:
             await worker.close()
             if isinstance(error, TimeoutError):
@@ -81,7 +88,7 @@ class BrowserWorker:
         return worker
 
     @staticmethod
-    def _check_hello(line: bytes) -> None:
+    def _check_hello(line: bytes) -> str | None:
         try:
             hello = json.loads(line)
         except ValueError:
@@ -91,10 +98,7 @@ class BrowserWorker:
                 "browser_unavailable", "The browser worker didn't start."
             )
         if hello.get("error") == "playwright_missing":
-            raise BrowserError(
-                "browser_unavailable",
-                "The browser runtime isn't installed on this machine.",
-            )
+            raise BrowserError("browser_unavailable", RUNTIME_MISSING_MESSAGE)
         version = str(hello.get("playwright", ""))
         try:
             major_minor = tuple(int(part) for part in version.split(".")[:2])
@@ -108,6 +112,7 @@ class BrowserWorker:
                 f"{PROTOCOL} and Playwright "
                 f"{'.'.join(map(str, MIN_PLAYWRIGHT))} or newer.",
             )
+        return None if hello["chromium_installed"] else str(hello["installer"])
 
     def submit(
         self, fields: dict[str, Any]
@@ -206,3 +211,64 @@ class BrowserWorker:
                 self._kill_group()
                 await self._process.wait()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+
+
+class ChromiumInstaller:
+    def __init__(self) -> None:
+        self._task: asyncio.Task[None] | None = None
+        self._listeners: set[Callable[[int], None]] = set()
+
+    async def install(
+        self,
+        command: list[str],
+        env: dict[str, str] | None,
+        on_progress: Callable[[int], None],
+    ) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._run(command, env))
+        self._listeners.add(on_progress)
+        try:
+            # One sandbox giving up must not kill the download the others wait on.
+            await asyncio.shield(self._task)
+        finally:
+            self._listeners.discard(on_progress)
+
+    async def close(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    async def _run(self, command: list[str], env: dict[str, str] | None) -> None:
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                start_new_session=True,
+                env=env,
+            )
+        except OSError as error:
+            raise BrowserError(
+                "browser_install_failed", f"The browser download can't start: {error}"
+            ) from None
+        assert process.stdout is not None
+        last_line = b""
+        try:
+            async for line in process.stdout:
+                if line.strip():
+                    last_line = line.strip()
+                if match := INSTALL_PROGRESS.search(line):
+                    for listener in list(self._listeners):
+                        listener(int(match.group(1)))
+            returncode = await process.wait()
+        except BaseException:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            await process.wait()
+            raise
+        if returncode != 0:
+            reason = last_line.decode(errors="replace") or f"exit code {returncode}"
+            raise BrowserError(
+                "browser_install_failed", f"The browser download failed: {reason}"
+            )

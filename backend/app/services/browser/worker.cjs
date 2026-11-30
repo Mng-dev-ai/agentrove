@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const readline = require('readline');
 
 const PROTOCOL = 1;
@@ -15,12 +17,22 @@ function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
     try {
       const module = require(name);
-      return { module, version: require(`${name}/package.json`).version };
+      const packageJson = require.resolve(`${name}/package.json`);
+      return { module, version: require(packageJson).version, installer: path.join(path.dirname(packageJson), 'cli.js') };
     } catch (error) {
       if (error.code !== 'MODULE_NOT_FOUND') throw error;
     }
   }
   return null;
+}
+
+// Playwright writes INSTALLATION_COMPLETE into the browser directory only once a download is fully extracted.
+function chromiumInstalled(chromium) {
+  const executable = chromium.executablePath();
+  for (let dir = path.dirname(executable); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'INSTALLATION_COMPLETE'))) return fs.existsSync(executable);
+  }
+  return false;
 }
 
 let pendingFrame = null;
@@ -497,7 +509,14 @@ function main() {
     process.stdout.end(() => process.exit(0));
     return;
   }
-  writeLine({ event: 'hello', protocol: PROTOCOL, playwright: playwright.version, node: process.version });
+  writeLine({
+    event: 'hello',
+    protocol: PROTOCOL,
+    playwright: playwright.version,
+    node: process.version,
+    chromium_installed: chromiumInstalled(playwright.module.chromium),
+    installer: playwright.installer,
+  });
   const browser = new Browser(playwright.module.chromium);
   let closing = false;
   browser.onClose = () => shutdown(1);

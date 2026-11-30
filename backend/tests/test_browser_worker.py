@@ -109,6 +109,7 @@ async def real_worker(
     events: list[dict[str, Any]] = []
     worker = await BrowserWorker.spawn(
         launch.spawn_command(SandboxProviderType.HOST),
+        env=None,
         on_event=lambda _worker, event: events.append(event),
         on_exit=lambda _worker: None,
     )

@@ -10,9 +10,12 @@ from pathlib import Path
 from typing import Any
 
 # Speaks the worker.cjs stdio protocol and appends every request it receives,
-# plus the steps of held actions, to FAKE_BROWSER_LOG.
+# plus the steps of held actions, to FAKE_BROWSER_LOG. Run with `install`, it is
+# the Chromium installer the worker names, creating FAKE_BROWSER_CHROMIUM once
+# FAKE_BROWSER_GATE exists, or failing when FAKE_BROWSER_INSTALL_FAILS is set.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
+CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
 FRAME_COUNT = int(os.environ.get("FAKE_BROWSER_FRAMES", "0"))
 CANCEL_DELAY_SECONDS = float(os.environ.get("FAKE_BROWSER_CANCEL_DELAY", "0"))
 LIVE_REFS = {"e1", "e2", "e3"}
@@ -134,8 +137,29 @@ class ActError(Exception):
         self.code = code
 
 
+def install() -> None:
+    log({"installer": sys.argv[1:]})
+    print("|■■■■■■■■■■■■■■■■■■■■| 50% of 1 MiB", flush=True)
+    if os.environ.get("FAKE_BROWSER_INSTALL_FAILS"):
+        print("Error: Download failed: server returned code 503", flush=True)
+        sys.exit(1)
+    while not GATE_PATH.exists():
+        time.sleep(0.01)
+    assert CHROMIUM_PATH is not None
+    Path(CHROMIUM_PATH).touch()
+
+
 async def main() -> None:
-    write({"event": "hello", "protocol": 1, "playwright": "1.64.1", "node": "fake"})
+    write(
+        {
+            "event": "hello",
+            "protocol": 1,
+            "playwright": "1.64.1",
+            "node": "fake",
+            "chromium_installed": CHROMIUM_PATH is None or Path(CHROMIUM_PATH).exists(),
+            "installer": __file__,
+        }
+    )
     browser = FakeBrowser()
     reader = asyncio.StreamReader()
     loop = asyncio.get_running_loop()
@@ -151,4 +175,7 @@ async def main() -> None:
         task.add_done_callback(tasks.discard)
 
 
-asyncio.run(main())
+if sys.argv[1:2] == ["install"]:
+    install()
+else:
+    asyncio.run(main())

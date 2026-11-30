@@ -18,6 +18,7 @@ BROWSER_USER = "appuser"
 LOCK_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 SCHEME_PREFIX = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(//)?")
 NODE_MISSING_MESSAGE = "Node.js isn't available to start the browser."
+INSTALL_ARGS = ("install", "chromium", "--no-shell")
 
 
 def _browser_user() -> pwd.struct_passwd | None:
@@ -44,6 +45,17 @@ def spawn_command(provider: SandboxProviderType) -> list[str]:
     if node is None:
         raise BrowserError("browser_unavailable", NODE_MISSING_MESSAGE)
     return [*prefix, node, str(WORKER_SCRIPT)]
+
+
+def install_command(worker_command: list[str], installer: str) -> list[str]:
+    return [*worker_command[:-1], installer, *INSTALL_ARGS]
+
+
+def worker_env() -> dict[str, str] | None:
+    if not settings.DESKTOP_MODE:
+        return None
+    browsers = Path(settings.STORAGE_PATH) / "caches" / "ms-playwright"
+    return {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(browsers)}
 
 
 def profile_path(sandbox_id: str) -> Path:

@@ -18,6 +18,7 @@ from app.constants import (
     WS_MSG_ERROR,
     WS_MSG_STATE,
 )
+from app.core.config import get_settings
 from app.models.schemas.browser import (
     BrowserActionRequest,
     BrowserClientMessage,
@@ -56,15 +57,22 @@ from app.services.browser.control import (
 )
 from app.services.browser.launch import (
     clear_stale_lock,
+    install_command,
     profile_dir,
     profile_path,
     spawn_command,
     validate_url,
+    worker_env,
 )
-from app.services.browser.process import BrowserWorker
+from app.services.browser.process import (
+    RUNTIME_MISSING_MESSAGE,
+    BrowserWorker,
+    ChromiumInstaller,
+)
 from app.services.sandbox_providers import SandboxProviderType
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 VIEWER_ACK_TIMEOUT_SECONDS = 30.0
 START_TIMEOUT_SECONDS = 60.0
@@ -77,7 +85,7 @@ CANCEL_TIMEOUT_SECONDS = 2.0
 DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
 SCREENCAST_QUALITY = 60
 
-BrowserStatus = Literal["starting", "ready", "stopped", "unavailable"]
+BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
 
 
 class BrowserViewer:
@@ -142,14 +150,21 @@ class BrowserViewer:
 
 
 class BrowserSandbox:
-    def __init__(self, sandbox_id: str, provider: SandboxProviderType) -> None:
+    def __init__(
+        self,
+        sandbox_id: str,
+        provider: SandboxProviderType,
+        installer: ChromiumInstaller,
+    ) -> None:
         self.sandbox_id = sandbox_id
         self.provider = provider
+        self.installer = installer
         self.control = BrowserControl(
             self, on_change=self.broadcast_state, on_takeover=self._ack_takeover
         )
         self.worker: BrowserWorker | None = None
         self.status: BrowserStatus = "stopped"
+        self.install_progress: int | None = None
         self.error: BrowserError | None = None
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
@@ -180,6 +195,7 @@ class BrowserSandbox:
         return {
             "type": WS_MSG_STATE,
             "status": self.status,
+            "install_progress": self.install_progress,
             "tabs": [{**t, "active": t["id"] == self.active_tab} for t in self.tabs],
             "url": active["url"] if active else "",
             "title": active["title"] if active else "",
@@ -352,9 +368,11 @@ class BrowserSandbox:
                 "browser_unavailable", f"The browser profile isn't usable: {error}"
             ) from None
         worker = await BrowserWorker.spawn(
-            command, on_event=self._on_event, on_exit=self._on_exit
+            command, env=worker_env(), on_event=self._on_event, on_exit=self._on_exit
         )
         try:
+            if worker.chromium_installer is not None:
+                await self._install_chromium(command, worker.chromium_installer)
             await worker.request(
                 {
                     "op": "start",
@@ -368,6 +386,26 @@ class BrowserSandbox:
             await worker.close()
             raise
         return worker
+
+    async def _install_chromium(self, command: list[str], installer: str) -> None:
+        if not settings.DESKTOP_MODE:
+            raise BrowserError("browser_unavailable", RUNTIME_MISSING_MESSAGE)
+        self.status, self.install_progress = "installing", None
+        self.broadcast_state()
+        try:
+            await self.installer.install(
+                install_command(command, installer),
+                worker_env(),
+                self._on_install_progress,
+            )
+        finally:
+            self.install_progress = None
+        self.status = "starting"
+        self.broadcast_state()
+
+    def _on_install_progress(self, percent: int) -> None:
+        self.install_progress = percent
+        self.broadcast_state()
 
     def _on_event(self, worker: BrowserWorker, event: dict[str, Any]) -> None:
         # A worker's first state arrives while its start op is still running.
@@ -563,11 +601,14 @@ class BrowserSandbox:
 class BrowserRegistry:
     def __init__(self) -> None:
         self._sandboxes: dict[str, BrowserSandbox] = {}
+        self._installer = ChromiumInstaller()
 
     def sandbox(self, sandbox_id: str, provider: SandboxProviderType) -> BrowserSandbox:
         sandbox = self._sandboxes.get(sandbox_id)
         if sandbox is None:
-            sandbox = self._sandboxes[sandbox_id] = BrowserSandbox(sandbox_id, provider)
+            sandbox = self._sandboxes[sandbox_id] = BrowserSandbox(
+                sandbox_id, provider, self._installer
+            )
         return sandbox
 
     async def agent_action(
@@ -591,6 +632,7 @@ class BrowserRegistry:
         sandboxes = list(self._sandboxes.values())
         self._sandboxes.clear()
         await asyncio.gather(*(sandbox.terminate() for sandbox in sandboxes))
+        await self._installer.close()
 
     async def close_idle(self, ttl: float) -> None:
         now = time.monotonic()
