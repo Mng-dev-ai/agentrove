@@ -14,11 +14,13 @@ from typing import Any
 # the Chromium installer the worker names, creating FAKE_BROWSER_CHROMIUM once
 # FAKE_BROWSER_GATE exists, or failing when FAKE_BROWSER_INSTALL_FAILS is set.
 # With FAKE_BROWSER_PLAYWRIGHT_MISSING set, its hello reports playwright_missing.
+# With FAKE_BROWSER_HOLD_START set, start answers once FAKE_BROWSER_GATE exists.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
 CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
 FRAME_COUNT = int(os.environ.get("FAKE_BROWSER_FRAMES", "0"))
 CANCEL_DELAY_SECONDS = float(os.environ.get("FAKE_BROWSER_CANCEL_DELAY", "0"))
+HOLD_START = bool(os.environ.get("FAKE_BROWSER_HOLD_START"))
 LIVE_REFS = {"e1", "e2", "e3"}
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -72,6 +74,8 @@ class FakeBrowser:
         op = request["op"]
         if op == "start":
             self.state()
+            if HOLD_START:
+                await self.hold(request["id"], "start")
             return {}
         if op == "screencast" and request["on"]:
             for index in range(1, FRAME_COUNT + 1):
