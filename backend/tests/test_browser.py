@@ -452,6 +452,24 @@ async def test_release_and_reset_clear_the_pause(
     assert len(fake_browser.ops("start")) == 2
 
 
+async def test_a_terminating_sandbox_never_starts_another_worker(
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    sandbox = browser_registry.sandbox("sandbox-closing", SandboxProviderType.HOST)
+    await sandbox.ensure_worker()
+
+    terminating = asyncio.create_task(
+        browser_registry.terminate_for_sandbox("sandbox-closing")
+    )
+    await asyncio.sleep(0)
+    with pytest.raises(BrowserError) as error:
+        await sandbox.read({"op": "snapshot"})
+    await terminating
+
+    assert error.value.code == "browser_unavailable"
+    assert len(fake_browser.ops("start")) == 1
+
+
 async def test_two_chats_take_turns(
     client: httpx.AsyncClient,
     db_session: AsyncSession,

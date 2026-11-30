@@ -157,6 +157,7 @@ class BrowserSandbox:
         self.dialog: dict[str, Any] | None = None
         self.last_activity = time.monotonic()
         self._screencast = False
+        self._closed = False
         self._start_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -314,6 +315,10 @@ class BrowserSandbox:
 
     async def ensure_worker(self) -> BrowserWorker:
         async with self._start_lock:
+            if self._closed:
+                raise BrowserError(
+                    "browser_unavailable", "The workspace browser closed."
+                )
             if self.worker is not None:
                 return self.worker
             self.status, self.error = "starting", None
@@ -427,13 +432,14 @@ class BrowserSandbox:
         self.broadcast_state()
 
     async def terminate(self) -> None:
+        self._closed = True
         self.control.close()
+        for viewer in self.viewers:
+            viewer.close(1001)
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await self.stop()
-        for viewer in self.viewers:
-            viewer.close(1001)
 
     async def agent_action(
         self, agent: AgentRef, request: BrowserActionRequest
