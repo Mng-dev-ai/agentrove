@@ -86,7 +86,7 @@ function overlayFor(state: BrowserState): Overlay | null {
 }
 
 function controlStatus(state: BrowserState): string {
-  if (state.phase !== 'live') return 'Workspace browser';
+  if (state.phase !== 'live') return '';
   if (state.takingControl) return 'Taking control…';
   const { control, agent_chat } = state.server;
   if (control === 'agent') {
@@ -95,7 +95,7 @@ function controlStatus(state: BrowserState): string {
       : 'Agent is using the browser';
   }
   if (control === 'user') return 'You have control';
-  return 'Workspace browser';
+  return '';
 }
 
 function DialogBanner({
@@ -113,7 +113,7 @@ function DialogBanner({
     onAnswer(isPrompt ? { type: 'dialog', accept: true, text } : { type: 'dialog', accept: true });
   return (
     <>
-      <span className={styles['status-text']} title={dialog.message}>
+      <span className={styles['dialog-message']} title={dialog.message}>
         {dialog.message}
       </span>
       {isPrompt && (
@@ -405,6 +405,16 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             }
           }}
         />
+        <span
+          className={clsx(
+            styles['control-status'],
+            server?.control === 'agent' && styles['control-status--agent'],
+          )}
+          title={status}
+          aria-live="polite"
+        >
+          {status}
+        </span>
         {server?.control === 'user' ? (
           <Button
             variant="outline"
@@ -437,22 +447,6 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
         </Button>
       </div>
 
-      {/* Fixed height: a banner that resized the canvas would reflow the page under the agent. */}
-      <div className={clsx(styles.status, server?.control === 'agent' && styles['status--agent'])}>
-        {server?.dialog ? (
-          <DialogBanner
-            key={`${server.dialog.kind}:${server.dialog.message}`}
-            dialog={server.dialog}
-            disabled={!live}
-            onAnswer={send}
-          />
-        ) : (
-          <span className={styles['status-text']} title={status}>
-            {status}
-          </span>
-        )}
-      </div>
-
       <div className={styles.body}>
         <div
           ref={surfaceRef}
@@ -472,6 +466,17 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             onKeyUp={(e) => handleKey('up', e)}
             onPaste={handlePaste}
           />
+          {/* Laid over the canvas: resizing it would resize the remote page under the agent. */}
+          {server?.dialog && (
+            <div className={styles['dialog-bar']} role="alertdialog" aria-label="Page dialog">
+              <DialogBanner
+                key={`${server.dialog.kind}:${server.dialog.message}`}
+                dialog={server.dialog}
+                disabled={!live}
+                onAnswer={send}
+              />
+            </div>
+          )}
         </div>
         {overlay && (
           <div className={styles.overlay}>
