@@ -69,7 +69,10 @@ function overlayFor(state: BrowserState): Overlay | null {
     }
   }
   const { status, error } = state.server;
-  if (status === 'starting') return { message: 'Starting browser…', action: null };
+  // Attach reports `stopped` until this viewer's first visible view starts the worker.
+  if (status === 'starting' || (status === 'stopped' && !state.hasRun)) {
+    return { message: 'Starting browser…', action: null };
+  }
   if (status === 'stopped') {
     return { message: 'Browser stopped', action: { label: 'Start', run: 'view' } };
   }
@@ -82,8 +85,8 @@ function overlayFor(state: BrowserState): Overlay | null {
   return null;
 }
 
-function controlBanner(state: BrowserState): string | null {
-  if (state.phase !== 'live') return null;
+function controlStatus(state: BrowserState): string {
+  if (state.phase !== 'live') return 'Workspace browser';
   if (state.takingControl) return 'Taking control…';
   const { control, agent_chat } = state.server;
   if (control === 'agent') {
@@ -92,7 +95,7 @@ function controlBanner(state: BrowserState): string | null {
       : 'Agent is using the browser';
   }
   if (control === 'user') return 'You have control';
-  return null;
+  return 'Workspace browser';
 }
 
 function DialogBanner({
@@ -109,14 +112,14 @@ function DialogBanner({
   const accept = () =>
     onAnswer(isPrompt ? { type: 'dialog', accept: true, text } : { type: 'dialog', accept: true });
   return (
-    <div className={styles.banner}>
-      <span className={styles['banner-text']} title={dialog.message}>
+    <>
+      <span className={styles['status-text']} title={dialog.message}>
         {dialog.message}
       </span>
       {isPrompt && (
         <Input
           variant="unstyled"
-          className={styles['banner-input']}
+          className={styles['dialog-input']}
           value={text}
           disabled={disabled}
           aria-label="Dialog response"
@@ -124,20 +127,27 @@ function DialogBanner({
           onKeyDown={(e) => e.key === 'Enter' && accept()}
         />
       )}
-      <Button variant="outline" size="sm" disabled={disabled} onClick={accept}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={styles['toolbar-button']}
+        disabled={disabled}
+        onClick={accept}
+      >
         OK
       </Button>
       {dialog.kind !== 'alert' && (
         <Button
           variant="ghost"
           size="sm"
+          className={styles['toolbar-button']}
           disabled={disabled}
           onClick={() => onAnswer({ type: 'dialog', accept: false })}
         >
           Cancel
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -295,7 +305,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   };
 
   const overlay = overlayFor(state);
-  const banner = controlBanner(state);
+  const status = controlStatus(state);
   const tabs = server?.tabs ?? [];
   const overlayAction = overlay?.action;
 
@@ -394,7 +404,6 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             }
           }}
         />
-        <span className={styles.label}>Workspace browser</span>
         {server?.control === 'user' ? (
           <Button
             variant="outline"
@@ -419,7 +428,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
         <Button
           variant="ghost"
           size="sm"
-          className={styles['toolbar-button']}
+          className={clsx(styles['toolbar-button'], styles['reset-button'])}
           disabled={!server}
           onClick={() => setConfirmReset(true)}
         >
@@ -427,22 +436,23 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
         </Button>
       </div>
 
-      <div className={styles.body}>
-        {banner && (
-          <div className={styles.banner}>
-            <span className={styles['banner-text']} title={banner}>
-              {banner}
-            </span>
-          </div>
-        )}
-        {server?.dialog && (
+      {/* Fixed height: a banner that resized the canvas would reflow the page under the agent. */}
+      <div className={clsx(styles.status, server?.control === 'agent' && styles['status--agent'])}>
+        {server?.dialog ? (
           <DialogBanner
             key={`${server.dialog.kind}:${server.dialog.message}`}
             dialog={server.dialog}
             disabled={!live}
             onAnswer={send}
           />
+        ) : (
+          <span className={styles['status-text']} title={status}>
+            {status}
+          </span>
         )}
+      </div>
+
+      <div className={styles.body}>
         <div
           ref={surfaceRef}
           className={clsx(styles.surface, server?.control === 'agent' && styles['surface--agent'])}
