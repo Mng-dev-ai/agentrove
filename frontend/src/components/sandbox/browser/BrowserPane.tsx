@@ -59,7 +59,7 @@ function overlayFor(state: BrowserState): Overlay | null {
       case 'unsupported_machine':
         return {
           message: 'Browser not available on this machine. Update Agentrove there.',
-          action: null,
+          action: { label: 'Retry', run: 'reconnect' },
         };
       case 'disconnected':
         return {
@@ -184,7 +184,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     [draw],
   );
 
-  const { state, send, takeControl, reconnect } = useBrowserSocket(sandboxId, handleFrame);
+  const { state, send, takeControl, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
   const server = state.phase === 'live' ? state.server : null;
   serverRef.current = server;
   // Input goes out only to a running browser, and not while a takeover awaits its acknowledgement.
@@ -271,7 +271,8 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
       moveFrameRef.current = null;
       const move = pendingMoveRef.current;
       pendingMoveRef.current = null;
-      if (move) send(move);
+      const current = liveRef.current;
+      if (move && current && current.control !== 'agent') send(move);
     });
   };
 
@@ -491,7 +492,10 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
       <ConfirmDialog
         isOpen={confirmReset}
         onClose={() => setConfirmReset(false)}
-        onConfirm={() => send({ type: 'reset' })}
+        onConfirm={() => {
+          reset();
+          sendView();
+        }}
         title="Reset browser"
         message={RESET_MESSAGE}
         confirmLabel="Reset"

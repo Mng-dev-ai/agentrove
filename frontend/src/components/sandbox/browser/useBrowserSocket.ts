@@ -108,7 +108,12 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
     dispatch({ type: 'take_control' });
   }, [send]);
 
+  const reset = useCallback(() => {
+    send({ type: 'reset' });
+    dispatch({ type: 'reset' });
+  }, [send]);
+
   const reconnect = useCallback(() => setConnectAttempt((attempt) => attempt + 1), []);
 
-  return { state, send, takeControl, reconnect };
+  return { state, send, takeControl, reset, reconnect };
 }

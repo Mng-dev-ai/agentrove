@@ -51,7 +51,7 @@ export type BrowserCloseReason =
 
 export type BrowserState =
   | { phase: 'connecting'; open: boolean }
-  // hasRun: this connection saw the browser leave `stopped`, so a later `stopped` is a real stop.
+  // hasRun: the browser left `stopped` since connect or Reset, so a later `stopped` is a real stop.
   | { phase: 'live'; server: BrowserServerState; takingControl: boolean; hasRun: boolean }
   | { phase: 'closed'; reason: BrowserCloseReason };
 
@@ -60,6 +60,7 @@ export type BrowserAction =
   | { type: 'open' }
   | { type: 'message'; message: BrowserServerMessage }
   | { type: 'take_control' }
+  | { type: 'reset' }
   | { type: 'close'; code: number }
   | { type: 'fail'; reason: BrowserCloseReason };
 
@@ -100,6 +101,8 @@ export function browserReducer(state: BrowserState, action: BrowserAction): Brow
       return applyMessage(state, action.message);
     case 'take_control':
       return state.phase === 'live' ? { ...state, takingControl: true } : state;
+    case 'reset':
+      return state.phase === 'live' ? { ...state, hasRun: false } : state;
     case 'close':
       return { phase: 'closed', reason: closeReason(action.code, state.phase === 'live') };
     case 'fail':
