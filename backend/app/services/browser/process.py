@@ -256,19 +256,23 @@ class ChromiumInstaller:
         last_line = b""
         try:
             async for line in process.stdout:
-                if line.strip():
-                    last_line = line.strip()
                 if match := INSTALL_PROGRESS.search(line):
                     for listener in list(self._listeners):
                         listener(int(match.group(1)))
+                elif line.strip():
+                    last_line = line.strip()
             returncode = await process.wait()
         except BaseException:
             with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
             raise
-        if returncode != 0:
+        if returncode == 0:
+            return
+        if returncode < 0:
+            reason = f"the installer was stopped by signal {-returncode}"
+        else:
             reason = last_line.decode(errors="replace") or f"exit code {returncode}"
-            raise BrowserError(
-                "browser_install_failed", f"The browser download failed: {reason}"
-            )
+        raise BrowserError(
+            "browser_install_failed", f"The browser download failed: {reason}"
+        )
