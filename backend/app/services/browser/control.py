@@ -202,7 +202,9 @@ class BrowserControl:
             try:
                 result = await self._executor.run(mutation)
             except BrowserError as error:
-                if mutation.taken_over and error.code == "cancelled":
+                if mutation.taken_over and mutation.agent is None:
+                    mutation.future.cancel()
+                elif mutation.taken_over and error.code == "cancelled":
                     error = self._human_has_control()
                 if not mutation.future.done():
                     mutation.future.set_exception(error)
