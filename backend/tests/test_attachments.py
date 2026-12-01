@@ -1,26 +1,21 @@
-from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import tests.bootstrap
 from app.catalog import MODELS
-from app.core.deps import get_queue_service
 from app.models.db_models.chat import Message, MessageAttachment
 from app.models.db_models.enums import AttachmentType, MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.services import storage as storage_module
-from app.services.queue import QueueService
 from app.services.sandbox_providers.base import SandboxProvider
 
 from tests.conftest import LoginClient, UserFactory
 from tests.helpers import (
-    EndpointCache,
     FakeProviderFactory,
     FakeSandboxProvider,
     create_authenticated_workspace,
@@ -273,15 +268,6 @@ async def test_attachment_preview_rejects_path_escaping_storage_dir(
     assert response.json()["detail"] == "Access denied"
 
 
-class QueueServiceOverride:
-    def __init__(self) -> None:
-        self.cache = EndpointCache()
-
-    async def __call__(self) -> AsyncIterator[QueueService]:
-        async with self.cache.connect() as store:
-            yield QueueService(store)
-
-
 CODEX_MODEL_ID = next(
     model_id for model_id, info in MODELS.items() if info.agent_kind.value == "codex"
 )
@@ -305,7 +291,6 @@ def sandbox_provider(monkeypatch: pytest.MonkeyPatch) -> FakeSandboxProvider:
     ids=["pdf-needs-sandbox-copy", "image-read-inline"],
 )
 async def test_queue_message_upload_stores_previewable_file(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
@@ -317,7 +302,6 @@ async def test_queue_message_upload_stores_previewable_file(
     file_type: str,
     copied_to_sandbox: bool,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -370,7 +354,6 @@ async def test_queue_message_upload_stores_previewable_file(
     ids=["invalid-type", "oversized"],
 )
 async def test_queue_message_upload_rejects_invalid_file_without_queueing(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
@@ -383,7 +366,6 @@ async def test_queue_message_upload_rejects_invalid_file_without_queueing(
     detail: str,
 ) -> None:
     monkeypatch.setattr(storage_module.settings, "MAX_UPLOAD_SIZE", 16)
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -460,7 +442,6 @@ async def test_attach_file_to_in_progress_turn(
 
 
 async def test_instance_advertises_the_upload_limits_save_file_enforces(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
@@ -474,7 +455,6 @@ async def test_instance_advertises_the_upload_limits_save_file_enforces(
         "ALLOWED_FILE_TYPES",
         ["image/png", "application/pdf", "text/plain"],
     )
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -519,7 +499,6 @@ async def test_instance_advertises_the_upload_limits_save_file_enforces(
 )
 @pytest.mark.parametrize("browser_type", ["", "application/octet-stream"])
 async def test_untyped_document_is_stored_only_under_the_type_preflight_assigns(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
@@ -529,7 +508,6 @@ async def test_untyped_document_is_stored_only_under_the_type_preflight_assigns(
     preflight_type: str,
     browser_type: str,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
