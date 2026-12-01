@@ -25,5 +25,11 @@ export const EMPTY_BUILTIN_COMMANDS: Record<AgentKind, SlashCommand[]> = {
   opencode: [],
 };
 
+// Mirrors WS_CLOSE_* in backend/app/constants.py;
+// frontend/src/test/browserMessages.json holds both sides to the same codes.
+export const WS_CLOSE_AUTH_FAILED = 4001;
+export const WS_CLOSE_SANDBOX_NOT_FOUND = 4004;
+export const WS_CLOSE_INVALID_CWD = 4005;
+
 export const MACHINE_CHATS_PER_PAGE = 25;
 export const SHOW_MORE_MAX_PAGE_ROUNDS = 3;

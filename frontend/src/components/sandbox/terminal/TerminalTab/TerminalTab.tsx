@@ -7,6 +7,11 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { useAppliedPalette } from '@/hooks/useResolvedTheme';
 import { useUIStore } from '@/store/uiStore';
 import { resolveSandboxClient, resolveSandboxWs } from '@/lib/api';
+import {
+  WS_CLOSE_AUTH_FAILED,
+  WS_CLOSE_INVALID_CWD,
+  WS_CLOSE_SANDBOX_NOT_FOUND,
+} from '@/config/constants';
 
 import { useXterm } from '@/hooks/useXterm';
 import { TerminalSearch } from '@/components/sandbox/terminal/TerminalSearch/TerminalSearch';
@@ -26,11 +31,6 @@ export interface TerminalTabProps {
 type SessionState = 'idle' | 'connecting' | 'ready' | 'error' | 'disconnected';
 
 const encoder = new TextEncoder();
-
-// Mirrors backend WS_CLOSE_* codes in app/constants.py
-const WS_CLOSE_AUTH_FAILED = 4001;
-const WS_CLOSE_SANDBOX_NOT_FOUND = 4004;
-const WS_CLOSE_INVALID_CWD = 4005;
 
 export function TerminalTab({
   isVisible,

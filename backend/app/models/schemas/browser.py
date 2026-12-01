@@ -17,6 +17,8 @@ MAX_COOKIE_BYTES = 4096
 MAX_COOKIES = 1000
 LAST_COOKIE_EXPIRY = 253402300799
 
+BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
+BrowserControlState = Literal["idle", "agent", "user"]
 Modifiers = Annotated[int, Field(ge=0, le=15)]
 Ref = Annotated[str, Field(min_length=1, max_length=64)]
 Url = Annotated[str, Field(min_length=1, max_length=8192)]
@@ -239,3 +241,104 @@ BrowserClientMessage = Annotated[
     | CookiesClearMessage,
     Field(discriminator="type"),
 ]
+
+
+class BrowserTab(BaseModel):
+    id: str
+    url: str
+    title: str
+    active: bool
+
+
+class BrowserViewport(BaseModel):
+    width: int
+    height: int
+
+
+class BrowserDialog(BaseModel):
+    kind: Literal["alert", "beforeunload", "confirm", "prompt"]
+    message: str
+    default: str
+
+
+class BrowserPage(BaseModel):
+    tabs: list[BrowserTab]
+    url: str
+    loading: bool
+    viewport: BrowserViewport
+    dialog: BrowserDialog | None
+
+
+class BrowserErrorBody(BaseModel):
+    code: str
+    message: str
+
+
+class BrowserAgentChat(BaseModel):
+    title: str
+
+
+class BrowserStateMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["state"] = "state"
+    status: BrowserStatus
+    install_progress: int | None
+    tabs: list[BrowserTab]
+    url: str
+    loading: bool
+    viewport: BrowserViewport
+    control: BrowserControlState
+    agent_chat: BrowserAgentChat | None
+    dialog: BrowserDialog | None
+    error: BrowserErrorBody | None
+    cookie_import: Literal[True] = True
+
+
+class BrowserErrorMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["error"] = "error"
+    code: str
+    message: str
+
+
+class BrowserPingMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["ping"] = "ping"
+
+
+class BrowserCookiesFailedMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["cookies_result"] = "cookies_result"
+    id: RequestId | None
+    error: BrowserErrorBody
+
+
+class BrowserCookiesImportedMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["cookies_result"] = "cookies_result"
+    id: RequestId
+    stored: int
+    dropped: list[int]
+
+
+class BrowserCookiesClearedMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["cookies_result"] = "cookies_result"
+    id: RequestId
+
+
+# Not discriminated: the three cookies_result shapes share one type literal.
+BrowserServerMessage = (
+    BrowserStateMessage
+    | BrowserErrorMessage
+    | BrowserPingMessage
+    | BrowserCookiesFailedMessage
+    | BrowserCookiesImportedMessage
+    | BrowserCookiesClearedMessage
+)
