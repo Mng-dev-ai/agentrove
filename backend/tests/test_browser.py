@@ -542,6 +542,85 @@ async def test_release_and_reset_clear_the_pause(
     assert len(fake_browser.ops("start")) == 2
 
 
+async def test_a_stopped_browser_starts_only_on_a_requested_view(
+    setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup, visible=True)
+    browser_socket.push({"type": "stop"})
+    await wait_until(lambda: browser_socket.messages("state")[-1]["held"])
+
+    browser_socket.push(
+        {"type": "view", "width": 900, "height": 600, "visible": True, "auto": True}
+    )
+    browser_socket.push(cookies_import("r1", {**COOKIE, "secure": "false"}))
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    status_after_auto_view = setup.sandbox.status
+    browser_socket.push({"type": "mouse", "action": "move", "x": 5, "y": 5})
+    browser_socket.push(
+        {"type": "view", "width": 800, "height": 500, "visible": True, "auto": True}
+    )
+    browser_socket.push(cookies_import("r2", {**COOKIE, "secure": "false"}))
+    await wait_until(lambda: len(browser_socket.messages("cookies_result")) == 2)
+    status_after_input, held_after_input = setup.sandbox.status, setup.sandbox.held
+    view_visible(browser_socket)
+    await wait_until(lambda: setup.sandbox.status == "ready")
+    await close_viewer(browser_socket, task)
+
+    assert status_after_auto_view == "stopped"
+    assert (status_after_input, held_after_input) == ("stopped", True)
+    assert browser_socket.messages("error") == []
+    assert len(fake_browser.ops("start")) == 2
+    assert browser_socket.messages("state")[-1]["held"] is False
+
+
+async def test_a_stop_holds_when_the_page_never_answers_the_cancel(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry_module, "CANCEL_TIMEOUT_SECONDS", 0)
+    browser_socket, task = await open_viewer(setup, visible=True)
+    hung = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+
+    browser_socket.push({"type": "stop"})
+    await hung
+    await wait_until(lambda: browser_socket.messages("state")[-1]["control"] == "idle")
+    browser_socket.push(
+        {"type": "view", "width": 900, "height": 600, "visible": True, "auto": True}
+    )
+    browser_socket.push(cookies_import("r1", {**COOKIE, "secure": "false"}))
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    await close_viewer(browser_socket, task)
+
+    assert setup.sandbox.held is True
+    assert setup.sandbox.status == "stopped"
+    assert len(fake_browser.ops("start")) == 1
+
+
+async def test_agent_stop_ends_the_browser_unless_the_user_has_control(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    token = setup.agent_token()
+    browser_socket, task = await open_viewer(setup, visible=True)
+    browser_socket.push({"type": "take_control"})
+    await wait_until(lambda: user_has_control(browser_socket))
+
+    refused = await agent_call(client, token, "stop")
+    browser_socket.push({"type": "release"})
+    await wait_until(lambda: browser_socket.messages("state")[-1]["control"] == "idle")
+    stopped = await agent_call(client, token, "stop")
+    await close_viewer(browser_socket, task)
+
+    assert error_code(refused) == "human_has_control"
+    assert stopped["result"] == {"status": "stopped"}
+    assert setup.sandbox.worker is None
+    assert len(fake_browser.ops("start")) == 1
+
+
 async def test_take_control_during_a_reset_survives_it(
     setup: BrowserChat,
     fake_browser: FakeBrowserWorker,

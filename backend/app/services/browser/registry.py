@@ -177,6 +177,7 @@ class BrowserSandbox:
         self.status: BrowserStatus = "stopped"
         self.install_progress: int | None = None
         self.error: BrowserError | None = None
+        self.held = False
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
         self.page = EMPTY_PAGE
@@ -209,6 +210,7 @@ class BrowserSandbox:
             agent_chat=BrowserAgentChat(title=agent) if agent is not None else None,
             dialog=self.page.dialog,
             error=self.error.body() if self.error else None,
+            held=self.held,
         )
 
     def broadcast_state(self) -> None:
@@ -232,7 +234,12 @@ class BrowserSandbox:
         await self._sync_screencast()
 
     async def view(
-        self, viewer: BrowserViewer, width: int, height: int, visible: bool
+        self,
+        viewer: BrowserViewer,
+        width: int,
+        height: int,
+        visible: bool,
+        auto: bool,
     ) -> None:
         self.touch()
         shown = visible and not viewer.visible
@@ -244,7 +251,7 @@ class BrowserSandbox:
             return
         self.wanted_viewport = BrowserViewport(width=width, height=height)
         if self.worker is None:
-            self._spawn(self._start_quietly(viewer))
+            self._spawn(self._start_quietly(viewer, auto))
             return
         if self.wanted_viewport != self.page.viewport:
             await self.user_input(
@@ -271,8 +278,8 @@ class BrowserSandbox:
         self, viewer: BrowserViewer, message: BrowserClientMessage
     ) -> None:
         match message:
-            case ViewMessage(width=width, height=height, visible=visible):
-                await self.view(viewer, width, height, visible)
+            case ViewMessage(width=width, height=height, visible=visible, auto=auto):
+                await self.view(viewer, width, height, visible, auto)
             case FrameAckMessage():
                 viewer.ack()
             case MouseMessage() | WheelMessage() | KeyMessage() | TextMessage():
@@ -302,6 +309,9 @@ class BrowserSandbox:
             case ControlMessage(type="release"):
                 self.control.release()
             case ControlMessage(type="reset"):
+                await self.control.reset()
+            case ControlMessage(type="stop"):
+                self.hold()
                 await self.control.reset()
             case CookiesImportMessage(id=request_id, cookies=cookies):
                 await self.control.take_control()
@@ -338,7 +348,7 @@ class BrowserSandbox:
         if future.cancelled():
             return
         error = future.exception()
-        if isinstance(error, BrowserError):
+        if isinstance(error, BrowserError) and error.code != "browser_stopped":
             viewer.send(BrowserErrorMessage(code=error.code, message=error.message))
 
     async def cookies_op(
@@ -370,9 +380,9 @@ class BrowserSandbox:
         else:
             viewer.send(success.model_validate({"id": request_id, **future.result()}))
 
-    async def _start_quietly(self, viewer: BrowserViewer) -> None:
+    async def _start_quietly(self, viewer: BrowserViewer, auto: bool) -> None:
         with suppress(BrowserError):
-            await self.ensure_worker()
+            await self.ensure_worker(unless_held=auto)
             if viewer.visible and self.wanted_viewport != self.page.viewport:
                 await self.user_input(
                     viewer,
@@ -382,13 +392,14 @@ class BrowserSandbox:
 
     async def _attach_screenshot(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
-            shot = await self.read(
-                {"op": "screenshot"}, timeout=ATTACH_SCREENSHOT_TIMEOUT_SECONDS
+            worker = await self.ensure_worker(unless_held=True)
+            shot = await worker.request(
+                {"op": "screenshot"}, ATTACH_SCREENSHOT_TIMEOUT_SECONDS
             )
             if viewer.waiting is None and viewer.sent_at is None:
                 viewer.offer_frame(base64.b64decode(shot["jpeg_b64"]))
 
-    async def ensure_worker(self) -> BrowserWorker:
+    async def ensure_worker(self, *, unless_held: bool = False) -> BrowserWorker:
         async with self._start_lock:
             if self._closed:
                 raise BrowserError(
@@ -396,7 +407,9 @@ class BrowserSandbox:
                 )
             if self.worker is not None:
                 return self.worker
-            self.status, self.error = "starting", None
+            if unless_held and self.held:
+                raise BrowserError("browser_stopped", "The workspace browser stopped.")
+            self.status, self.error, self.held = "starting", None, False
             self.broadcast_state()
             try:
                 self.worker = await self._launch()
@@ -538,7 +551,9 @@ class BrowserSandbox:
         return await worker.request(fields, timeout)
 
     async def run(self, mutation: Mutation) -> dict[str, Any]:
-        worker = await self.ensure_worker()
+        worker = await self.ensure_worker(
+            unless_held=mutation.op["op"] in ("input", "viewport")
+        )
         if mutation.taken_over:
             raise BrowserError("cancelled", "The action was cancelled.")
         mutation.request_id, reply = worker.submit(mutation.op)
@@ -563,6 +578,10 @@ class BrowserSandbox:
             # A worker that can't take a cancel could still run the action late.
             if error.code == "timeout":
                 await self.stop()
+
+    def hold(self) -> None:
+        if self.worker is not None or self.status in ("starting", "installing"):
+            self.held = True
 
     async def stop(self) -> None:
         async with self._start_lock:
@@ -628,6 +647,9 @@ class BrowserSandbox:
                 )
             case ConsoleAction():
                 return await self.read({"op": "console", **fields})
+            case PageAction(action="stop"):
+                await self.control.stop()
+                return {"status": "stopped"}
         return await self.read({"op": "snapshot"})
 
 

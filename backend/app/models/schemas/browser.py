@@ -41,7 +41,7 @@ class NavigateAction(BaseModel):
 
 
 class PageAction(BaseModel):
-    action: Literal["snapshot", "screenshot", "back"]
+    action: Literal["snapshot", "screenshot", "back", "stop"]
 
 
 class ClickAction(BaseModel):
@@ -122,6 +122,7 @@ class ViewMessage(BaseModel):
     width: Annotated[int, Field(ge=1, le=10000)]
     height: Annotated[int, Field(ge=1, le=10000)]
     visible: bool
+    auto: bool = False
 
 
 class FrameAckMessage(BaseModel):
@@ -187,7 +188,7 @@ class DialogMessage(BaseModel):
 
 
 class ControlMessage(BaseModel):
-    type: Literal["take_control", "release", "reset"]
+    type: Literal["take_control", "release", "reset", "stop"]
 
 
 class ImportCookie(BaseModel):
@@ -292,6 +293,7 @@ class BrowserStateMessage(BaseModel):
     agent_chat: BrowserAgentChat | None
     dialog: BrowserDialog | None
     error: BrowserErrorBody | None
+    held: bool
     cookie_import: Literal[True] = True
 
 

@@ -147,6 +147,14 @@ class BrowserControl:
             self.paused = False
         self._on_change()
 
+    async def stop(self) -> None:
+        if self.paused:
+            raise self._human_has_control()
+        stopped = BrowserError("browser_unavailable", "The workspace browser stopped.")
+        self._drop_queued(stopped, agent_only=False)
+        self._executor.hold()
+        await self._executor.stop()
+
     def close(self) -> None:
         if self._consumer is not None:
             self._consumer.cancel()

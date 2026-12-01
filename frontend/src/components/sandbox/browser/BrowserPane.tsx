@@ -9,7 +9,7 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { ArrowLeft, ArrowRight, Cookie, Hand, Power, RotateCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Cookie, Hand, Power, RotateCw, Square } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
@@ -43,6 +43,8 @@ const VIEW_DEBOUNCE_MS = 150;
 const RETRYABLE_ERRORS = new Set(['browser_in_use', 'browser_install_failed']);
 
 const RESET_MESSAGE = 'Restart the workspace browser? Open tabs close; logins are kept.';
+
+const STOP_MESSAGE = 'Stop the workspace browser? Open tabs close; logins are kept.';
 
 interface BrowserPaneProps {
   sandboxId: string;
@@ -84,7 +86,7 @@ function overlayFor(state: BrowserState): Overlay | null {
     return { message: `Downloading the browser for first use…${progress}`, action: null };
   }
   // Attach reports `stopped` until this viewer's first visible view starts the worker.
-  if (status === 'starting' || (status === 'stopped' && !state.hasRun)) {
+  if (status === 'starting' || (status === 'stopped' && !state.hasRun && !state.server.held)) {
     return { message: 'Starting browser…', action: null };
   }
   if (status === 'stopped') {
@@ -184,6 +186,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
   const cookieDialogOpenRef = useRef(false);
   const [cookiesPending, setCookiesPending] = useState<CookiesRequest['type'] | null>(null);
@@ -225,9 +228,12 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   liveRef.current = live;
   const isLive = state.phase === 'live';
 
-  const sendView = useCallback(() => {
-    if (size) send({ type: 'view', ...size, visible: isVisible && pageVisible });
-  }, [send, size, isVisible, pageVisible]);
+  const sendView = useCallback(
+    (auto: boolean) => {
+      if (size) send({ type: 'view', ...size, visible: isVisible && pageVisible, auto });
+    },
+    [send, size, isVisible, pageVisible],
+  );
 
   useEffect(() => {
     const handleVisibility = () => setPageVisible(document.visibilityState === 'visible');
@@ -236,7 +242,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   }, []);
 
   useEffect(() => {
-    if (isLive) sendView();
+    if (isLive) sendView(true);
   }, [isLive, sendView]);
 
   const viewportWidth = server?.viewport.width;
@@ -502,6 +508,19 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             </Button>
           </FloatingTooltip>
         )}
+        {server?.held !== undefined && (
+          <FloatingTooltip content="Stop browser">
+            <Button
+              variant="unstyled"
+              className={styles['icon-button']}
+              onClick={() => setConfirmStop(true)}
+              disabled={server.status !== 'ready'}
+              aria-label="Stop browser"
+            >
+              <Square className={styles['toolbar-icon']} />
+            </Button>
+          </FloatingTooltip>
+        )}
         <FloatingTooltip content="Restart browser">
           <Button
             variant="unstyled"
@@ -553,7 +572,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => (overlayAction.run === 'view' ? sendView() : reconnect())}
+                onClick={() => (overlayAction.run === 'view' ? sendView(false) : reconnect())}
               >
                 {overlayAction.label}
               </Button>
@@ -575,11 +594,21 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
         onClose={() => setConfirmReset(false)}
         onConfirm={() => {
           reset();
-          sendView();
+          sendView(false);
         }}
         title="Restart browser"
         message={RESET_MESSAGE}
         confirmLabel="Restart"
+        destructive
+      />
+
+      <ConfirmDialog
+        isOpen={confirmStop}
+        onClose={() => setConfirmStop(false)}
+        onConfirm={() => send({ type: 'stop' })}
+        title="Stop browser"
+        message={STOP_MESSAGE}
+        confirmLabel="Stop"
         destructive
       />
     </div>
