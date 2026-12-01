@@ -24,9 +24,22 @@ services:
     restart: "no"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-    command: ["sh", "-c", "docker pull $${DOCKER_IMAGE}"]
+    # A stalled registry pull must not keep the api from starting: give up after
+    # SANDBOX_PULL_TIMEOUT seconds and carry on with the image already on the host.
+    # Only a host with no copy of the image at all fails the deploy. The signal is
+    # KILL because docker pull exits 0 on TERM, which would read as a finished pull.
+    command:
+      - sh
+      - -c
+      - |
+        if timeout -s KILL "$${SANDBOX_PULL_TIMEOUT}" docker pull "$${DOCKER_IMAGE}"; then
+          exit 0
+        fi
+        echo "sandbox-setup: pull of $${DOCKER_IMAGE} failed or timed out; looking for a local copy" >&2
+        docker image inspect "$${DOCKER_IMAGE}" >/dev/null
     environment:
       DOCKER_IMAGE: ${DOCKER_IMAGE:-ghcr.io/mng-dev-ai/agentrove-sandbox:latest}
+      SANDBOX_PULL_TIMEOUT: ${SANDBOX_PULL_TIMEOUT:-600}
 
   api:
     build:
