@@ -22,7 +22,6 @@ import type {
   PermissionRequest,
 } from '@/types/chat.types';
 import type { QueueProcessingData, StreamEnvelope, StreamState } from '@/types/stream.types';
-import { useMessageCache } from '@/hooks/useMessageCache';
 import { streamService } from '@/services/streamService';
 import type { StreamOptions } from '@/services/streamService';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
@@ -92,7 +91,7 @@ interface UseStreamCallbacksResult {
   ) => Promise<{ messageId: string; checkpointId: string | null; worktreeCwd: string | null }>;
   replayStream: (messageId: string, afterSeq?: number) => Promise<string>;
   stopStream: (messageId: string) => Promise<void>;
-  addMessageToCache: ReturnType<typeof useMessageCache>['addMessageToCache'];
+  addMessageToCache: (message: Message, userMessage?: Message) => void;
   setPendingUserMessageId: (id: string | null) => void;
 }
 
@@ -145,10 +144,17 @@ export function useStreamCallbacks({
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
 
-  const { addMessageToCache } = useMessageCache({
-    chatId,
-    queryClient,
-  });
+  // Optimistic message writes into the infinite-query pages for the current chatId only
+  // (cross-chat callers must use queryClient + target chatId directly).
+  // unshift into page 0 matches backend DESC ordering.
+  const addMessageToCache = useCallback(
+    (message: Message, userMessage?: Message) => {
+      if (!chatId) return;
+
+      insertMessagesInCache(queryClient, chatId, userMessage ? [userMessage, message] : [message]);
+    },
+    [chatId, queryClient],
+  );
   const notifyBackground = useBackgroundNotify();
 
   // Live state only when on-screen; always can write cache so off-screen progress survives switches.
