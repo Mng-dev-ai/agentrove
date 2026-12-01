@@ -3,6 +3,8 @@ import base64
 import fcntl
 import hashlib
 import io
+import os
+import signal
 import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -13,6 +15,8 @@ import pytest
 from aiodocker.exceptions import DockerError
 from aiodocker.utils import mktar_from_dockerfile
 
+from app.constants import SANDBOX_HOME_DIR
+from app.core.config import get_settings
 from app.services.exceptions import SandboxException
 from app.services.sandbox_providers.base import (
     HOST_GIT_ASKPASS_SCRIPT,
@@ -212,3 +216,49 @@ async def test_execute_command_timeout_kills_foreground_and_background_children(
     await asyncio.sleep(3)
 
     assert await sandbox.run("ls") == ""
+
+
+async def test_spawn_process_pipes_stdio_in_its_own_process_group(
+    sandbox: Sandbox,
+) -> None:
+    process = await sandbox.provider.spawn_process(
+        sandbox.sandbox_id,
+        ["cat"],
+        cwd=sandbox.provider.workspace_root,
+        sandbox_env={},
+        runtime_env={},
+        user_id="contract-user",
+        limit=2**16,
+    )
+    try:
+        assert os.getpgid(process.pid) == process.pid
+        assert process.stdin is not None and process.stdout is not None
+        process.stdin.write(b"ping\n")
+        await process.stdin.drain()
+        assert await asyncio.wait_for(process.stdout.readline(), 10) == b"ping\n"
+    finally:
+        os.killpg(process.pid, signal.SIGKILL)
+        assert await asyncio.wait_for(process.wait(), 10) == -signal.SIGKILL
+
+
+async def test_host_spawn_process_rewrites_only_sandbox_env_in_web_mode(
+    tmp_path: Path, pin_ambient_settings: None
+) -> None:
+    provider = LocalHostProvider(str(tmp_path))
+    process = await provider.spawn_process(
+        "sandbox-1",
+        ["sh", "-c", 'printf "%s\\n" "$SANDBOX_VAR" "$RUNTIME_VAR" "$HOME"'],
+        cwd=str(tmp_path),
+        sandbox_env={"SANDBOX_VAR": f"{SANDBOX_HOME_DIR}/.config"},
+        runtime_env={"RUNTIME_VAR": f"{SANDBOX_HOME_DIR}/.config"},
+        user_id="web-user",
+        limit=2**16,
+    )
+    stdout, _ = await process.communicate()
+
+    home = get_settings().get_agent_home_dir("web-user")
+    assert stdout.decode().splitlines() == [
+        f"{home}/.config",
+        f"{SANDBOX_HOME_DIR}/.config",
+        home,
+    ]

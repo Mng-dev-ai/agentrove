@@ -474,6 +474,41 @@ class LocalDockerProvider(SandboxProvider):
                 exit_code=exit_code,
             )
 
+    async def spawn_process(
+        self,
+        sandbox_id: str,
+        command: list[str],
+        *,
+        cwd: str,
+        sandbox_env: dict[str, str],
+        runtime_env: dict[str, str],
+        user_id: str,
+        limit: int,
+    ) -> asyncio.subprocess.Process:
+        cmd: list[str] = ["docker", "exec", "-i", "-u", "user", "-w", cwd]
+        for key, value in {**sandbox_env, **runtime_env}.items():
+            cmd.extend(["-e", f"{key}={value}"])
+        # Run through bash login shell so .bashrc env vars are available
+        cmd.extend(
+            [
+                f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{sandbox_id}",
+                "bash",
+                "-lc",
+                "exec " + shlex.join(command),
+            ]
+        )
+        # New process group so close() can killpg without hitting the backend's
+        # own group (the docker CLI has no host-side descendants, but teardown
+        # signals the group unconditionally).
+        return await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=limit,
+            start_new_session=True,
+        )
+
     @staticmethod
     def _build_file_tar(filename: str, content_bytes: bytes) -> bytes:
         # put_archive needs a tar; uid/gid 1000 is the sandbox user.
