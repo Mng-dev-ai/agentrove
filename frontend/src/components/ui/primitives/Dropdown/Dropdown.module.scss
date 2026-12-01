@@ -204,10 +204,9 @@
 
 .search-icon {
   pointer-events: none;
-  position: absolute;
-  left: var(--space-2);
   height: var(--space-3);
   width: var(--space-3);
+  flex-shrink: 0;
   color: var(--theme-text-quaternary);
 }
 
@@ -217,11 +216,6 @@
   gap: var(--space-1-5);
   border-bottom: 1px solid colors.theme-color('border', 0.5);
   padding: var(--space-1-5) var(--space-2-5);
-
-  .search-icon {
-    position: static;
-    flex-shrink: 0;
-  }
 }
 
 .search-underline-input {
