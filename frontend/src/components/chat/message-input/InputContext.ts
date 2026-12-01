@@ -14,7 +14,6 @@ export interface InputState {
   isEnhancing: boolean;
   hasMessage: boolean;
   hasContent: boolean;
-  hasAttachments: boolean;
   showPreview: boolean;
   showFileUpload: boolean;
   showDrawingModal: boolean;

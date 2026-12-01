@@ -137,10 +137,6 @@ export class StreamContentBuffer {
   snapshot(): ContentRenderSnapshot {
     return { events: [...this.events] };
   }
-
-  serialize(): string {
-    return JSON.stringify(this.events);
-  }
 }
 
 export const extractAssistantText = (source: string | AssistantStreamEvent[]): string => {
