@@ -61,7 +61,7 @@ from app.models.schemas.chat import (
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
-from app.models.schemas.browser import BrowserActionRequest
+from app.models.schemas.browser import BROWSER_CONTROL_ACTIONS, BrowserActionRequest
 from app.models.schemas.sandbox import (
     GitCommandResponse,
 )
@@ -83,6 +83,7 @@ from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
+from app.services.chat_events import ChatEventPublisher
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.device_session import DeviceSession
 from app.services.agent import AgentService
@@ -799,6 +800,10 @@ async def browser_action(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Chat not found or access denied",
+        )
+    if request.action in BROWSER_CONTROL_ACTIONS:
+        await ChatEventPublisher.publish_pane_requested(
+            current_user.id, chat.id, chat.channel_id
         )
     try:
         sandbox = browser_registry.sandbox(

@@ -88,5 +88,11 @@
     "kind": "slash_commands_updated",
     "workspace_id": "00000000-0000-4000-8000-000000000007",
     "agent_kind": "codex"
+  },
+  {
+    "kind": "pane_requested",
+    "chat_id": "00000000-0000-4000-8000-00000000000a",
+    "channel_id": "00000000-0000-4000-8000-00000000000b",
+    "view": "browser"
   }
 ]

@@ -6,12 +6,13 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn, cast, get_args
 
 import httpx
 import pytest
@@ -21,15 +22,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.endpoints import websocket as websocket_endpoint
 from app.constants import (
+    REDIS_KEY_USER_CHATS_LIVE,
     WS_CLOSE_AUTH_FAILED,
     WS_CLOSE_SANDBOX_NOT_FOUND,
     WS_CLOSE_SLOW_VIEWER,
 )
 from app.core.security import create_mcp_access_token, create_scoped_mcp_token
 from app.core.user_manager import password_fingerprint
+from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
+from app.models.schemas.browser import BROWSER_CONTROL_ACTIONS, BrowserActionRequest
+from app.services import chat_events
 from app.services.browser import launch
 from app.services.browser import registry as registry_module
 from app.services.browser.control import BrowserError
@@ -41,9 +46,14 @@ from app.services.sandbox_providers.docker_provider import (
     DOCKER_SANDBOX_CONTAINER_PREFIX,
     LocalDockerProvider,
 )
+from app.utils.cache import CacheError, CachePubSub, CacheStore
 
 from tests.conftest import FakeBrowserWorker, LoginClient, UserFactory
-from tests.helpers import create_authenticated_workspace, create_chat_row
+from tests.helpers import (
+    EndpointCache,
+    create_authenticated_workspace,
+    create_chat_row,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -66,6 +76,25 @@ INVALID_COOKIES_RESULT = {
     },
 }
 NODE = shutil.which("node")
+BROWSER_ACTIONS = frozenset(
+    action
+    for model in get_args(get_args(BrowserActionRequest)[0])
+    for action in get_args(model.model_fields["action"].annotation)
+)
+BROWSER_READ_ACTIONS = frozenset(
+    {"snapshot", "screenshot", "wait_for", "console", "stop"}
+)
+BROWSER_ACTION_ARGS: dict[str, dict[str, Any]] = {
+    "navigate": {"url": "https://example.com"},
+    "click": {"ref": "e1"},
+    "type": {"ref": "e1", "text": "x"},
+    "press_key": {"key": "Enter"},
+    "scroll": {"dy": 100},
+    "select": {"ref": "e1", "values": ["a"]},
+    "tab_select": {"tab": "t1"},
+    "tab_close": {"tab": "t1"},
+    "dialog": {"accept": True},
+}
 CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
@@ -100,6 +129,23 @@ class BrowserChat:
             SandboxProviderType.HOST,
             self.workspace.workspace_path,
         )
+
+
+class AgentActionProbe:
+    # Stands in for BrowserSandbox.agent_action and records the pane requests
+    # already published when it is entered.
+    def __init__(self, live: CachePubSub, error: BrowserError | None = None) -> None:
+        self.live = live
+        self.error = error
+        self.seen_on_entry: list[list[dict[str, Any]]] = []
+
+    async def __call__(
+        self, agent: str, request: BrowserActionRequest
+    ) -> dict[str, Any]:
+        self.seen_on_entry.append(await pane_requests(self.live))
+        if self.error:
+            raise self.error
+        return {"probe": request.action}
 
 
 class FakeBrowserSocket:
@@ -209,6 +255,21 @@ def cookies_import(request_id: str, cookie: dict[str, Any]) -> dict[str, Any]:
     return {"type": "cookies_import", "id": request_id, "cookies": [cookie]}
 
 
+async def pane_requests(live: CachePubSub) -> list[dict[str, Any]]:
+    events = []
+    while (message := await live.get_message(timeout=0.01)) is not None:
+        event = json.loads(message["data"])
+        if event["kind"] == "pane_requested":
+            events.append(event)
+    return events
+
+
+@asynccontextmanager
+async def unavailable_cache() -> AsyncIterator[CacheStore]:
+    raise CacheError("cache down")
+    yield
+
+
 def fail_if_called(*_args: Any) -> NoReturn:
     raise AssertionError("an oversized frame was parsed")
 
@@ -230,6 +291,148 @@ async def setup(
     return BrowserChat(
         user, workspace, chat, headers["Authorization"].removeprefix("Bearer ")
     )
+
+
+@pytest_asyncio.fixture
+async def live(setup: BrowserChat, endpoint_cache: EndpointCache) -> CachePubSub:
+    pubsub = endpoint_cache.store.pubsub()
+    await pubsub.subscribe(REDIS_KEY_USER_CHATS_LIVE.format(user_id=setup.user.id))
+    return pubsub
+
+
+@pytest.mark.parametrize("action", sorted(BROWSER_ACTIONS))
+async def test_control_actions_request_the_browser_pane_and_reads_do_not(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: BrowserChat,
+    live: CachePubSub,
+    fake_browser: FakeBrowserWorker,
+    action: str,
+) -> None:
+    probe = AgentActionProbe(live)
+    monkeypatch.setattr(BrowserSandbox, "agent_action", probe)
+
+    body = await agent_call(
+        client, setup.agent_token(), action, **BROWSER_ACTION_ARGS.get(action, {})
+    )
+
+    assert BROWSER_CONTROL_ACTIONS | BROWSER_READ_ACTIONS == BROWSER_ACTIONS
+    assert not BROWSER_CONTROL_ACTIONS & BROWSER_READ_ACTIONS
+    assert body == {"result": {"probe": action}}
+    expected = (
+        [
+            {
+                "kind": "pane_requested",
+                "chat_id": str(setup.chat.id),
+                "channel_id": None,
+                "view": "browser",
+            }
+        ]
+        if action in BROWSER_CONTROL_ACTIONS
+        else []
+    )
+    assert probe.seen_on_entry == [expected]
+    assert await pane_requests(live) == []
+
+
+async def test_rejected_browser_calls_request_no_pane(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+    setup: BrowserChat,
+    live: CachePubSub,
+) -> None:
+    _headers, intruder, _workspace = await create_authenticated_workspace(
+        db_session, create_user, login, email="intruder@example.com", username="intr"
+    )
+    intruder_live = endpoint_cache.store.pubsub()
+    await intruder_live.subscribe(REDIS_KEY_USER_CHATS_LIVE.format(user_id=intruder.id))
+    intruder_token = create_mcp_access_token(
+        str(intruder.id), intruder.hashed_password, frozenset(), str(setup.chat.id)
+    )
+    url = {"url": "https://example.com"}
+
+    by_user = await browser_call(client, setup.user_token, "navigate", **url)
+    by_intruder = await browser_call(client, intruder_token, "navigate", **url)
+    setup.workspace.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    deleted = await browser_call(client, setup.agent_token(), "navigate", **url)
+
+    assert [by_user.status_code, by_intruder.status_code, deleted.status_code] == [
+        400,
+        404,
+        404,
+    ]
+    assert await pane_requests(live) == []
+    assert await pane_requests(intruder_live) == []
+
+
+async def test_a_failed_publish_keeps_the_browser_result(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: BrowserChat,
+    live: CachePubSub,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    monkeypatch.setattr(BrowserSandbox, "agent_action", AgentActionProbe(live))
+    monkeypatch.setattr(chat_events, "cache_connection", unavailable_cache)
+
+    body = await agent_call(
+        client, setup.agent_token(), "navigate", url="https://example.com"
+    )
+
+    assert body == {"result": {"probe": "navigate"}}
+
+
+async def test_a_channel_members_browser_call_names_its_channel(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: BrowserChat,
+    live: CachePubSub,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    channel = Channel(user_id=setup.user.id, workspace_id=setup.workspace.id, name="C")
+    db_session.add(channel)
+    await db_session.flush()
+    member = await create_chat_row(db_session, setup.user, setup.workspace)
+    member.channel_id = channel.id
+    await db_session.commit()
+    probe = AgentActionProbe(live)
+    monkeypatch.setattr(BrowserSandbox, "agent_action", probe)
+
+    await agent_call(client, setup.agent_token(member), "click", ref="e1")
+
+    assert probe.seen_on_entry == [
+        [
+            {
+                "kind": "pane_requested",
+                "chat_id": str(member.id),
+                "channel_id": str(channel.id),
+                "view": "browser",
+            }
+        ]
+    ]
+
+
+async def test_pane_request_precedes_a_failing_browser_action(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: BrowserChat,
+    live: CachePubSub,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    probe = AgentActionProbe(live, BrowserError("human_has_control", "Paused"))
+    monkeypatch.setattr(BrowserSandbox, "agent_action", probe)
+
+    body = await agent_call(
+        client, setup.agent_token(), "navigate", url="https://example.com"
+    )
+
+    assert body == {"error": {"code": "human_has_control", "message": "Paused"}}
+    assert [len(seen) for seen in probe.seen_on_entry] == [1]
 
 
 async def test_browser_route_rejects_user_tokens(

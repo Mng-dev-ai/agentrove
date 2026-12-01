@@ -16,6 +16,21 @@ MAX_COOKIE_DOMAIN_LENGTH = 253
 MAX_COOKIE_BYTES = 4096
 MAX_COOKIES = 1000
 LAST_COOKIE_EXPIRY = 253402300799
+BROWSER_CONTROL_ACTIONS: frozenset[str] = frozenset(
+    {
+        "navigate",
+        "tab_new",
+        "click",
+        "type",
+        "press_key",
+        "scroll",
+        "select",
+        "back",
+        "tab_select",
+        "tab_close",
+        "dialog",
+    }
+)
 
 BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
 BrowserControlState = Literal["idle", "agent", "user"]

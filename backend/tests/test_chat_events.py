@@ -185,5 +185,17 @@ async def test_slash_commands_update_publishes_the_fixture_entry(
     assert published.raw == [json.dumps(entry)]
 
 
+async def test_pane_requested_publishes_the_fixture_entry(
+    published: PublishedEvents,
+) -> None:
+    entry = event_of("pane_requested")
+
+    await ChatEventPublisher.publish_pane_requested(
+        uuid4(), UUID(entry["chat_id"]), UUID(entry["channel_id"])
+    )
+
+    assert published.raw == [json.dumps(entry)]
+
+
 def test_fixture_covers_every_chat_event_kind() -> None:
     assert {entry["kind"] for entry in CHAT_EVENTS} == EVENT_TYPES.keys()
