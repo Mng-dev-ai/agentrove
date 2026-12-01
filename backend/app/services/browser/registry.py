@@ -251,8 +251,7 @@ class BrowserSandbox:
             return
         self.wanted_viewport = BrowserViewport(width=width, height=height)
         if self.worker is None:
-            if not (auto and self.held):
-                self._spawn(self._start_quietly(viewer))
+            self._spawn(self._start_quietly(viewer, auto))
             return
         if self.wanted_viewport != self.page.viewport:
             await self.user_input(
@@ -310,9 +309,10 @@ class BrowserSandbox:
             case ControlMessage(type="release"):
                 self.control.release()
             case ControlMessage(type="reset"):
-                await self.control.reset(hold=False)
+                await self.control.reset()
             case ControlMessage(type="stop"):
-                await self.control.reset(hold=True)
+                self.hold()
+                await self.control.reset()
             case CookiesImportMessage(id=request_id, cookies=cookies):
                 await self.control.take_control()
                 await self.cookies_op(
@@ -380,10 +380,14 @@ class BrowserSandbox:
         else:
             viewer.send(success.model_validate({"id": request_id, **future.result()}))
 
-    async def _start_quietly(self, viewer: BrowserViewer) -> None:
+    async def _start_quietly(self, viewer: BrowserViewer, auto: bool) -> None:
         with suppress(BrowserError):
-            await self.ensure_worker()
-            if viewer.visible and self.wanted_viewport != self.page.viewport:
+            await self.ensure_worker(unless_held=auto)
+            if (
+                viewer.visible
+                and not self.held
+                and self.wanted_viewport != self.page.viewport
+            ):
                 await self.user_input(
                     viewer,
                     {"op": "viewport", **self.wanted_viewport.model_dump()},
@@ -392,13 +396,14 @@ class BrowserSandbox:
 
     async def _attach_screenshot(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
-            shot = await self.read(
-                {"op": "screenshot"}, timeout=ATTACH_SCREENSHOT_TIMEOUT_SECONDS
+            worker = await self.ensure_worker(unless_held=True)
+            shot = await worker.request(
+                {"op": "screenshot"}, ATTACH_SCREENSHOT_TIMEOUT_SECONDS
             )
             if viewer.waiting is None and viewer.sent_at is None:
                 viewer.offer_frame(base64.b64decode(shot["jpeg_b64"]))
 
-    async def ensure_worker(self) -> BrowserWorker:
+    async def ensure_worker(self, *, unless_held: bool = False) -> BrowserWorker:
         async with self._start_lock:
             if self._closed:
                 raise BrowserError(
@@ -406,6 +411,8 @@ class BrowserSandbox:
                 )
             if self.worker is not None:
                 return self.worker
+            if unless_held and self.held:
+                raise BrowserError("browser_stopped", "The workspace browser stopped.")
             self.status, self.error, self.held = "starting", None, False
             self.broadcast_state()
             try:
@@ -574,12 +581,15 @@ class BrowserSandbox:
             if error.code == "timeout":
                 await self.stop()
 
-    async def stop(self, *, hold: bool = False) -> None:
+    def hold(self) -> None:
+        if self.worker is not None or self.status in ("starting", "installing"):
+            self.held = True
+
+    async def stop(self) -> None:
         async with self._start_lock:
             worker, self.worker = self.worker, None
             if worker is not None:
                 await worker.close()
-                self.held = hold
             self._reset_page_state()
             self.status, self.error = "stopped", None
         self.broadcast_state()

@@ -564,6 +564,34 @@ async def test_a_stopped_browser_starts_only_on_a_requested_view(
     assert browser_socket.messages("state")[-1]["held"] is False
 
 
+async def test_a_stop_holds_when_the_page_never_answers_the_cancel(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry_module, "CANCEL_TIMEOUT_SECONDS", 0)
+    browser_socket, task = await open_viewer(setup, visible=True)
+    hung = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+
+    browser_socket.push({"type": "stop"})
+    await hung
+    await wait_until(lambda: browser_socket.messages("state")[-1]["control"] == "idle")
+    browser_socket.push(
+        {"type": "view", "width": 900, "height": 600, "visible": True, "auto": True}
+    )
+    browser_socket.push(cookies_import("r1", {**COOKIE, "secure": "false"}))
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    await close_viewer(browser_socket, task)
+
+    assert setup.sandbox.held is True
+    assert setup.sandbox.status == "stopped"
+    assert len(fake_browser.ops("start")) == 1
+
+
 async def test_agent_stop_ends_the_browser_unless_the_user_has_control(
     client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
 ) -> None:
