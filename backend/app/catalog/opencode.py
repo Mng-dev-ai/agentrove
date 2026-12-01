@@ -398,9 +398,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:opencode/iceman-free": ModelInfo(
         "Iceman Free (OpenCode)", AgentKind.OPENCODE, 262_144
     ),
-    "opencode:opencode/kimi-k2.7-code": ModelInfo(
-        "Kimi K2.7 Code (OpenCode)", AgentKind.OPENCODE, 262_144
-    ),
     "opencode:opencode/kimi-k3": ModelInfo(
         "Kimi K3 (OpenCode)",
         AgentKind.OPENCODE,
@@ -556,9 +553,6 @@ MODELS: dict[str, ModelInfo] = {
         500_000,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
-    "opencode:opencode-go/hungerg-free": ModelInfo(
-        "HungerG Free (Opencode Go)", AgentKind.OPENCODE, 1_000_000
-    ),
     "opencode:opencode-go/hy3": ModelInfo(
         "Hy3 (Opencode Go)",
         AgentKind.OPENCODE,
@@ -572,8 +566,8 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "high"),
     ),
-    "opencode:opencode-go/hy4-flash-free": ModelInfo(
-        "Hy4 flash Free (Opencode Go)",
+    "opencode:opencode-go/hy4-flash": ModelInfo(
+        "Hy4 flash (Opencode Go)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "high"),
@@ -586,9 +580,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:opencode-go/iceman-contributor-free": ModelInfo(
         "Iceman Contributor Free (Opencode Go)", AgentKind.OPENCODE, 262_144
-    ),
-    "opencode:opencode-go/kimi-k2.7-code": ModelInfo(
-        "Kimi K2.7 Code (Opencode Go)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:opencode-go/kimi-k3": ModelInfo(
         "Kimi K3 (Opencode Go)", AgentKind.OPENCODE, 1_048_576, effort_levels=("max",)
@@ -651,11 +642,8 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "high", "xhigh"),
     ),
-    "opencode:opencode-go/step-5-preview": ModelInfo(
-        "Step 5 Preview (Opencode Go)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        effort_levels=("low", "medium", "high"),
+    "opencode:opencode-go/step-5": ModelInfo(
+        "Step 5 (Opencode Go)", AgentKind.OPENCODE, 1_000_000
     ),
     "opencode:amazon-bedrock/amazon.nova-2-lite-v1:0": ModelInfo(
         "Nova 2 Lite (Amazon Bedrock)",
@@ -2517,7 +2505,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("none", "minimal", "low", "medium", "high"),
     ),
     "opencode:openrouter/bytedance/ui-tars-1.5-7b": ModelInfo(
-        "UI-TARS 7B  (Openrouter)", AgentKind.OPENCODE, 128_000
+        "UI-TARS 1.5 7B (Openrouter)", AgentKind.OPENCODE, 128_000
     ),
     "opencode:openrouter/cognitivecomputations/dolphin-mistral-24b-venice-edition": ModelInfo(
         "Uncensored (Openrouter)", AgentKind.OPENCODE, 128_000
@@ -2799,9 +2787,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/inclusionai/ling-3.0-flash-vl": ModelInfo(
         "Ling 3.0 Flash VL (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
-    "opencode:openrouter/inclusionai/ling-3.0-tiny": ModelInfo(
-        "Ling 3.0 Tiny (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
     "opencode:openrouter/inclusionai/ling-3.1-flash": ModelInfo(
         "Ling 3.1 Flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
@@ -3077,9 +3062,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("none", "medium", "high"),
-    ),
-    "opencode:openrouter/nvidia/nemotron-3.5-content-safety": ModelInfo(
-        "Nemotron 3.5 Content Safety (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-lightning": ModelInfo(
         "Nemotron 3.5 Lightning 30B A3B (Openrouter)", AgentKind.OPENCODE, 1_048_576
@@ -3692,7 +3674,7 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/stepfun/step-5-preview": ModelInfo(
         "Step 5 Preview (Openrouter)",
         AgentKind.OPENCODE,
-        1_000_000,
+        262_144,
         effort_levels=("low", "medium", "high"),
     ),
     "opencode:openrouter/tencent/hy-mt2-1.8b": ModelInfo(
