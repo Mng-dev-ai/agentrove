@@ -127,6 +127,10 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH=~/agentrove-browser/ms-playwright \
             node ~/agentrove-browser/node_modules/playwright-core/cli.js install --with-deps chromium --no-shell
 
+      # Ubuntu's AppArmor denies the unprivileged user namespaces Chromium's sandbox needs.
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Run backend tests
         # sysmon core: the default C tracer drops lines executed through
         # SQLAlchemy's greenlet switches, under-reporting request handlers.
