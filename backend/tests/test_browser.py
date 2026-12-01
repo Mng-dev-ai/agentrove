@@ -536,6 +536,35 @@ async def test_release_and_reset_clear_the_pause(
     assert len(fake_browser.ops("start")) == 2
 
 
+async def test_take_control_during_a_reset_survives_it(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_HOLD_START", "1")
+    resetter, resetter_task = await open_viewer(setup)
+    taker, taker_task = await open_viewer(setup)
+    launching = asyncio.create_task(setup.sandbox.ensure_worker())
+    await wait_until(lambda: fake_browser.ops("start"))
+
+    resetter.push({"type": "reset"})
+    await wait_until(lambda: setup.sandbox.control.paused)
+    taker.push({"type": "take_control"})
+    await wait_until(taker.frames.empty)
+    fake_browser.release()
+    await launching
+    await wait_until(
+        lambda: [s["status"] for s in taker.messages("state")].count("stopped") == 2
+    )
+    after_reset = taker.messages("state")[-1]["control"]
+    taker.push({"type": "release"})
+    await wait_until(lambda: taker.messages("state")[-1]["control"] == "idle")
+    await close_viewer(resetter, resetter_task)
+    await close_viewer(taker, taker_task)
+
+    assert after_reset == "user"
+
+
 async def test_a_terminating_sandbox_never_starts_another_worker(
     fake_browser: FakeBrowserWorker,
 ) -> None:

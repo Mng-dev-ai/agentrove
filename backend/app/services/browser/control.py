@@ -83,6 +83,7 @@ class BrowserControl:
         on_change: Callable[[], None],
     ) -> None:
         self.paused = False
+        self._reset_holds_pause = False
         self.inflight: Mutation | None = None
         self._executor = executor
         self._on_change = on_change
@@ -138,10 +139,12 @@ class BrowserControl:
 
     async def reset(self) -> None:
         self.paused = True
+        self._reset_holds_pause = True
         self._drop_queued(self._human_has_control(), agent_only=False)
         await self._cancel_inflight(agent_only=False)
         await self._executor.stop()
-        self.paused = False
+        if self._reset_holds_pause:
+            self.paused = False
         self._on_change()
 
     def close(self) -> None:
@@ -153,6 +156,7 @@ class BrowserControl:
             self.inflight.future.set_exception(closed)
 
     async def _take_over(self) -> None:
+        self._reset_holds_pause = False
         if self.paused:
             return
         self.paused = True
