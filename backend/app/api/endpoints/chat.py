@@ -114,6 +114,40 @@ INACTIVE_TASK_RESPONSE: dict[str, Any] = {
 CANCEL_UNWIND_TIMEOUT_SECONDS = 10.0
 
 
+class TurnSettingsForm:
+    def __init__(
+        self,
+        model_id: str = Form(...),
+        permission_mode: PermissionMode = Form("bypassPermissions"),
+        thinking_mode: str | None = Form(None),
+        worktree: bool = Form(False),
+        base_branch: str | None = Form(None),
+        fast_mode: bool = Form(False),
+        selected_persona_name: str | None = Form(None),
+        report_to_parent: bool = Form(False),
+        inherit_turn_settings: bool = Form(False),
+        attached_files: list[UploadFile] | None = File(None),
+    ) -> None:
+        self.model_id = model_id
+        self.permission_mode = permission_mode
+        self.thinking_mode = thinking_mode
+        self.worktree = worktree
+        self.base_branch = base_branch
+        self.fast_mode = fast_mode
+        self.selected_persona_name = selected_persona_name
+        self.report_to_parent = report_to_parent
+        self.inherit_turn_settings = inherit_turn_settings
+        self.attached_files = attached_files
+
+    def resolve(self, inherit_from: Chat | None) -> tuple[str | None, str]:
+        return resolve_turn_settings(
+            inherit_from,
+            self.model_id,
+            thinking_mode=self.thinking_mode,
+            persona_name=self.selected_persona_name,
+        )
+
+
 @router.post(
     "/chats",
     response_model=ChatSchema,
@@ -173,42 +207,30 @@ async def send_message(
     prompt: str = Form(...),
     chat_id: UUID = Form(...),
     user_message_id: UUID | None = Form(None),
-    model_id: str = Form(...),
-    permission_mode: PermissionMode = Form("bypassPermissions"),
-    thinking_mode: str | None = Form(None),
-    worktree: bool = Form(False),
-    base_branch: str | None = Form(None),
-    fast_mode: bool = Form(False),
-    selected_persona_name: str | None = Form(None),
-    report_to_parent: bool = Form(False),
-    inherit_turn_settings: bool = Form(False),
-    attached_files: list[UploadFile] | None = File(None),
+    turn: TurnSettingsForm = Depends(),
     chat_service: ChatService = Depends(get_chat_service),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    files = attached_files or []
+    files = turn.attached_files or []
     try:
-        thinking_mode, persona_name = resolve_turn_settings(
+        thinking_mode, persona_name = turn.resolve(
             await chat_service.get_chat(chat_id, current_user)
-            if inherit_turn_settings
-            else None,
-            model_id,
-            thinking_mode=thinking_mode,
-            persona_name=selected_persona_name,
+            if turn.inherit_turn_settings
+            else None
         )
         request = ChatRequest(
             prompt=prompt,
             chat_id=chat_id,
             user_message_id=user_message_id,
-            model_id=model_id,
+            model_id=turn.model_id,
             attached_files=files,
-            permission_mode=permission_mode,
+            permission_mode=turn.permission_mode,
             thinking_mode=thinking_mode,
-            worktree=worktree,
-            base_branch=base_branch,
-            fast_mode=fast_mode,
+            worktree=turn.worktree,
+            base_branch=turn.base_branch,
+            fast_mode=turn.fast_mode,
             selected_persona_name=persona_name,
-            report_to_parent=report_to_parent,
+            report_to_parent=turn.report_to_parent,
         )
         result = await chat_service.initiate_chat_completion(
             request,
@@ -854,54 +876,42 @@ async def queue_message(
     chat_id: UUID,
     content: str = Form(...),
     send_now: bool = Form(False),
-    model_id: str = Form(...),
-    permission_mode: PermissionMode = Form("bypassPermissions"),
-    thinking_mode: str | None = Form(None),
-    worktree: bool = Form(False),
-    base_branch: str | None = Form(None),
-    fast_mode: bool = Form(False),
-    selected_persona_name: str | None = Form(None),
-    report_to_parent: bool = Form(False),
-    inherit_turn_settings: bool = Form(False),
-    attached_files: list[UploadFile] | None = File(None),
+    turn: TurnSettingsForm = Depends(),
     chat: Chat = Depends(ensure_chat_access),
     current_user: User = Depends(get_current_user),
     queue_service: QueueService = Depends(get_queue_service),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> QueueAddResponse:
-    if report_to_parent and chat.parent_chat_id is None:
+    if turn.report_to_parent and chat.parent_chat_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="report_to_parent requires a sub-thread",
         )
-    thinking_mode, persona_name = resolve_turn_settings(
-        chat if inherit_turn_settings else None,
-        model_id,
-        thinking_mode=thinking_mode,
-        persona_name=selected_persona_name,
+    thinking_mode, persona_name = turn.resolve(
+        chat if turn.inherit_turn_settings else None
     )
     try:
         queued_message = QueuedMessageBase(
             content=content,
-            model_id=model_id,
-            permission_mode=permission_mode,
+            model_id=turn.model_id,
+            permission_mode=turn.permission_mode,
             thinking_mode=thinking_mode,
-            worktree=worktree,
-            base_branch=base_branch,
-            fast_mode=fast_mode,
+            worktree=turn.worktree,
+            base_branch=turn.base_branch,
+            fast_mode=turn.fast_mode,
             selected_persona_name=persona_name,
-            report_to_parent=report_to_parent,
+            report_to_parent=turn.report_to_parent,
             device_ids=current_user.device_ids,
         )
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e
 
     attachments: list[MessageAttachmentDict] | None = None
-    files = attached_files or []
+    files = turn.attached_files or []
     if files:
         ws_sandbox = ChatService.sandbox_for_workspace(chat.workspace)
         file_storage = StorageService(ws_sandbox)
-        agent_kind = MODELS[model_id].agent_kind
+        agent_kind = MODELS[turn.model_id].agent_kind
         attachments = await file_storage.save_files(
             files,
             agent_kind=agent_kind,
