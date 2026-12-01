@@ -53,7 +53,7 @@ class DeadStreamRecovery:
     @staticmethod
     async def finalize_dead_stream(
         *,
-        assistant_message_id: str | None,
+        assistant_message_id: str,
         session_factory: SessionFactoryType,
         stream_status: MessageStreamStatus,
         user_id: str | None = None,
@@ -61,13 +61,7 @@ class DeadStreamRecovery:
         # False for reconciliation: cleanup is not duration or unseen activity.
         record_activity: bool = True,
     ) -> None:
-        if not assistant_message_id:
-            return
-
-        try:
-            message_uuid = UUID(assistant_message_id)
-        except ValueError:
-            return
+        message_uuid = UUID(assistant_message_id)
 
         try:
             message_service = MessageService(session_factory=session_factory)

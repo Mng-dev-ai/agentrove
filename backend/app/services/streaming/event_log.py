@@ -31,7 +31,7 @@ class StreamEventLog:
         *,
         message_service: MessageService,
         chat_id: UUID,
-        assistant_message_id: str | None,
+        assistant_message_id: str,
         stream_id: UUID,
         publish_user_id: str,
         cache: CacheStore,
@@ -99,7 +99,7 @@ class StreamEventLog:
         await self._publish_to_redis([self._serialize_envelope(seq, kind, payload)])
 
     async def _flush_event_buffer(self) -> None:
-        if not self._event_buffer or not self._assistant_message_id:
+        if not self._event_buffer:
             return
         batch = self._event_buffer
         seq = await self._message_service.append_events_batch(
@@ -152,7 +152,7 @@ class StreamEventLog:
         # The full-render checkpoint is rarer: catch-up replays message_events
         # past its last_seq, and DeadStreamRecovery.finalize_dead_stream folds
         # those in before pruning.
-        if not self._assistant_message_id or self._pending_since_flush == 0:
+        if self._pending_since_flush == 0:
             return
         now = time.monotonic()
         if (
@@ -187,8 +187,6 @@ class StreamEventLog:
         session_id: Callable[[], str | None],
     ) -> tuple[MessageStreamStatus, int | None] | None:
         # Persist duration so the terminal event can carry it without a refetch.
-        if not self._assistant_message_id:
-            return None
         await self._flush_event_buffer()
         return await self._message_service.update_message_snapshot(
             UUID(self._assistant_message_id),
