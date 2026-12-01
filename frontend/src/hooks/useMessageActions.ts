@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { logger } from '@/utils/logger';
-import { createAttachmentsFromFiles } from '@/utils/message';
+import { createInitialMessage } from '@/utils/message';
 import { MAX_MESSAGE_SIZE_BYTES } from '@/config/constants';
 import { useChatSettings } from '@/hooks/useChatSettings';
 import { buildAgentChatFields } from '@/utils/chatRequest';
@@ -210,25 +210,7 @@ export function useMessageActions({
         return;
       }
 
-      const newMessage: Message = {
-        id: crypto.randomUUID(),
-        chat_id: chatId ?? '',
-        content_text: prompt,
-        content_render: {
-          events: [{ type: 'user_text', text: prompt }],
-        },
-        last_seq: 0,
-        active_stream_id: null,
-        stream_status: 'completed',
-        role: 'user',
-        is_bot: false,
-        model_id: selectedModelId,
-        created_at: new Date().toISOString(),
-        attachments: createAttachmentsFromFiles(inputFiles) ?? [],
-        duration_ms: null,
-        checkpoint_id: null,
-        tool_results_omitted: false,
-      };
+      const newMessage = createInitialMessage(prompt, inputFiles, selectedModelId, chatId ?? '');
 
       setMessages((prev) => [...prev, newMessage]);
       setPendingUserMessageId(newMessage.id);
