@@ -45,10 +45,43 @@ class MaintenanceService:
 
     async def start(self) -> None:
         self._tasks = [
-            asyncio.create_task(self._run_job_loop(self._refresh_tokens_job())),
-            asyncio.create_task(self._run_job_loop(self._idle_session_cleanup_job())),
-            asyncio.create_task(self._run_job_loop(self._automation_dispatch_job())),
-            asyncio.create_task(self._run_job_loop(self._push_send_job())),
+            asyncio.create_task(
+                self._run_job_loop(
+                    MaintenanceJob(
+                        name="refresh_token_cleanup",
+                        interval_seconds=86400.0,
+                        run=RefreshTokenService.cleanup_expired_tokens_job,
+                    )
+                )
+            ),
+            asyncio.create_task(
+                self._run_job_loop(
+                    MaintenanceJob(
+                        name="idle_session_cleanup",
+                        interval_seconds=IDLE_CHECK_INTERVAL_SECONDS,
+                        run=self._reap_idle_sessions,
+                    )
+                )
+            ),
+            asyncio.create_task(
+                self._run_job_loop(
+                    MaintenanceJob(
+                        name="automation_dispatch",
+                        interval_seconds=AUTOMATION_DISPATCH_INTERVAL_SECONDS,
+                        run=self._automation_service.run_due_automations,
+                    )
+                )
+            ),
+            asyncio.create_task(
+                self._run_job_loop(
+                    MaintenanceJob(
+                        name="push_send",
+                        interval_seconds=SEND_INTERVAL_SECONDS,
+                        run=PushService().send_due,
+                        wake=PushService.wake,
+                    )
+                )
+            ),
         ]
 
     async def stop(self) -> None:
@@ -59,36 +92,6 @@ class MaintenanceService:
             with suppress(asyncio.CancelledError):
                 await task
         self._tasks.clear()
-
-    def _refresh_tokens_job(self) -> MaintenanceJob:
-        return MaintenanceJob(
-            name="refresh_token_cleanup",
-            interval_seconds=86400.0,
-            run=RefreshTokenService.cleanup_expired_tokens_job,
-        )
-
-    def _automation_dispatch_job(self) -> MaintenanceJob:
-        return MaintenanceJob(
-            name="automation_dispatch",
-            interval_seconds=AUTOMATION_DISPATCH_INTERVAL_SECONDS,
-            run=self._automation_service.run_due_automations,
-        )
-
-    @staticmethod
-    def _push_send_job() -> MaintenanceJob:
-        return MaintenanceJob(
-            name="push_send",
-            interval_seconds=SEND_INTERVAL_SECONDS,
-            run=PushService().send_due,
-            wake=PushService.wake,
-        )
-
-    def _idle_session_cleanup_job(self) -> MaintenanceJob:
-        return MaintenanceJob(
-            name="idle_session_cleanup",
-            interval_seconds=IDLE_CHECK_INTERVAL_SECONDS,
-            run=self._reap_idle_sessions,
-        )
 
     @staticmethod
     async def _reap_idle_sessions() -> dict[str, Any]:
@@ -104,11 +107,7 @@ class MaintenanceService:
             if job.wake is not None:
                 job.wake.clear()
             try:
-                result = await job.run()
-                if result.get("error"):
-                    logger.error(
-                        "Maintenance job %s failed: %s", job.name, result["error"]
-                    )
+                await job.run()
             except Exception:
                 logger.exception("Maintenance job %s crashed", job.name)
             # Interval sleep; wake immediately on shutdown or the job's signal.

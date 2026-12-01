@@ -20,6 +20,8 @@ from app.services.exceptions import AuthException
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
+REVOKED_GRACE_DAYS = 7
+
 
 class RefreshTokenService:
     def __init__(self, session_factory: SessionFactoryType | None = None) -> None:
@@ -183,11 +185,9 @@ class RefreshTokenService:
         await db.commit()
         return int(getattr(result, "rowcount", 0))
 
-    async def cleanup_expired_and_revoked_tokens(
-        self, revoked_grace_days: int = 7
-    ) -> dict[str, int]:
+    async def cleanup_expired_and_revoked_tokens(self) -> dict[str, int]:
         now = datetime.now(timezone.utc)
-        revoked_cutoff = now - timedelta(days=revoked_grace_days)
+        revoked_cutoff = now - timedelta(days=REVOKED_GRACE_DAYS)
 
         delete_stmt = delete(RefreshToken).where(
             or_(
@@ -204,12 +204,8 @@ class RefreshTokenService:
 
     @classmethod
     async def cleanup_expired_tokens_job(cls) -> dict[str, Any]:
-        try:
-            service = cls(session_factory=SessionLocal)
-            result = await service.cleanup_expired_and_revoked_tokens()
-            deleted_count = result.get("deleted_count", 0)
-            logger.info("Cleaned up %s expired/revoked refresh tokens", deleted_count)
-            return {"deleted_count": deleted_count}
-        except Exception as e:
-            logger.error("Error cleaning up refresh tokens: %s", e)
-            return {"error": str(e)}
+        service = cls(session_factory=SessionLocal)
+        result = await service.cleanup_expired_and_revoked_tokens()
+        deleted_count = result.get("deleted_count", 0)
+        logger.info("Cleaned up %s expired/revoked refresh tokens", deleted_count)
+        return {"deleted_count": deleted_count}
