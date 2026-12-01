@@ -245,6 +245,32 @@ async def test_a_popup_becomes_the_active_tab(real_worker: RealWorker) -> None:
     assert popup["url"] == "about:blank"
 
 
+async def test_closing_the_last_tab_opens_a_blank_one(
+    real_worker: RealWorker,
+) -> None:
+    closed = (await real_worker.worker.request({"op": "snapshot"}))["tab"]
+
+    await real_worker.worker.request({"op": "tab", "action": "close", "tab": closed})
+    after = await real_worker.worker.request({"op": "snapshot"})
+
+    assert after["url"] == "about:blank"
+    assert [(t["id"] == after["tab"], t["active"]) for t in after["tabs"]] == [
+        (True, True)
+    ]
+    assert after["tab"] != closed
+
+
+async def test_a_crashed_tab_is_closed(real_worker: RealWorker) -> None:
+    crashed = (await real_worker.worker.request({"op": "snapshot"}))["tab"]
+
+    with pytest.raises(BrowserError):
+        await real_worker.worker.request({"op": "navigate", "url": "chrome://crash"})
+    await real_worker.state(lambda s: crashed not in [t["id"] for t in s["tabs"]])
+    snapshot = await real_worker.open("<button>Go</button>")
+
+    assert 'button "Go"' in snapshot
+
+
 async def test_select_sets_the_value(real_worker: RealWorker) -> None:
     snapshot = await real_worker.open(
         '<select onchange="document.title = this.value">'

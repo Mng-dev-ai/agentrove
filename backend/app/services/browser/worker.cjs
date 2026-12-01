@@ -196,6 +196,8 @@ class Browser {
     this.screencast = { on: false, page: null };
     this.controllers = new Map();
     this.stateQueued = false;
+    this.opening = null;
+    this.closing = false;
     this.onClose = () => {};
   }
 
@@ -276,7 +278,11 @@ class Browser {
       }
       if (this.active === id) this.active = null;
       this.sendState();
+      if (!remaining.length && !this.closing) {
+        this.opening = this.context.newPage().then(() => {}, (error) => process.stderr.write(`replacement tab: ${error}\n`));
+      }
     });
+    page.on('crash', () => page.close().catch((error) => process.stderr.write(`crashed tab: ${error}\n`)));
     // Registered before any op's untilDialog listener, so the state is written before that op's reply.
     page.on('dialog', (dialog) => {
       page.agentrove.dialog = dialog;
@@ -404,6 +410,8 @@ class Browser {
   }
 
   async handle(request, signal) {
+    // Set synchronously by the last tab's close, so an op sent after that close's reply runs on the new tab.
+    await this.opening;
     switch (request.op) {
       case 'start':
         return this.start(request);
@@ -691,12 +699,11 @@ function main() {
     installer: playwright.installer,
   });
   const browser = new Browser(playwright.module.chromium, playwright.chromiumVersion);
-  let closing = false;
   browser.onClose = () => shutdown(1);
 
   async function shutdown(code) {
-    if (closing) return;
-    closing = true;
+    if (browser.closing) return;
+    browser.closing = true;
     setTimeout(() => process.exit(code), 5000).unref();
     if (browser.context) await browser.context.close().catch(() => {});
     process.exit(code);
