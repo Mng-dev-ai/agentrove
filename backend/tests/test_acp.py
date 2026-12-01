@@ -3517,6 +3517,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
     [start] = fake_browser.ops("start")
     assert Path(start["profile_dir"]).name == auth_workspace[1].sandbox_id
     assert start["chromium_sandbox"] is True
+    assert start["sound"] is False
     worker_ops = [
         entry["op"]
         for entry in fake_browser.entries()

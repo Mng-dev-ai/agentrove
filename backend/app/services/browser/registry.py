@@ -371,6 +371,9 @@ class BrowserSandbox:
                     "profile_dir": profile,
                     "viewport": self.wanted_viewport,
                     "chromium_sandbox": self.provider == SandboxProviderType.HOST,
+                    # Only the desktop app's host Chromium runs where a sound device is.
+                    "sound": settings.DESKTOP_MODE
+                    and self.provider == SandboxProviderType.HOST,
                 },
                 timeout=START_TIMEOUT_SECONDS,
             )

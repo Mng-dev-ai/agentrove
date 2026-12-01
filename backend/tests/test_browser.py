@@ -310,6 +310,7 @@ async def test_docker_workspace_runs_the_browser_in_its_container(
     ]
     [start] = fake_browser.ops("start")
     assert start["chromium_sandbox"] is False
+    assert start["sound"] is False
     assert start["profile_dir"] == "/home/user/.cache/agentrove-browser"
 
 
@@ -737,6 +738,7 @@ async def test_desktop_start_installs_missing_chromium_once(
         ("ready", None),
     ]
     assert len(fake_browser.ops("start")) == 2
+    assert all(start["sound"] for start in fake_browser.ops("start"))
 
 
 async def test_a_failed_chromium_install_is_reported_and_retried_on_view(
