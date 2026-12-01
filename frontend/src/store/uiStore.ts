@@ -535,6 +535,37 @@ export const useUIStore = create<UIStoreState>()(
       layoutsByChat: {},
       editorByChat: {},
       currentWorkspaceChatId: null,
+      mountedSurfaceId: null,
+      handledPaneRequests: [],
+
+      setMountedSurface: (id) => set({ mountedSurfaceId: id, handledPaneRequests: [] }),
+
+      revealBrowserForAgent: (chatId, channelId) => {
+        if (!isDesktop()) return;
+        const state = get();
+        const owner = channelId ?? chatId;
+        const splitIndex = state.splitChatIds.indexOf(chatId);
+        let slot: SplitSlot | null;
+        if (state.mountedSurfaceId === owner) slot = null;
+        else if (!channelId && state.mountedSurfaceId !== null && splitIndex >= 0)
+          slot = splitSlotAt(splitIndex);
+        else return;
+        const anchor = slot ? splitAgentTile(slot) : 'agent:primary';
+        const tileId = viewTypeToTileId('browser', slot);
+        const visible = state.visibleLayout.flat();
+        if (!visible.includes(anchor)) return;
+        const handled = state.handledPaneRequests.includes(owner);
+        if (visible.includes(tileId)) {
+          if (!handled) set({ handledPaneRequests: [...state.handledPaneRequests, owner] });
+          return;
+        }
+        if (handled) return;
+        set({
+          openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
+          visibleLayout: insertBeside(state.visibleLayout, anchor, tileId),
+          handledPaneRequests: [...state.handledPaneRequests, owner],
+        });
+      },
 
       activateTab: (tileId) => {
         const state = get();
@@ -835,6 +866,9 @@ export const useUIStore = create<UIStoreState>()(
           set({
             splitChatIds: [],
             splitSessionPanelChatIds: [],
+            handledPaneRequests: state.handledPaneRequests.filter(
+              (id) => !state.splitChatIds.includes(id),
+            ),
             openTabs,
             visibleLayout,
             activeAgentTile: 'agent:primary',
@@ -867,6 +901,7 @@ export const useUIStore = create<UIStoreState>()(
         set({
           splitChatIds,
           splitSessionPanelChatIds: state.splitSessionPanelChatIds.filter((id) => id !== chatId),
+          handledPaneRequests: state.handledPaneRequests.filter((id) => id !== chatId),
           openTabs,
           visibleLayout,
           focusedTile,

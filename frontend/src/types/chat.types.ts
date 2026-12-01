@@ -144,7 +144,8 @@ export type ChatEvent =
   | { kind: 'title_updated'; chat_id: string; title: string }
   | { kind: 'channel_created'; channel_id: string; parent_chat_id: string | null }
   | { kind: 'channel_renamed'; channel_id: string; name: string }
-  | { kind: 'slash_commands_updated'; workspace_id: string; agent_kind: AgentKind };
+  | { kind: 'slash_commands_updated'; workspace_id: string; agent_kind: AgentKind }
+  | { kind: 'pane_requested'; chat_id: string; channel_id: string | null; view: 'browser' };
 
 export interface ChatRequest {
   prompt: string;

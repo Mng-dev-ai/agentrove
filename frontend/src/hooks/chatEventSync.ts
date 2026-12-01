@@ -42,6 +42,11 @@ function applyChatEvent(
   }
   if (!origin.claim(parsed)) return;
 
+  if (parsed.kind === 'pane_requested') {
+    useUIStore.getState().revealBrowserForAgent(parsed.chat_id, parsed.channel_id);
+    return;
+  }
+
   if (parsed.kind === 'channel_created') {
     void queryClient.invalidateQueries({ queryKey: queryKeys.channels(origin.machineId) });
     return;

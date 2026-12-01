@@ -56,6 +56,13 @@ class SlashCommandsUpdatedEvent(TypedDict):
     agent_kind: str
 
 
+class PaneRequestedEvent(TypedDict):
+    kind: Literal["pane_requested"]
+    chat_id: str
+    channel_id: str | None
+    view: Literal["browser"]
+
+
 ChatEvent = (
     ChatCreatedEvent
     | StreamStartedEvent
@@ -63,6 +70,7 @@ ChatEvent = (
     | ChannelCreatedEvent
     | ChannelRenamedEvent
     | SlashCommandsUpdatedEvent
+    | PaneRequestedEvent
 )
 
 
@@ -126,5 +134,19 @@ class ChatEventPublisher:
                 "kind": "slash_commands_updated",
                 "workspace_id": str(workspace_id),
                 "agent_kind": agent_kind.value,
+            },
+        )
+
+    @classmethod
+    async def publish_pane_requested(
+        cls, user_id: UUID, chat_id: UUID, channel_id: UUID | None
+    ) -> None:
+        await cls.publish(
+            user_id,
+            {
+                "kind": "pane_requested",
+                "chat_id": str(chat_id),
+                "channel_id": str(channel_id) if channel_id else None,
+                "view": "browser",
             },
         )

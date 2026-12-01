@@ -82,6 +82,7 @@ export function ChatPage() {
       ui.loadWorkspaceForChat(chatId);
       ui.setLastThread({ kind: 'chat', id: chatId });
     }
+    ui.setMountedSurface(chatId ?? null);
     if (prevChatIdForResetRef.current !== chatId) {
       prevChatIdForResetRef.current = chatId;
       if (chatId && ui.splitChatIds.includes(chatId)) {
@@ -105,7 +106,11 @@ export function ChatPage() {
         ui.toggleView('diff', false);
       }
     }
-    return () => useUIStore.getState().stashWorkspace();
+    return () => {
+      const ui = useUIStore.getState();
+      ui.stashWorkspace();
+      ui.setMountedSurface(null);
+    };
   }, [chatId]);
 
   // Rebuild only if an agent tile is missing — keep compaction / full-screen layouts.

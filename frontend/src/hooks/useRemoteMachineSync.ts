@@ -4,6 +4,7 @@ import { chatService } from '@/services/chatService';
 import {
   assignChatRecordsToMachine,
   assignChatsToMachine,
+  channelMachineId,
   chatMachineId,
 } from '@/store/machineOrigin';
 import { subscribeChatEvents } from '@/hooks/chatEventSync';
@@ -50,6 +51,10 @@ export function useRemoteMachineSync(machineId: string): void {
           return chatMachineId(event.chat.id) === machineId;
         }
         if (event.kind === 'stream_started') assignChatsToMachine(machineId, [event.chat_id]);
+        // A member chat may be unassigned, and chatMachineId then falls back to local.
+        if (event.kind === 'pane_requested' && event.channel_id) {
+          return channelMachineId(event.channel_id) === machineId;
+        }
         return chatMachineId(event.chat_id) === machineId;
       },
     });
