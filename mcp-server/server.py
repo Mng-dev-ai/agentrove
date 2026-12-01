@@ -414,6 +414,15 @@ async def browser_console(clear: bool = False) -> dict[str, Any]:
 
 
 @mcp.tool()
+async def browser_stop() -> dict[str, Any]:
+    """Stop the workspace browser, which every chat in the workspace shares.
+
+    Open tabs close; logins are kept. The next browser tool call starts it again.
+    """
+    return await _browser("stop", {})
+
+
+@mcp.tool()
 async def notify_user(title: str, body: str) -> dict[str, Any]:
     """Send the user a message in their AgentRove Inbox (and a push notification when enabled).
 

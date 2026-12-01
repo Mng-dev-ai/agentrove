@@ -177,6 +177,7 @@ class BrowserSandbox:
         self.status: BrowserStatus = "stopped"
         self.install_progress: int | None = None
         self.error: BrowserError | None = None
+        self.held = False
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
         self.page = EMPTY_PAGE
@@ -209,6 +210,7 @@ class BrowserSandbox:
             agent_chat=BrowserAgentChat(title=agent) if agent is not None else None,
             dialog=self.page.dialog,
             error=self.error.body() if self.error else None,
+            held=self.held,
         )
 
     def broadcast_state(self) -> None:
@@ -232,7 +234,12 @@ class BrowserSandbox:
         await self._sync_screencast()
 
     async def view(
-        self, viewer: BrowserViewer, width: int, height: int, visible: bool
+        self,
+        viewer: BrowserViewer,
+        width: int,
+        height: int,
+        visible: bool,
+        auto: bool,
     ) -> None:
         self.touch()
         shown = visible and not viewer.visible
@@ -244,7 +251,8 @@ class BrowserSandbox:
             return
         self.wanted_viewport = BrowserViewport(width=width, height=height)
         if self.worker is None:
-            self._spawn(self._start_quietly(viewer))
+            if not (auto and self.held):
+                self._spawn(self._start_quietly(viewer))
             return
         if self.wanted_viewport != self.page.viewport:
             await self.user_input(
@@ -271,8 +279,8 @@ class BrowserSandbox:
         self, viewer: BrowserViewer, message: BrowserClientMessage
     ) -> None:
         match message:
-            case ViewMessage(width=width, height=height, visible=visible):
-                await self.view(viewer, width, height, visible)
+            case ViewMessage(width=width, height=height, visible=visible, auto=auto):
+                await self.view(viewer, width, height, visible, auto)
             case FrameAckMessage():
                 viewer.ack()
             case MouseMessage() | WheelMessage() | KeyMessage() | TextMessage():
@@ -302,7 +310,9 @@ class BrowserSandbox:
             case ControlMessage(type="release"):
                 self.control.release()
             case ControlMessage(type="reset"):
-                await self.control.reset()
+                await self.control.reset(hold=False)
+            case ControlMessage(type="stop"):
+                await self.control.reset(hold=True)
             case CookiesImportMessage(id=request_id, cookies=cookies):
                 await self.control.take_control()
                 await self.cookies_op(
@@ -396,7 +406,7 @@ class BrowserSandbox:
                 )
             if self.worker is not None:
                 return self.worker
-            self.status, self.error = "starting", None
+            self.status, self.error, self.held = "starting", None, False
             self.broadcast_state()
             try:
                 self.worker = await self._launch()
@@ -564,11 +574,12 @@ class BrowserSandbox:
             if error.code == "timeout":
                 await self.stop()
 
-    async def stop(self) -> None:
+    async def stop(self, *, hold: bool = False) -> None:
         async with self._start_lock:
             worker, self.worker = self.worker, None
             if worker is not None:
                 await worker.close()
+                self.held = hold
             self._reset_page_state()
             self.status, self.error = "stopped", None
         self.broadcast_state()
@@ -628,6 +639,9 @@ class BrowserSandbox:
                 )
             case ConsoleAction():
                 return await self.read({"op": "console", **fields})
+            case PageAction(action="stop"):
+                await self.control.stop()
+                return {"status": "stopped"}
         return await self.read({"op": "snapshot"})
 
 

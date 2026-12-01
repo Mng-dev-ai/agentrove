@@ -1,6 +1,6 @@
 {
   "client": [
-    { "type": "view", "width": 1280, "height": 800, "visible": true },
+    { "type": "view", "width": 1280, "height": 800, "visible": true, "auto": true },
     { "type": "frame_ack" },
     {
       "type": "mouse",
@@ -33,6 +33,7 @@
     { "type": "take_control" },
     { "type": "release" },
     { "type": "reset" },
+    { "type": "stop" },
     {
       "type": "cookies_import",
       "id": "import-1",
@@ -67,6 +68,7 @@
       "agent_chat": { "title": "Fix login" },
       "dialog": { "kind": "prompt", "message": "Name?", "default": "Ada" },
       "error": null,
+      "held": false,
       "cookie_import": true
     },
     {
@@ -81,6 +83,7 @@
       "agent_chat": null,
       "dialog": null,
       "error": null,
+      "held": false,
       "cookie_import": true
     },
     {
@@ -95,6 +98,7 @@
       "agent_chat": null,
       "dialog": null,
       "error": { "code": "browser_unavailable", "message": "The browser worker didn't start." },
+      "held": false,
       "cookie_import": true
     },
     { "type": "error", "code": "invalid_url", "message": "Only http(s) URLs can be opened." },

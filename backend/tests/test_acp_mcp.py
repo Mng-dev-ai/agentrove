@@ -908,6 +908,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
         ("browser_console", {"clear": True}),
         ("browser_screenshot", {}),
         ("browser_click", {"ref": "e9"}),
+        ("browser_stop", {}),
     ]
     async with main_module.mcp_endpoint.run():
         results = [
@@ -915,7 +916,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
             for name, arguments in calls
         ]
 
-    *succeeded, shot, clicked = results
+    *succeeded, shot, clicked, stopped = results
     assert [r.get("isError") for r in succeeded + [shot]] == [False] * 12, results
     assert succeeded[1]["structuredContent"]["snapshot"] == "- button [ref=e1]"
     assert succeeded[-1]["structuredContent"]["entries"][0]["text"] == "hi"
@@ -925,6 +926,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
     assert base64.b64decode(image["data"]) == b"\xff\xd8fake-jpeg"
     assert clicked["isError"], clicked
     assert "Take a new browser_snapshot" in clicked["content"][0]["text"]
+    assert stopped["structuredContent"] == {"status": "stopped"}
     [start] = fake_browser.ops("start")
     assert Path(start["profile_dir"]).name == auth_workspace[1].sandbox_id
     assert start["chromium_sandbox"] is True
@@ -948,6 +950,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
         "console",
         "screenshot",
         "act",
+        "close",
     ]
     assert fake_browser.ops("navigate")[0]["url"] == "http://localhost:3000"
     assert fake_browser.ops("act")[-1]["ref"] == "e9"
