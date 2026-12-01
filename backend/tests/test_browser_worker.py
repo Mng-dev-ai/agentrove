@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -263,8 +264,9 @@ async def test_closing_the_last_tab_opens_a_blank_one(
 async def test_a_crashed_tab_is_closed(real_worker: RealWorker) -> None:
     crashed = (await real_worker.worker.request({"op": "snapshot"}))["tab"]
 
-    with pytest.raises(BrowserError):
-        await real_worker.worker.request({"op": "navigate", "url": "chrome://crash"})
+    for pid in live_processes_using(real_worker.profile):
+        if b"--type=renderer" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            os.kill(pid, signal.SIGKILL)
     await real_worker.state(lambda s: crashed not in [t["id"] for t in s["tabs"]])
     snapshot = await real_worker.open("<button>Go</button>")
 
