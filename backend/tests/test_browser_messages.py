@@ -39,7 +39,7 @@ def test_fixture_client_message_validates(entry: dict[str, Any]) -> None:
 @pytest.mark.parametrize("entry", BROWSER_MESSAGES["server"])
 def test_fixture_server_message_round_trips(entry: dict[str, Any]) -> None:
     message = SERVER_MESSAGE.validate_python(entry)
-    assert json.loads(SERVER_MESSAGE.dump_json(message)) == entry
+    assert json.loads(json.dumps(message.model_dump())) == entry
 
 
 def test_fixture_covers_every_message_type() -> None:

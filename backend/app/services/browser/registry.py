@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 import logging
 import shutil
 import time
@@ -108,12 +109,13 @@ class BrowserViewer:
         self._state: str | None = None
         self._wake = asyncio.Event()
 
+    # model_dump_json raises on a lone surrogate in page text; json.dumps escapes it.
     def send(self, message: BrowserServerMessage) -> None:
-        self._texts.append(message.model_dump_json())
+        self._texts.append(json.dumps(message.model_dump()))
         self._wake.set()
 
     def send_state(self, message: BrowserStateMessage) -> None:
-        self._state = message.model_dump_json()
+        self._state = json.dumps(message.model_dump())
         self._wake.set()
 
     def offer_frame(self, data: bytes) -> None:
