@@ -1,6 +1,7 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -18,7 +19,7 @@ from app.models.db_models.refresh_token import RefreshToken
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
 from app.services.streaming.runtime import ChatStreamRuntime
-from app.utils.cache import CacheStore, MemoryStore
+from app.utils.cache import CachePubSub, CacheStore, MemoryStore
 from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.types import (
     CommandResult,
@@ -348,3 +349,133 @@ async def deliveries(db_session: AsyncSession) -> list[PushDelivery]:
         select(PushDelivery).execution_options(populate_existing=True)
     )
     return list(result.all())
+
+
+async def create_chat(
+    client: AsyncClient,
+    headers: dict[str, str],
+    workspace: Workspace,
+    *,
+    model_id: str,
+    title: str = "ACP Test Chat",
+) -> dict[str, Any]:
+    response = await client.post(
+        "/api/v1/chat/chats",
+        json={"title": title, "model_id": model_id, "workspace_id": str(workspace.id)},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def send_message(
+    client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    chat_id: str,
+    model_id: str,
+    prompt: str,
+    permission_mode: str = "default",
+    thinking_mode: str | None = None,
+    attached_files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
+) -> Response:
+    data = {
+        "prompt": prompt,
+        "chat_id": chat_id,
+        "model_id": model_id,
+        "permission_mode": permission_mode,
+    }
+    if thinking_mode is not None:
+        data["thinking_mode"] = thinking_mode
+    return await client.post(
+        "/api/v1/chat/chat",
+        data=data,
+        files=attached_files or [],
+        headers=headers,
+    )
+
+
+async def wait_for_message(
+    client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    chat_id: str,
+    message_id: str,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = await client.get(
+            f"/api/v1/chat/chats/{chat_id}/messages",
+            headers=headers,
+            params={"limit": 50},
+        )
+        assert response.status_code == 200, response.text
+        # The turn task outlives the status flip; a resend before it unwinds 409s.
+        if ChatStreamRuntime.has_active_chat(chat_id):
+            await asyncio.sleep(0.05)
+            continue
+        for item in response.json()["items"]:
+            if item["id"] == message_id and item["stream_status"] != "in_progress":
+                await _settle_background_chat_work()
+                return item
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"message {message_id} did not leave in_progress in time")
+
+
+async def _settle_background_chat_work(timeout: float = 5.0) -> None:
+    # Drain pending title-gen tasks so they don't race the next test's DB drop.
+    pending = [
+        t
+        for t in asyncio.all_tasks()
+        if not t.done() and t.get_coro().__qualname__.endswith("_generate_title")
+    ]
+    if pending:
+        await asyncio.wait(pending, timeout=timeout)
+
+
+async def wait_for_message_event(
+    client: AsyncClient,
+    headers: dict[str, str],
+    message_id: str,
+    event_type: str,
+    *,
+    where: Callable[[dict[str, Any]], bool] = lambda _event: True,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = await client.get(
+            f"/api/v1/chat/messages/{message_id}/events", headers=headers
+        )
+        assert response.status_code == 200, response.text
+        for event in response.json():
+            if event["event_type"] == event_type and where(event):
+                return event
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"event {event_type} for message {message_id} never arrived")
+
+
+async def wait_for_published_envelope(
+    pubsub: CachePubSub, kind: str, timeout: float = 5.0
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        published = await pubsub.get_message(timeout=0.25)
+        if published is None:
+            continue
+        envelope: dict[str, Any] = json.loads(published["data"])
+        if envelope["kind"] == kind:
+            return envelope
+    raise AssertionError(f"envelope {kind} was never published")
+
+
+async def pair_device(
+    client: AsyncClient, headers: dict[str, str], device_name: str = "Laptop"
+) -> Response:
+    pairing = await client.post("/api/v1/auth/pairing", headers=headers)
+    assert pairing.status_code == 200, pairing.text
+    return await client.post(
+        "/api/v1/auth/pair",
+        json={"secret": pairing.json()["secret"], "device_name": device_name},
+    )

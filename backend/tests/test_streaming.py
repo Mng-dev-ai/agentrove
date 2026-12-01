@@ -54,6 +54,8 @@ from tests.helpers import (
     FakeSandboxProvider,
     create_authenticated_workspace,
     create_chat_row,
+    send_message,
+    wait_for_message_event,
 )
 
 
@@ -268,28 +270,6 @@ async def wait_until(predicate: Callable[[], bool], *, timeout: float = 5.0) -> 
         await asyncio.sleep(0.01)
 
 
-async def wait_for_message_event(
-    client: AsyncClient,
-    headers: dict[str, str],
-    message_id: str,
-    event_type: str,
-    *,
-    where: Callable[[dict[str, Any]], bool] = lambda _event: True,
-    timeout: float = 5.0,
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        response = await client.get(
-            f"/api/v1/chat/messages/{message_id}/events", headers=headers
-        )
-        assert response.status_code == 200
-        for event in response.json():
-            if event["event_type"] == event_type and where(event):
-                return event
-        await asyncio.sleep(0.01)
-    raise AssertionError(f"event type {event_type!r} not observed for {message_id}")
-
-
 async def get_message_item(
     client: AsyncClient, headers: dict[str, str], chat: Chat, message_id: str
 ) -> dict[str, Any]:
@@ -319,28 +299,6 @@ async def wait_for_steerable_runtime(chat_id: UUID, *, timeout: float = 5.0) -> 
             return
         await asyncio.sleep(0.01)
     raise AssertionError(f"runtime for chat {chat_id} never accepted steering")
-
-
-async def send_message(
-    client: AsyncClient,
-    headers: dict[str, str],
-    chat: Chat,
-    *,
-    prompt: str = "Hello agent",
-    permission_mode: str = "bypassPermissions",
-) -> dict[str, Any]:
-    response = await client.post(
-        "/api/v1/chat/chat",
-        data={
-            "prompt": prompt,
-            "chat_id": str(chat.id),
-            "model_id": TEST_MODEL_ID,
-            "permission_mode": permission_mode,
-        },
-        headers=headers,
-    )
-    assert response.status_code == 200
-    return dict(response.json())
 
 
 def claude_rate_limit_usage(rate_limit: dict[str, Any]) -> StreamEvent:
@@ -400,7 +358,16 @@ async def test_send_message_streams_full_turn_and_persists_final_snapshot(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-1"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     await run_background_task(chat.id)
@@ -483,7 +450,16 @@ async def test_rate_limit_usage_emits_even_with_unchanged_tokens(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-rl"))
 
-    message_id = (await send_message(client, headers, chat))["message_id"]
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    message_id = sent.json()["message_id"]
     event = await wait_for_message_event(
         client,
         headers,
@@ -562,7 +538,15 @@ async def test_rate_limit_windows_merge_and_expire(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-rm"))
 
-    await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await run_background_task(chat.id)
 
     response = await client.get(
@@ -602,7 +586,15 @@ async def test_send_message_new_chat_generates_title_in_background(
     acp_factory.queue(FakeAcpSession([main_script], session_id="new-session-1"))
     acp_factory.queue(FakeAcpSession([title_script], session_id="title-session"))
 
-    await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await run_background_task(chat.id)
 
     # Title generation runs as an untracked fire-and-forget task (no handle to
@@ -659,9 +651,25 @@ async def test_pinned_memories_reach_only_the_first_prompt_of_a_new_session(
         )
     )
 
-    await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await run_background_task(chat.id)
-    await send_message(client, headers, chat, prompt="Second prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Second prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await run_background_task(chat.id)
 
     first, second = session.prompt_calls
@@ -701,7 +709,16 @@ async def test_send_message_extracts_and_strips_prompt_suggestions(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-2"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     await run_background_task(chat.id)
 
     messages_response = await client.get(
@@ -744,7 +761,16 @@ async def test_permission_request_respond_allows_and_denies_then_stream_complete
     script = [allow_step, deny_step]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-3"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     def request_id_is(request_id: str) -> Callable[[dict[str, Any]], bool]:
@@ -829,7 +855,16 @@ async def test_cancel_stream_marks_message_interrupted(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-4"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     await wait_for_message_event(client, headers, message_id, "stream_started")
@@ -881,7 +916,16 @@ async def test_cancel_while_idle_does_not_interrupt_the_next_turn(
     )
     assert response.status_code == 204
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     await run_background_task(chat.id)
 
     assistant_item = await get_message_item(client, headers, chat, result["message_id"])
@@ -933,7 +977,14 @@ async def test_cancel_during_turn_start_interrupts_before_agent_is_prompted(
     )
 
     send_task = asyncio.create_task(
-        send_message(client, headers, chat, prompt="Stopped early")
+        send_message(
+            client,
+            headers,
+            chat_id=str(chat.id),
+            model_id=TEST_MODEL_ID,
+            prompt="Stopped early",
+            permission_mode="bypassPermissions",
+        )
     )
     await asyncio.wait_for(provider.entered.wait(), timeout=5.0)
     assert ChatStreamRuntime.has_pending_start(str(chat.id))
@@ -944,7 +995,9 @@ async def test_cancel_during_turn_start_interrupts_before_agent_is_prompted(
     await wait_until(lambda: str(chat.id) in session_registry._pending_cancels)
     provider.release.set()
 
-    message_id = (await asyncio.wait_for(send_task, timeout=5.0))["message_id"]
+    sent = await asyncio.wait_for(send_task, timeout=5.0)
+    assert sent.status_code == 200
+    message_id = sent.json()["message_id"]
     cancel_response = await asyncio.wait_for(cancel_task, timeout=5.0)
     assert cancel_response.status_code == 204
 
@@ -955,7 +1008,16 @@ async def test_cancel_during_turn_start_interrupts_before_agent_is_prompted(
     assert acp_session.prompt_calls == []
 
     # The reservation is free again, so an immediate resend starts a turn.
-    resend = await send_message(client, headers, chat, prompt="Try again")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Try again",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    resend = sent.json()
     await run_background_task(chat.id)
     resent_item = await get_message_item(client, headers, chat, resend["message_id"])
     assert resent_item["stream_status"] == MessageStreamStatus.COMPLETED.value
@@ -977,7 +1039,16 @@ async def test_stream_failure_marks_message_failed_and_emits_bootstrap_error(
     script = [RuntimeError("boom")]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-5"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     task = find_background_task(chat.id)
@@ -1032,7 +1103,16 @@ async def test_queued_message_is_processed_automatically_after_stream_completes(
     listed = await client.get(f"/api/v1/chat/chats/{chat.id}/queue", headers=headers)
     assert [item["content"] for item in listed.json()] == ["Follow-up prompt"]
 
-    first_result = await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    first_result = sent.json()
     first_message_id = first_result["message_id"]
 
     # The follow-up task is registered by the first one before it finishes.
@@ -1118,7 +1198,15 @@ async def test_message_queued_after_the_turns_queue_check_runs_after_the_turn(
 
     monkeypatch.setattr(ChatEventPublisher, "publish", staticmethod(record_chat_event))
 
-    await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await asyncio.wait_for(queue_checked.wait(), timeout=5)
 
     queue_request = asyncio.create_task(
@@ -1205,7 +1293,16 @@ async def test_late_queued_message_taken_by_the_turns_chain_returns_started(
         ChatStreamRuntime, "_process_next_queued", hold_before_queue_check
     )
 
-    first = await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    first = sent.json()
     await asyncio.wait_for(turn_completing.wait(), timeout=5)
     queue_request = asyncio.create_task(
         client.post(
@@ -1285,7 +1382,15 @@ async def test_send_now_after_the_turns_queue_check_starts_after_the_turn(
     )
     monkeypatch.setattr(ChatStreamRuntime, "steer_send_now", record_steer_check)
 
-    await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await asyncio.wait_for(queue_checked.wait(), timeout=5)
     queue_request = asyncio.create_task(
         client.post(
@@ -1370,7 +1475,16 @@ async def test_send_now_cancels_active_generation_and_starts_queued_message(
     assert queue_response.status_code == 201
     queued_id = queue_response.json()["id"]
 
-    first_result = await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    first_result = sent.json()
     first_message_id = first_result["message_id"]
     await wait_for_steerable_runtime(chat.id)
 
@@ -1436,7 +1550,15 @@ async def test_send_now_steers_active_turn_inline(
     )
     queued_id = queue_response.json()["id"]
 
-    await send_message(client, headers, chat, prompt="First prompt")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await wait_for_steerable_runtime(chat.id)
 
     send_now_response = await client.post(
@@ -1497,7 +1619,15 @@ async def test_child_result_steers_only_a_turn_acting_for_its_devices(
     ]
     acp_session = FakeAcpSession([script], session_id="p-1", steer_outcome="injected")
     acp_factory.queue(acp_session)
-    await send_message(client, headers, parent, prompt="Delegate")
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(parent.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Delegate",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await wait_for_steerable_runtime(parent.id)
 
     wake = SubThreadWake()
@@ -1595,7 +1725,16 @@ async def test_active_streams_and_status_reflect_running_turn_for_owner_only(
     chat = await create_chat_row(db_session, user, workspace, session_id="resumed-10")
     acp_factory.queue(FakeAcpSession([[BLOCK_FOREVER]], session_id="resumed-10"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     active_streams_response = await client.get(
@@ -1650,7 +1789,16 @@ async def test_stream_with_no_events_raises_and_marks_message_failed(
     # Empty ACP script (no stream events) must hard-fail, not silent complete.
     acp_factory.queue(FakeAcpSession([[]], session_id="resumed-13"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     task = find_background_task(chat.id)
@@ -1680,7 +1828,15 @@ async def test_mid_stream_system_event_updates_chat_session_id(
     # Pivot via mid-stream "system" event; acp_session_id stays resumed id.
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-14"))
 
-    await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
     await run_background_task(chat.id)
 
     # The session update is persisted by a fire-and-forget task.
@@ -1866,7 +2022,16 @@ async def test_stream_sse_replays_backlog_then_delivers_live_events(
             session_id="resumed-sse",
         )
     )
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     await run_background_task(chat.id)
 
     # asyncio.timeout turns an SSE regression into a test failure instead of a
@@ -1981,7 +2146,16 @@ async def test_second_send_while_streaming_is_rejected_with_409(
     script = [StreamEvent(type="assistant_text", text="Working..."), BLOCK_FOREVER]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-409"))
 
-    result = await send_message(client, headers, chat)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    result = sent.json()
     message_id = result["message_id"]
 
     second_response = await client.post(
@@ -2030,7 +2204,16 @@ async def test_mid_turn_snapshot_plus_event_tail_rebuilds_full_output(
     ]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-rc"))
 
-    message_id = (await send_message(client, headers, chat))["message_id"]
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    message_id = sent.json()["message_id"]
     # Usage is persisted unbuffered, so every text event before it is too.
     await wait_for_message_event(
         client,
@@ -2082,7 +2265,16 @@ async def test_shutdown_cancels_running_turns_and_marks_them_interrupted(
     script = [StreamEvent(type="assistant_text", text="Working..."), BLOCK_FOREVER]
     acp_factory.queue(FakeAcpSession([script], session_id="resumed-sd"))
 
-    message_id = (await send_message(client, headers, chat))["message_id"]
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    message_id = sent.json()["message_id"]
     await wait_for_message_event(client, headers, message_id, "stream_started")
 
     await ChatStreamRuntime.stop_background_chats()

@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, get_args
@@ -15,7 +14,6 @@ from uuid import UUID, uuid4
 import httpx
 import jwt
 import pytest
-import pytest_asyncio
 from acp.schema import (
     ContentToolCallContent,
     HttpMcpServer,
@@ -80,10 +78,10 @@ from app.services.streaming.images import MAX_TOOL_IMAGE_BYTES
 from app.services.streaming.types import ToolPayload
 from app.services.subthread_wake import SubThreadWake
 from app.services.user import UserService
-from app.utils.cache import CachePubSub
 from server import _SandboxClient
 from tests.conftest import (
     EmailCapture,
+    FakeAgentHandle,
     FakeBrowserWorker,
     LoginClient,
     UserFactory,
@@ -116,17 +114,21 @@ from tests.fake_acp_agent import (
     MARKER_TOOL_UNKNOWN_DICT_ERROR,
     MARKER_UNTRACKED_TOOL_UPDATES,
     TINY_PNG_BASE64,
-    TITLE_PROMPT_PREFIX,
 )
 from tests.helpers import (
     EndpointCache,
     create_authenticated_workspace,
+    create_chat,
     create_chat_row,
+    pair_device,
+    send_message,
+    wait_for_message,
+    wait_for_message_event,
+    wait_for_published_envelope,
 )
 
 pytestmark = pytest.mark.anyio
 
-FAKE_AGENT_SCRIPT = Path(__file__).resolve().parent / "fake_acp_agent.py"
 # The frontend's Vitest holds its own mode table to the same file.
 FRONTEND_PERMISSION_MODES = (
     Path(__file__).resolve().parents[2]
@@ -135,15 +137,6 @@ FRONTEND_PERMISSION_MODES = (
     / "test"
     / "agentPermissionModes.json"
 )
-BINARY_NAMES = [
-    "agy-acp-server",
-    "claude-agent-acp",
-    "codex-acp",
-    "copilot",
-    "grok",
-    "opencode",
-]
-
 STORED_ONLY_PERMISSION_MODES = {"ask"}
 DEFAULT_TURN_TEXT = "Hello from the fake agent."
 DIFF_RESULT = {"diffs": [{"path": "app.py", "oldText": "old", "newText": "new"}]}
@@ -154,86 +147,6 @@ PNG_BYTES = bytes.fromhex("89504e470d0a1a0a0000000d49484452")
 PDF_BYTES = b"%PDF-1.4\n%fake\n"
 # Fire-and-forget tasks a chat or workspace delete leaves behind.
 DELETE_CLEANUP_TASKS = {"SessionRegistry.terminate", "teardown_workspace_sandbox"}
-
-
-@pytest.fixture(scope="session")
-def acp_bin_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # PATH wrappers so AcpSession._spawn_host resolves to the fake agent.
-    bin_dir = tmp_path_factory.mktemp("acp-fake-bin")
-    launcher = (
-        f"#!{sys.executable}\n"
-        "import runpy\n"
-        f"runpy.run_path({str(FAKE_AGENT_SCRIPT)!r}, run_name='__main__')\n"
-    )
-    for name in BINARY_NAMES:
-        target = bin_dir / name
-        target.write_text(launcher)
-        target.chmod(0o755)
-    return bin_dir
-
-
-class FakeAgentHandle:
-    def __init__(self, log_path: Path) -> None:
-        self.log_path = log_path
-
-    def events(self) -> list[dict[str, Any]]:
-        if not self.log_path.exists():
-            return []
-        return [
-            json.loads(line)
-            for line in self.log_path.read_text().splitlines()
-            if line.strip()
-        ]
-
-    def events_of(self, event: str) -> list[dict[str, Any]]:
-        return [e for e in self.events() if e.get("event") == event]
-
-    def main_turn_prompts(self) -> list[dict[str, Any]]:
-        # Filter background title-gen prompts out of the fake agent log.
-        return [
-            e
-            for e in self.events_of("prompt")
-            if not e["text"].startswith(TITLE_PROMPT_PREFIX)
-        ]
-
-
-@pytest.fixture
-def fake_agent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acp_bin_dir: Path
-) -> FakeAgentHandle:
-    log_path = tmp_path / "fake-acp.jsonl"
-    monkeypatch.setenv("FAKE_ACP_LOG", str(log_path))
-    monkeypatch.setenv("FAKE_ACP_SCENARIO", "normal")
-    monkeypatch.setenv(
-        "PATH", str(acp_bin_dir) + os.pathsep + os.environ.get("PATH", "")
-    )
-    return FakeAgentHandle(log_path=log_path)
-
-
-@pytest.fixture(autouse=True)
-def pin_ambient_settings() -> Iterator[None]:
-    # Pin web-mode baseline — shell/.env may export real desktop settings.
-    settings = get_settings()
-    original = settings.DESKTOP_MODE
-    settings.DESKTOP_MODE = False
-    try:
-        yield
-    finally:
-        settings.DESKTOP_MODE = original
-
-
-@pytest_asyncio.fixture
-async def auth_workspace(
-    db_session: AsyncSession,
-    create_user: UserFactory,
-    login: LoginClient,
-) -> tuple[dict[str, str], Workspace]:
-    headers, _user, workspace = await create_authenticated_workspace(
-        db_session, create_user, login
-    )
-    # Spawn cwd must exist (agent + best-effort git checkpoint probe).
-    Path(workspace.workspace_path).mkdir(parents=True, exist_ok=True)
-    return headers, workspace
 
 
 async def enhance_prompt(
@@ -248,124 +161,6 @@ async def enhance_prompt(
         data={"prompt": prompt, "model_id": model_id},
         headers=headers,
     )
-
-
-async def create_chat(
-    client: httpx.AsyncClient,
-    headers: dict[str, str],
-    workspace: Workspace,
-    *,
-    model_id: str,
-    title: str = "ACP Test Chat",
-) -> dict[str, Any]:
-    response = await client.post(
-        "/api/v1/chat/chats",
-        json={"title": title, "model_id": model_id, "workspace_id": str(workspace.id)},
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
-async def send_message(
-    client: httpx.AsyncClient,
-    headers: dict[str, str],
-    *,
-    chat_id: str,
-    model_id: str,
-    prompt: str,
-    permission_mode: str = "default",
-    thinking_mode: str | None = None,
-    attached_files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
-) -> httpx.Response:
-    data = {
-        "prompt": prompt,
-        "chat_id": chat_id,
-        "model_id": model_id,
-        "permission_mode": permission_mode,
-    }
-    if thinking_mode is not None:
-        data["thinking_mode"] = thinking_mode
-    return await client.post(
-        "/api/v1/chat/chat",
-        data=data,
-        files=attached_files or [],
-        headers=headers,
-    )
-
-
-async def wait_for_message(
-    client: httpx.AsyncClient,
-    headers: dict[str, str],
-    *,
-    chat_id: str,
-    message_id: str,
-    timeout: float = 10.0,
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        response = await client.get(
-            f"/api/v1/chat/chats/{chat_id}/messages",
-            headers=headers,
-            params={"limit": 50},
-        )
-        assert response.status_code == 200, response.text
-        # The turn task outlives the status flip; a resend before it unwinds 409s.
-        if ChatStreamRuntime.has_active_chat(chat_id):
-            await asyncio.sleep(0.05)
-            continue
-        for item in response.json()["items"]:
-            if item["id"] == message_id and item["stream_status"] != "in_progress":
-                await _settle_background_chat_work()
-                return item
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"message {message_id} did not leave in_progress in time")
-
-
-async def _settle_background_chat_work(timeout: float = 5.0) -> None:
-    # Drain pending title-gen tasks so they don't race the next test's DB drop.
-    pending = [
-        t
-        for t in asyncio.all_tasks()
-        if not t.done() and t.get_coro().__qualname__.endswith("_generate_title")
-    ]
-    if pending:
-        await asyncio.wait(pending, timeout=timeout)
-
-
-async def wait_for_message_event(
-    client: httpx.AsyncClient,
-    headers: dict[str, str],
-    *,
-    message_id: str,
-    event_type: str,
-    timeout: float = 10.0,
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        response = await client.get(
-            f"/api/v1/chat/messages/{message_id}/events", headers=headers
-        )
-        assert response.status_code == 200, response.text
-        for event in response.json():
-            if event["event_type"] == event_type:
-                return event
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"event {event_type} for message {message_id} never arrived")
-
-
-async def wait_for_published_envelope(
-    pubsub: CachePubSub, kind: str, timeout: float = 5.0
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        published = await pubsub.get_message(timeout=0.25)
-        if published is None:
-            continue
-        envelope: dict[str, Any] = json.loads(published["data"])
-        if envelope["kind"] == kind:
-            return envelope
-    raise AssertionError(f"envelope {kind} was never published")
 
 
 def tool_events(
@@ -2829,17 +2624,6 @@ async def test_device_automation_stops_minting_tokens_once_device_is_revoked(
     assert len(minted_mcp_tokens(fake_agent)) == minted_before_revoke
 
 
-async def pair_device(
-    client: httpx.AsyncClient, headers: dict[str, str], name: str
-) -> dict[str, Any]:
-    pairing = await client.post("/api/v1/auth/pairing", headers=headers)
-    paired = await client.post(
-        "/api/v1/auth/pair",
-        json={"secret": pairing.json()["secret"], "device_name": name},
-    )
-    return dict(paired.json())
-
-
 @pytest.mark.parametrize(
     ("posts", "revoked", "expected"),
     [
@@ -2881,7 +2665,9 @@ async def test_channel_turn_acts_for_the_devices_behind_its_prompt(
 ) -> None:
     monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.5)
     headers, workspace = auth_workspace
-    devices = {name: await pair_device(client, headers, name) for name in ("A", "B")}
+    devices = {
+        name: (await pair_device(client, headers, name)).json() for name in ("A", "B")
+    }
     channel = await client.post(
         "/api/v1/channels",
         json={
@@ -3473,6 +3259,7 @@ async def browser_mcp_authorization(
     return await docker_chat_authorization(db_session, docker_workspace, monkeypatch)
 
 
+@pytest.mark.usefixtures("pin_ambient_settings")
 async def test_browser_tools_reach_the_host_workspace_worker(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -4138,7 +3925,7 @@ async def test_revocation_cancels_the_devices_running_turn(
     revoke: str,
 ) -> None:
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     device_headers = {"Authorization": f"Bearer {paired['access_token']}"}
     chat = await create_chat(client, device_headers, workspace, model_id="sonnet")
     sent = await send_message(
@@ -4188,7 +3975,7 @@ async def test_revocation_during_agent_startup_never_submits_the_prompt(
     monkeypatch.setenv("FAKE_ACP_NEW_SESSION_GATE", str(gate))
     monkeypatch.setattr(session_registry_module, "PENDING_CANCEL_TTL_SECONDS", 0)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     device_headers = {"Authorization": f"Bearer {paired['access_token']}"}
     chat = await create_chat(client, device_headers, workspace, model_id="sonnet")
     sent = await send_message(
@@ -4325,7 +4112,7 @@ async def test_wake_acts_for_the_reporting_childs_devices(
 ) -> None:
     monkeypatch.setattr(wake_module, "WAKE_DEBOUNCE_SECONDS", 0)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     device_headers = {"Authorization": f"Bearer {paired['access_token']}"}
     parent = await create_chat(client, headers, workspace, model_id="sonnet")
     child = await create_chat(client, device_headers, workspace, model_id="sonnet")
@@ -4398,7 +4185,9 @@ async def test_report_acts_for_the_devices_of_the_turn_that_filed_it(
     wake = SubThreadWake()
     monkeypatch.setattr(runtime_module, "subthread_wake", wake)
     headers, workspace = auth_workspace
-    devices = {name: await pair_device(client, headers, name) for name in ("A", "B")}
+    devices = {
+        name: (await pair_device(client, headers, name)).json() for name in ("A", "B")
+    }
     device_headers = {
         name: {"Authorization": f"Bearer {device['access_token']}"}
         for name, device in devices.items()
@@ -4480,7 +4269,7 @@ async def test_queued_report_turn_starts_and_owes_the_queuing_device(
     wake = SubThreadWake()
     monkeypatch.setattr(runtime_module, "subthread_wake", wake)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     parent = await create_chat(client, headers, workspace, model_id="sonnet")
     child = await create_chat(client, headers, workspace, model_id="sonnet")
     await db_session.execute(
@@ -4550,8 +4339,8 @@ async def test_automation_turn_acts_for_the_devices_behind_its_saved_prompt(
     saver_kept: bool,
 ) -> None:
     headers, workspace = auth_workspace
-    saver = await pair_device(client, headers, "Laptop")
-    other = await pair_device(client, headers, "Phone")
+    saver = (await pair_device(client, headers, "Laptop")).json()
+    other = (await pair_device(client, headers, "Phone")).json()
     other_headers = {"Authorization": f"Bearer {other['access_token']}"}
     automation = await client.post(
         "/api/v1/automations",
@@ -4611,7 +4400,7 @@ async def test_edited_chat_queue_item_acts_for_the_devices_behind_what_survives(
     queuer_kept: bool,
 ) -> None:
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     chat = await create_chat(client, headers, workspace, model_id="sonnet")
     base = f"/api/v1/chat/chats/{chat['id']}/queue"
     queued = await client.post(
@@ -4648,7 +4437,7 @@ async def test_edited_channel_queue_item_keeps_acting_for_the_device_that_queued
 ) -> None:
     monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.1)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     channel = await client.post(
         "/api/v1/channels",
         json={
@@ -4702,7 +4491,7 @@ async def test_chat_send_now_acts_for_the_clicking_device(
     fake_agent: FakeAgentHandle,
 ) -> None:
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     chat = await create_chat(client, headers, workspace, model_id="sonnet")
     base = f"/api/v1/chat/chats/{chat['id']}/queue"
     queued = await client.post(
@@ -4747,7 +4536,7 @@ async def test_channel_send_now_acts_for_the_clicking_device(
 ) -> None:
     monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.1)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     channel = await client.post(
         "/api/v1/channels",
         json={
@@ -4800,7 +4589,7 @@ async def test_channel_send_now_keeps_the_clicking_device_when_posting_fails(
 ) -> None:
     monkeypatch.setattr(channel_engine_module, "DEBOUNCE_SECONDS", 0.1)
     headers, workspace = auth_workspace
-    paired = await pair_device(client, headers, "Laptop")
+    paired = (await pair_device(client, headers, "Laptop")).json()
     channel = await client.post(
         "/api/v1/channels",
         json={

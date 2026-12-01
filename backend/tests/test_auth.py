@@ -46,6 +46,7 @@ from tests.helpers import (
     count_refresh_tokens,
     get_user_by_email,
     get_user_settings,
+    pair_device,
 )
 
 
@@ -468,7 +469,9 @@ async def test_host_agent_token_is_limited_to_the_mcp_client_routes(
 ) -> None:
     user = await create_user(email="mcp-token@example.com", username="mcptoken")
     tokens = await login(email="mcp-token@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
     token = create_mcp_access_token(
         str(user.id), user.hashed_password, frozenset(), None
     )
@@ -1281,20 +1284,6 @@ async def test_forgot_password_succeeds_without_smtp_configured(
     assert response.status_code == 202
 
 
-async def pair_device(
-    client: AsyncClient, access_token: str, device_name: str = "Laptop"
-) -> httpx.Response:
-    pairing = await client.post(
-        "/api/v1/auth/pairing",
-        headers={"Authorization": f"Bearer {access_token}"},
-    )
-    assert pairing.status_code == 200, pairing.text
-    return await client.post(
-        "/api/v1/auth/pair",
-        json={"secret": pairing.json()["secret"], "device_name": device_name},
-    )
-
-
 async def test_pairing_secret_is_single_use(
     client: AsyncClient,
     create_user: UserFactory,
@@ -1362,7 +1351,9 @@ async def test_revoked_device_tokens_are_rejected_immediately(
 ) -> None:
     await create_user(email="revoke@example.com", username="revokeuser")
     tokens = await login(email="revoke@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
     device_headers = {"Authorization": f"Bearer {paired['access_token']}"}
     assert (
         await client.get("/api/v1/auth/me", headers=device_headers)
@@ -1401,7 +1392,9 @@ async def test_cannot_revoke_another_users_device(
     await create_user(email="other@example.com", username="otheruser")
     owner = await login(email="owner@example.com")
     other = await login(email="other@example.com")
-    paired = (await pair_device(client, owner["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {owner['access_token']}"})
+    ).json()
 
     response = await client.delete(
         f"/api/v1/auth/devices/{paired['device_id']}",
@@ -1425,7 +1418,9 @@ async def test_device_token_bound_to_another_users_device_is_rejected(
     await create_user(email="device-owner@example.com", username="deviceowner")
     intruder = await create_user(email="intruder@example.com", username="intruder")
     owner = await login(email="device-owner@example.com")
-    paired = (await pair_device(client, owner["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {owner['access_token']}"})
+    ).json()
     device = await db_session.get(PairedDevice, UUID(paired["device_id"]))
     assert device is not None
     token = await AccessTokenStrategy(db_session).write_session_token(
@@ -1447,7 +1442,9 @@ async def test_dangling_device_id_fails_closed(
 ) -> None:
     await create_user(email="dangling@example.com", username="dangling")
     tokens = await login(email="dangling@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
     await db_session.execute(
         delete(PairedDevice).where(PairedDevice.id == UUID(paired["device_id"]))
     )
@@ -1472,8 +1469,16 @@ async def test_device_session_can_revoke_only_itself(
 ) -> None:
     await create_user(email="revoke-self@example.com", username="revokeself")
     tokens = await login(email="revoke-self@example.com")
-    laptop = (await pair_device(client, tokens["access_token"], "Laptop")).json()
-    phone = (await pair_device(client, tokens["access_token"], "Phone")).json()
+    laptop = (
+        await pair_device(
+            client, {"Authorization": f"Bearer {tokens['access_token']}"}, "Laptop"
+        )
+    ).json()
+    phone = (
+        await pair_device(
+            client, {"Authorization": f"Bearer {tokens['access_token']}"}, "Phone"
+        )
+    ).json()
     laptop_headers = {"Authorization": f"Bearer {laptop['access_token']}"}
     phone_headers = {"Authorization": f"Bearer {phone['access_token']}"}
 
@@ -1505,7 +1510,9 @@ async def test_device_session_cannot_create_pairing_links(
 ) -> None:
     await create_user(email="pair-chain@example.com", username="pairchain")
     tokens = await login(email="pair-chain@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
 
     response = await client.post(
         "/api/v1/auth/pairing",
@@ -1527,7 +1534,9 @@ async def test_reset_password_revokes_paired_devices(
 ) -> None:
     await create_user(email="reset-device@example.com", username="resetdevice")
     tokens = await login(email="reset-device@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
     device_headers = {"Authorization": f"Bearer {paired['access_token']}"}
     assert (
         await client.get("/api/v1/auth/me", headers=device_headers)
@@ -1570,7 +1579,9 @@ async def test_mcp_token_bound_to_device_dies_with_device(
 ) -> None:
     user = await create_user(email="mcp-device@example.com", username="mcpdevice")
     tokens = await login(email="mcp-device@example.com")
-    paired = (await pair_device(client, tokens["access_token"])).json()
+    paired = (
+        await pair_device(client, {"Authorization": f"Bearer {tokens['access_token']}"})
+    ).json()
     mcp_headers = {
         "Authorization": "Bearer "
         + create_mcp_access_token(
