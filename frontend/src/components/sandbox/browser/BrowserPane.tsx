@@ -186,7 +186,6 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
   const cookieDialogOpenRef = useRef(false);
-  cookieDialogOpenRef.current = cookieDialogOpen;
   const [cookiesPending, setCookiesPending] = useState<CookiesRequest['type'] | null>(null);
   // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
@@ -361,6 +360,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     flushWheel();
     send({ type: 'text', text });
   };
+
+  // Also cleared on unmount, so a request the socket teardown rejects is reported by toast.
+  useEffect(() => {
+    cookieDialogOpenRef.current = cookieDialogOpen;
+    return () => {
+      cookieDialogOpenRef.current = false;
+    };
+  }, [cookieDialogOpen]);
 
   const submitCookies = async (request: CookiesRequest): Promise<string | null> => {
     setCookiesPending(request.type);

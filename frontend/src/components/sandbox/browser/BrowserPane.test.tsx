@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
@@ -22,7 +22,10 @@ const LATER = Math.floor(Date.now() / 1000) + 86_400;
 
 const mocks = vi.hoisted(() => ({
   getValidToken: vi.fn().mockResolvedValue('browser-token'),
+  toastError: vi.fn(),
 }));
+
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: mocks.toastError } }));
 
 vi.mock('@/lib/api', () => ({
   resolveSandboxClient: () => ({ getValidToken: mocks.getValidToken }),
@@ -343,6 +346,19 @@ describe('BrowserPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
     act(() => ws.serverClose(1006));
     expect(await screen.findByText('Connection lost; the import may be partial.')).toBeTruthy();
+  });
+
+  it('reports a pending import as a toast when the pane unmounts', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    expect(sentImport(ws)).toBeTruthy();
+
+    cleanup();
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('Connection lost; the import may be partial.'),
+    );
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {
