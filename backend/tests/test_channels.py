@@ -2343,7 +2343,6 @@ async def test_normal_chat_routes_hide_member_chats(
     client: AsyncClient,
     owner: tuple[dict[str, str], User, Workspace],
     channel_state: ChannelState,
-    source_message: Message,
 ) -> None:
     base = f"/api/v1/chat/chats/{channel_state.channel.members[0].chat_id}"
     response = await client.get(base, headers=owner[0])
@@ -2351,7 +2350,6 @@ async def test_normal_chat_routes_hide_member_chats(
     assert response.json()["channel_id"] == str(channel_state.channel.id)
     for method, path, kwargs, expected_status in [
         ("GET", f"{base}/messages", {}, 403),
-        ("GET", f"/api/v1/chat/messages/{source_message.id}/events", {}, 404),
         ("PATCH", base, {"json": {"title": "Renamed"}}, 404),
         ("DELETE", base, {}, 404),
         ("DELETE", f"{base}/stream", {}, 404),

@@ -56,7 +56,6 @@ from app.models.schemas.chat import (
     GenerateTitleResponse,
     Message as MessageSchema,
     MessageAttachment as MessageAttachmentSchema,
-    MessageEvent,
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
@@ -581,28 +580,6 @@ async def get_stream_status(
             session_registry.pending_permission_ids(str(chat_id)),
         ),
     }
-
-
-@router.get("/messages/{message_id}/events", response_model=list[MessageEvent])
-async def get_message_events(
-    message_id: UUID,
-    after_seq: int = 0,
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
-) -> list[MessageEvent]:
-    message = await chat_service.message_service.get_message(message_id)
-    if not message:
-        raise HTTPException(status_code=404, detail="Message not found")
-    try:
-        await chat_service.get_chat(message.chat_id, current_user)
-    except ChatException:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Chat not found or access denied",
-        )
-    return await chat_service.message_service.get_message_events_after_seq(
-        message_id, after_seq, limit=5000
-    )
 
 
 @router.get("/messages/{message_id}/render", response_model=dict[str, Any])

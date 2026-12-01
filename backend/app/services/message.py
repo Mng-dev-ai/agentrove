@@ -506,17 +506,6 @@ class MessageService(BaseDbService[Message]):
             result = await db.execute(query)
             return list(result.scalars().all())
 
-    async def get_message_events_after_seq(
-        self,
-        message_id: UUID,
-        after_seq: int,
-        limit: int = 500,
-    ) -> list[MessageEvent]:
-        async with self.session_factory() as db:
-            return await self.read_message_events_after_seq(
-                db, message_id, after_seq, limit
-            )
-
     @staticmethod
     async def read_message_events_after_seq(
         db: AsyncSession, message_id: UUID, after_seq: int, limit: int

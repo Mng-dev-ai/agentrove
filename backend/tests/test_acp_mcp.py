@@ -1296,7 +1296,7 @@ async def test_chat_tools_notify_attach_and_stop_another_chats_turn(
     )
     other_message_id = sent.json()["message_id"]
     await wait_for_message_event(
-        client, headers, message_id=other_message_id, event_type="elicitation_request"
+        message_id=other_message_id, event_type="elicitation_request"
     )
     reads: list[tuple[str, str]] = []
 

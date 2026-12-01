@@ -19,6 +19,7 @@ from app.models.db_models.refresh_token import RefreshToken
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
 from app.services.fork import ForkService
+from app.services.message import MessageService
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils.cache import CachePubSub, CacheStore, MemoryStore
 from app.services.sandbox_providers.base import SandboxProvider
@@ -438,9 +439,24 @@ async def _settle_background_chat_work(timeout: float = 5.0) -> None:
         await asyncio.wait(pending, timeout=timeout)
 
 
+async def read_message_events(
+    message_id: str | UUID, after_seq: int = 0
+) -> list[dict[str, Any]]:
+    async with SessionLocal() as db:
+        events = await MessageService.read_message_events_after_seq(
+            db, UUID(str(message_id)), after_seq, 5000
+        )
+    return [
+        {
+            "event_type": event.event_type,
+            "seq": event.seq,
+            "render_payload": event.render_payload,
+        }
+        for event in events
+    ]
+
+
 async def wait_for_message_event(
-    client: AsyncClient,
-    headers: dict[str, str],
     message_id: str,
     event_type: str,
     *,
@@ -449,11 +465,7 @@ async def wait_for_message_event(
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        response = await client.get(
-            f"/api/v1/chat/messages/{message_id}/events", headers=headers
-        )
-        assert response.status_code == 200, response.text
-        for event in response.json():
+        for event in await read_message_events(message_id):
             if event["event_type"] == event_type and where(event):
                 return event
         await asyncio.sleep(0.01)

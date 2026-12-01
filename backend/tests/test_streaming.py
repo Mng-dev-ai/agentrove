@@ -55,6 +55,7 @@ from tests.helpers import (
     create_authenticated_workspace,
     create_chat_row,
     send_message,
+    read_message_events,
     wait_for_message_event,
 )
 
@@ -280,14 +281,8 @@ async def get_message_item(
     return next(i for i in response.json()["items"] if i["id"] == message_id)
 
 
-async def get_event_types(
-    client: AsyncClient, headers: dict[str, str], message_id: str
-) -> list[str]:
-    response = await client.get(
-        f"/api/v1/chat/messages/{message_id}/events", headers=headers
-    )
-    assert response.status_code == 200
-    return [e["event_type"] for e in response.json()]
+async def get_event_types(message_id: str) -> list[str]:
+    return [e["event_type"] for e in await read_message_events(message_id)]
 
 
 async def wait_for_steerable_runtime(chat_id: UUID, *, timeout: float = 5.0) -> None:
@@ -396,11 +391,7 @@ async def test_send_message_streams_full_turn_and_persists_final_snapshot(
     assert status_response.json()["has_active_task"] is False
 
     # Snapshot wipes buffered events; "complete" after cleanup leaves one row.
-    terminal_events_response = await client.get(
-        f"/api/v1/chat/messages/{message_id}/events", headers=headers
-    )
-    assert terminal_events_response.status_code == 200
-    terminal_events = terminal_events_response.json()
+    terminal_events = await read_message_events(message_id)
     assert [e["event_type"] for e in terminal_events] == ["complete"]
 
     context_response = await client.get(
@@ -461,8 +452,6 @@ async def test_rate_limit_usage_emits_even_with_unchanged_tokens(
     assert sent.status_code == 200
     message_id = sent.json()["message_id"]
     event = await wait_for_message_event(
-        client,
-        headers,
         message_id,
         "system",
         where=lambda event: "rate_limits_changed" in event["render_payload"],
@@ -482,11 +471,10 @@ async def test_rate_limit_usage_emits_even_with_unchanged_tokens(
         "rate_limits_changed": True,
         "chat_id": str(chat.id),
     }
-    events_response = await client.get(
-        f"/api/v1/chat/messages/{message_id}/events", headers=headers
-    )
     context_events = [
-        e for e in events_response.json() if "context_usage" in e["render_payload"]
+        e
+        for e in await read_message_events(message_id)
+        if "context_usage" in e["render_payload"]
     ]
     assert len(context_events) == 1
     response = await client.get(
@@ -777,8 +765,6 @@ async def test_permission_request_respond_allows_and_denies_then_stream_complete
         return lambda event: event["render_payload"]["request_id"] == request_id
 
     await wait_for_message_event(
-        client,
-        headers,
         message_id,
         "permission_request",
         where=request_id_is("tool-allow"),
@@ -792,8 +778,6 @@ async def test_permission_request_respond_allows_and_denies_then_stream_complete
     assert allow_response.json() == {"success": True}
 
     await wait_for_message_event(
-        client,
-        headers,
         message_id,
         "permission_request",
         where=request_id_is("tool-deny"),
@@ -867,7 +851,7 @@ async def test_cancel_stream_marks_message_interrupted(
     result = sent.json()
     message_id = result["message_id"]
 
-    await wait_for_message_event(client, headers, message_id, "stream_started")
+    await wait_for_message_event(message_id, "stream_started")
 
     # DELETE holds its response until the turn unwinds, so the background
     # task is already finished and the terminal state persisted.
@@ -888,7 +872,7 @@ async def test_cancel_stream_marks_message_interrupted(
         ("tool_started", "started"),
         ("tool_failed", "failed"),
     ]
-    assert await get_event_types(client, headers, message_id) == ["cancelled"]
+    assert await get_event_types(message_id) == ["cancelled"]
 
 
 async def test_cancel_while_idle_does_not_interrupt_the_next_turn(
@@ -1004,7 +988,7 @@ async def test_cancel_during_turn_start_interrupts_before_agent_is_prompted(
     # DELETE returned only after the turn unwound: interrupted, agent untouched.
     assistant_item = await get_message_item(client, headers, chat, message_id)
     assert assistant_item["stream_status"] == MessageStreamStatus.INTERRUPTED.value
-    assert await get_event_types(client, headers, message_id) == ["cancelled"]
+    assert await get_event_types(message_id) == ["cancelled"]
     assert acp_session.prompt_calls == []
 
     # The reservation is free again, so an immediate resend starts a turn.
@@ -1063,7 +1047,7 @@ async def test_stream_failure_marks_message_failed_and_emits_bootstrap_error(
 
     # The error terminal event is appended after the snapshot prune so it
     # survives — reconnecting clients need it to leave streaming mode.
-    assert await get_event_types(client, headers, message_id) == ["error"]
+    assert await get_event_types(message_id) == ["error"]
 
 
 @pytest.mark.parametrize("stored_before_devices", [False, True])
@@ -1147,10 +1131,7 @@ async def test_queued_message_is_processed_automatically_after_stream_completes(
     )
 
     # Handoff survives snapshot; turn-one "complete" deferred to follow-up.
-    first_events_response = await client.get(
-        f"/api/v1/chat/messages/{first_message_id}/events", headers=headers
-    )
-    first_events = first_events_response.json()
+    first_events = await read_message_events(first_message_id)
     assert [e["event_type"] for e in first_events] == ["queue_processing"]
     assert first_events[0]["render_payload"]["content"] == "Follow-up prompt"
 
@@ -1321,9 +1302,7 @@ async def test_late_queued_message_taken_by_the_turns_chain_returns_started(
     queue_response = await asyncio.wait_for(queue_request, timeout=5)
     assert queue_response.status_code == 201
     assert queue_response.json()["started"] is True
-    await wait_for_message_event(
-        client, headers, first["message_id"], "queue_processing"
-    )
+    await wait_for_message_event(first["message_id"], "queue_processing")
     assert not find_background_task(chat.id).done()
 
     cancel_response = await client.delete(
@@ -1759,7 +1738,7 @@ async def test_active_streams_and_status_reflect_running_turn_for_owner_only(
     assert status_body["message_id"] == message_id
 
     # DELETE holds its response until the turn unwinds, so nothing leaks.
-    await wait_for_message_event(client, headers, message_id, "stream_started")
+    await wait_for_message_event(message_id, "stream_started")
     cancel_response = await client.delete(
         f"/api/v1/chat/chats/{chat.id}/stream", headers=headers
     )
@@ -2171,7 +2150,7 @@ async def test_second_send_while_streaming_is_rejected_with_409(
     assert second_response.status_code == 409
 
     # Clean up the blocked turn; DELETE holds until the task unwinds.
-    await wait_for_message_event(client, headers, message_id, "stream_started")
+    await wait_for_message_event(message_id, "stream_started")
     cancel_response = await client.delete(
         f"/api/v1/chat/chats/{chat.id}/stream", headers=headers
     )
@@ -2216,8 +2195,6 @@ async def test_mid_turn_snapshot_plus_event_tail_rebuilds_full_output(
     message_id = sent.json()["message_id"]
     # Usage is persisted unbuffered, so every text event before it is too.
     await wait_for_message_event(
-        client,
-        headers,
         message_id,
         "system",
         where=lambda event: "context_usage" in event["render_payload"],
@@ -2226,14 +2203,9 @@ async def test_mid_turn_snapshot_plus_event_tail_rebuilds_full_output(
     snapshot = await get_message_item(client, headers, chat, message_id)
     assert snapshot["stream_status"] == MessageStreamStatus.IN_PROGRESS.value
     assert snapshot["content_text"]
-    tail_response = await client.get(
-        f"/api/v1/chat/messages/{message_id}/events",
-        params={"after_seq": snapshot["last_seq"]},
-        headers=headers,
-    )
     tail_text = "".join(
         event["render_payload"]["text"]
-        for event in tail_response.json()
+        for event in await read_message_events(message_id, snapshot["last_seq"])
         if event["event_type"] == "assistant_text"
     )
     assert snapshot["content_text"] + tail_text == "".join(chunks)
@@ -2275,14 +2247,14 @@ async def test_shutdown_cancels_running_turns_and_marks_them_interrupted(
     )
     assert sent.status_code == 200
     message_id = sent.json()["message_id"]
-    await wait_for_message_event(client, headers, message_id, "stream_started")
+    await wait_for_message_event(message_id, "stream_started")
 
     await ChatStreamRuntime.stop_background_chats()
 
     # Without finalization the turn would stay in_progress until next boot.
     assistant_item = await get_message_item(client, headers, chat, message_id)
     assert assistant_item["stream_status"] == MessageStreamStatus.INTERRUPTED.value
-    assert await get_event_types(client, headers, message_id) == ["cancelled"]
+    assert await get_event_types(message_id) == ["cancelled"]
     status_response = await client.get(
         f"/api/v1/chat/chats/{chat.id}/status", headers=headers
     )
@@ -2330,10 +2302,9 @@ async def test_reconcile_orphaned_messages_finalizes_without_flagging_chats(
     assert item["duration_ms"] is None
 
     # The terminal event survives so reconnecting clients leave streaming mode.
-    events_response = await client.get(
-        f"/api/v1/chat/messages/{orphan.id}/events", headers=headers
-    )
-    assert [e["event_type"] for e in events_response.json()] == ["cancelled"]
+    assert [e["event_type"] for e in await read_message_events(orphan.id)] == [
+        "cancelled"
+    ]
 
     # Cleanup is bookkeeping — it must not flag the chat unread or reorder it.
     await db_session.refresh(chat)
@@ -2399,12 +2370,9 @@ async def test_reconcile_folds_events_past_stale_checkpoint(
         {"type": "assistant_text", "text": "Hello world"}
     ]
     assert item["last_seq"] == 6
-    events_response = await client.get(
-        f"/api/v1/chat/messages/{orphan.id}/events", headers=headers
-    )
-    assert [(e["event_type"], e["seq"]) for e in events_response.json()] == [
-        ("cancelled", 7)
-    ]
+    assert [
+        (e["event_type"], e["seq"]) for e in await read_message_events(orphan.id)
+    ] == [("cancelled", 7)]
 
 
 @pytest.mark.parametrize(
