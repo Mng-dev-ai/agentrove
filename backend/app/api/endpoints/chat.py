@@ -19,7 +19,6 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 from starlette.datastructures import Headers
@@ -57,7 +56,6 @@ from app.models.schemas.chat import (
     GenerateTitleResponse,
     Message as MessageSchema,
     MessageAttachment as MessageAttachmentSchema,
-    MessageEvent,
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
@@ -159,20 +157,7 @@ async def create_chat(
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> ChatSchema:
-    try:
-        return await chat_service.create_chat(current_user, chat_data)
-    except SQLAlchemyError as e:
-        logger.error("Database error creating chat: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while creating chat",
-        ) from e
-    except CacheError as e:
-        logger.error("Redis error creating chat: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Service temporarily unavailable",
-        ) from e
+    return await chat_service.create_chat(current_user, chat_data)
 
 
 @router.post(
@@ -341,29 +326,22 @@ async def search_chats(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Query must contain at least 2 non-whitespace characters",
         )
-    try:
-        chats = await chat_service.search_messages(
-            current_user,
-            stripped,
-            workspace_id=workspace_id,
-            limit=limit,
-            per_chat_limit=per_chat_limit,
-        )
-        channels, channels_truncated = await channel_service.search_messages(
-            current_user, stripped, workspace_id, limit, per_chat_limit
-        )
-        return ChatSearchResponse(
-            results=chats.results,
-            channel_results=channels,
-            truncated=chats.truncated,
-            channel_truncated=channels_truncated,
-        )
-    except SQLAlchemyError as e:
-        logger.error("Database error searching chats: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while searching chats",
-        ) from e
+    chats = await chat_service.search_messages(
+        current_user,
+        stripped,
+        workspace_id=workspace_id,
+        limit=limit,
+        per_chat_limit=per_chat_limit,
+    )
+    channels, channels_truncated = await channel_service.search_messages(
+        current_user, stripped, workspace_id, limit, per_chat_limit
+    )
+    return ChatSearchResponse(
+        results=chats.results,
+        channel_results=channels,
+        truncated=chats.truncated,
+        channel_truncated=channels_truncated,
+    )
 
 
 @router.get("/chats/active-streams", response_model=list[ActiveStreamStatus])
@@ -441,14 +419,7 @@ async def get_sub_threads(
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> list[ChatSchema]:
-    try:
-        return await chat_service.get_sub_threads(chat_id, current_user)
-    except SQLAlchemyError as e:
-        logger.error("Database error retrieving sub-threads: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while retrieving sub-threads",
-        ) from e
+    return await chat_service.get_sub_threads(chat_id, current_user)
 
 
 @router.get(
@@ -460,19 +431,10 @@ async def get_chat_detail(
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> ChatSchema:
-    try:
-        # Channel member chats back the channel's terminal, editor and diff views.
-        chat = await chat_service.get_chat(chat_id, current_user, include_channel=True)
-        chat.sub_thread_count = await chat_service.count_sub_threads(
-            chat_id, current_user
-        )
-        return chat
-    except SQLAlchemyError as e:
-        logger.error("Database error retrieving chat: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while retrieving chat",
-        ) from e
+    # Channel member chats back the channel's terminal, editor and diff views.
+    chat = await chat_service.get_chat(chat_id, current_user, include_channel=True)
+    chat.sub_thread_count = await chat_service.count_sub_threads(chat_id, current_user)
+    return chat
 
 
 @router.get("/chats/{chat_id}/context-usage", response_model=ContextUsage)
@@ -533,14 +495,7 @@ async def update_chat(
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> ChatSchema:
-    try:
-        return await chat_service.update_chat(chat_id, chat_update, current_user)
-    except SQLAlchemyError as e:
-        logger.error("Database error updating chat: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while updating chat",
-        ) from e
+    return await chat_service.update_chat(chat_id, chat_update, current_user)
 
 
 @router.post("/chats/{chat_id}/viewed", status_code=status.HTTP_204_NO_CONTENT)
@@ -608,55 +563,24 @@ async def get_stream_status(
             detail="Chat not found or access denied",
         )
 
-    try:
-        active_assistant_message = (
-            await chat_service.message_service.get_in_progress_assistant_message(
-                chat_id
-            )
-        )
-
-        if not active_assistant_message:
-            return INACTIVE_TASK_RESPONSE.copy()
-
-        return {
-            "has_active_task": True,
-            "message_id": active_assistant_message.id,
-            "stream_id": active_assistant_message.active_stream_id,
-            "last_seq": active_assistant_message.last_seq,
-            "pending_elicitations": session_registry.pending_elicitations(str(chat_id)),
-            "pending_permissions": await chat_service.message_service.get_permission_requests(
-                active_assistant_message.id,
-                session_registry.pending_permission_ids(str(chat_id)),
-            ),
-        }
-    except SQLAlchemyError as e:
-        logger.error("Database error checking chat status: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while checking chat status",
-        ) from e
-
-
-@router.get("/messages/{message_id}/events", response_model=list[MessageEvent])
-async def get_message_events(
-    message_id: UUID,
-    after_seq: int = 0,
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
-) -> list[MessageEvent]:
-    message = await chat_service.message_service.get_message(message_id)
-    if not message:
-        raise HTTPException(status_code=404, detail="Message not found")
-    try:
-        await chat_service.get_chat(message.chat_id, current_user)
-    except ChatException:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Chat not found or access denied",
-        )
-    return await chat_service.message_service.get_message_events_after_seq(
-        message_id, after_seq, limit=5000
+    active_assistant_message = (
+        await chat_service.message_service.get_in_progress_assistant_message(chat_id)
     )
+
+    if not active_assistant_message:
+        return INACTIVE_TASK_RESPONSE.copy()
+
+    return {
+        "has_active_task": True,
+        "message_id": active_assistant_message.id,
+        "stream_id": active_assistant_message.active_stream_id,
+        "last_seq": active_assistant_message.last_seq,
+        "pending_elicitations": session_registry.pending_elicitations(str(chat_id)),
+        "pending_permissions": await chat_service.message_service.get_permission_requests(
+            active_assistant_message.id,
+            session_registry.pending_permission_ids(str(chat_id)),
+        ),
+    }
 
 
 @router.get("/messages/{message_id}/render", response_model=dict[str, Any])

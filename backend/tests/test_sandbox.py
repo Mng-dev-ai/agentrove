@@ -1346,16 +1346,14 @@ async def test_create_worktree_from_local_and_remote_only_base(
 
     local_cwd = await service.create_worktree(
         "sandbox-1",
-        "",
         "aaaaaaaa-0000-0000-0000-000000000000",
         base_ref="feature/api-keys",
     )
     remote_cwd = await service.create_worktree(
-        "sandbox-1", "", "bbbbbbbb-0000-0000-0000-000000000000", base_ref="release"
+        "sandbox-1", "bbbbbbbb-0000-0000-0000-000000000000", base_ref="release"
     )
     repeated_cwd = await service.create_worktree(
         "sandbox-1",
-        "",
         "aaaaaaaa-0000-0000-0000-000000000000",
         base_ref="feature/api-keys",
     )
@@ -1378,7 +1376,7 @@ async def test_create_worktree_rejects_unsafe_base_ref(
 
     with pytest.raises(SandboxException, match="^Invalid base branch name$"):
         await host_git_service(repo).create_worktree(
-            "sandbox-1", "", "12345678-0000", base_ref=base_ref
+            "sandbox-1", "12345678-0000", base_ref=base_ref
         )
 
     assert not (repo / ".worktrees").exists()
@@ -1391,19 +1389,19 @@ async def test_create_worktree_surfaces_git_failures(tmp_path: Path) -> None:
 
     with pytest.raises(SandboxException, match="origin/missing"):
         await host_git_service(repo).create_worktree(
-            "sandbox-1", "", "12345678-0000", base_ref="missing"
+            "sandbox-1", "12345678-0000", base_ref="missing"
         )
     with pytest.raises(
         SandboxException, match="^Worktree mode requires a git workspace$"
     ):
-        await host_git_service(plain).create_worktree("sandbox-1", "", "12345678-0000")
+        await host_git_service(plain).create_worktree("sandbox-1", "12345678-0000")
 
 
 async def test_remove_worktree_keeps_dirty_worktrees(tmp_path: Path) -> None:
     repo = init_repo(tmp_path / "repo", {"app.py": "v1\n"})
     service = host_git_service(repo)
-    clean_cwd = await service.create_worktree("sandbox-1", "", "cccccccc-0000")
-    dirty_cwd = await service.create_worktree("sandbox-1", "", "dddddddd-0000")
+    clean_cwd = await service.create_worktree("sandbox-1", "cccccccc-0000")
+    dirty_cwd = await service.create_worktree("sandbox-1", "dddddddd-0000")
     write_files(repo / dirty_cwd, {"app.py": "unsaved work\n"})
 
     await service.remove_worktree("sandbox-1", clean_cwd)

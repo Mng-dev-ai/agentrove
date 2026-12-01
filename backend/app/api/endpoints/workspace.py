@@ -1,8 +1,6 @@
-import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import APIRouter, Depends, status
 
 from app.core.deps import get_workspace_service
 from app.core.security import get_current_user
@@ -17,7 +15,6 @@ from app.models.schemas.workspace import (
 from app.services.workspace import WorkspaceService
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -30,14 +27,7 @@ async def create_workspace(
     current_user: User = Depends(get_current_user),
     workspace_service: WorkspaceService = Depends(get_workspace_service),
 ) -> WorkspaceSchema:
-    try:
-        return await workspace_service.create_workspace(current_user, data)
-    except SQLAlchemyError as e:
-        logger.error("Database error creating workspace: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while creating workspace",
-        ) from e
+    return await workspace_service.create_workspace(current_user, data)
 
 
 @router.get("", response_model=PaginatedResponse[WorkspaceSchema])

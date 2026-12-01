@@ -437,20 +437,15 @@ class AcpClientHandler:
         elicitation_id: str,
         **kwargs: Any,
     ) -> None:
-        try:
-            future = self._pending_elicitations.get(elicitation_id)
-            if future is None or future.done():
-                self._pending_elicitation_payloads.pop(elicitation_id, None)
-                return
-            future.set_result(("cancel", None))
+        future = self._pending_elicitations.get(elicitation_id)
+        if future is None or future.done():
             self._pending_elicitation_payloads.pop(elicitation_id, None)
-            self.event_queue.put_nowait(
-                StreamEvent(type="elicitation_dismissed", request_id=elicitation_id)
-            )
-        except Exception:
-            logger.debug(
-                "Failed to complete elicitation %s", elicitation_id, exc_info=True
-            )
+            return
+        future.set_result(("cancel", None))
+        self._pending_elicitation_payloads.pop(elicitation_id, None)
+        self.event_queue.put_nowait(
+            StreamEvent(type="elicitation_dismissed", request_id=elicitation_id)
+        )
 
     def resolve_elicitation(
         self,

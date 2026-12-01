@@ -220,7 +220,7 @@ class PushService:
         path: str,
         collapse_id: str,
         ttl_seconds: int,
-        setting: InstrumentedAttribute[bool] | None = None,
+        setting: InstrumentedAttribute[bool],
         sub_thread: bool = False,
     ) -> None:
         if not self.enabled():
@@ -228,9 +228,7 @@ class PushService:
         # Push is a side channel: a failure here must never fail the agent run.
         try:
             async with self.session_factory() as db:
-                columns = [UserSettings.notifications_enabled]
-                if setting is not None:
-                    columns.append(setting)
+                columns = [UserSettings.notifications_enabled, setting]
                 if sub_thread:
                     columns.append(UserSettings.notify_sub_threads)
                 enabled = (

@@ -180,20 +180,6 @@ class ActiveStreamStatus(BaseModel):
     last_seq: int = 0
 
 
-class MessageEvent(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    message_id: UUID
-    chat_id: UUID
-    stream_id: UUID
-    seq: int
-    event_type: str
-    render_payload: dict[str, Any]
-    audit_payload: dict[str, Any] | None = None
-    created_at: datetime
-
-
 class PermissionRespondResponse(BaseModel):
     success: bool
 

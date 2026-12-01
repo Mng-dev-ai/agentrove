@@ -284,9 +284,7 @@ async def test_revocation_cancels_the_devices_running_turn(
         prompt=f"{MARKER_CANCEL} run long task",
     )
     message_id = sent.json()["message_id"]
-    await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="tool_started"
-    )
+    await wait_for_message_event(message_id=message_id, event_type="tool_started")
 
     if revoke == "device":
         await client.delete(
@@ -617,8 +615,6 @@ async def test_queued_report_turn_starts_and_owes_the_queuing_device(
         prompt=f"{MARKER_PERMISSION} edit it",
     )
     permission = await wait_for_message_event(
-        client,
-        headers,
         message_id=running.json()["message_id"],
         event_type="permission_request",
     )
@@ -841,9 +837,7 @@ async def test_chat_send_now_acts_for_the_clicking_device(
         f"/api/v1/chat/chats/{chat['id']}/messages", headers=headers
     )
     [assistant] = [m for m in messages.json()["items"] if m["role"] == "assistant"]
-    await wait_for_message_event(
-        client, headers, message_id=assistant["id"], event_type="tool_started"
-    )
+    await wait_for_message_event(message_id=assistant["id"], event_type="tool_started")
 
     [token] = minted_mcp_tokens(fake_agent)
     assert did_of(token) == [paired["device_id"]]

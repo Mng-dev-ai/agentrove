@@ -14,7 +14,7 @@ from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.deps import get_agent_service, get_queue_service
 from app.db.session import SessionLocal
-from app.models.db_models.chat import Chat, ChatCheckpoint, Message, MessageEvent
+from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
@@ -182,29 +182,6 @@ async def create_message_row(
     await db_session.commit()
     await db_session.refresh(message)
     return message
-
-
-async def create_message_event_row(
-    db_session: AsyncSession,
-    message: Message,
-    *,
-    stream_id: UUID,
-    seq: int,
-    event_type: str = "content",
-) -> MessageEvent:
-    event = MessageEvent(
-        chat_id=message.chat_id,
-        message_id=message.id,
-        stream_id=stream_id,
-        seq=seq,
-        event_type=event_type,
-        render_payload={"text": f"event-{seq}"},
-        audit_payload={"seq": seq},
-    )
-    db_session.add(event)
-    await db_session.commit()
-    await db_session.refresh(event)
-    return event
 
 
 async def create_checkpoint_row(
@@ -1118,55 +1095,6 @@ async def test_chat_messages_include_assistant_checkpoint_id(
     assert body["items"][0]["checkpoint_id"] == str(checkpoint.id)
 
 
-async def test_message_events_respect_owner_and_after_seq(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    create_user: UserFactory,
-    login: LoginClient,
-) -> None:
-    headers, user, workspace = await create_authenticated_workspace(
-        db_session, create_user, login
-    )
-    chat = await create_chat_row(db_session, user, workspace)
-    message = await create_message_row(
-        db_session,
-        chat,
-        content="Assistant response",
-        role=MessageRole.ASSISTANT,
-    )
-    stream_id = uuid4()
-    await create_message_event_row(db_session, message, stream_id=stream_id, seq=1)
-    second_event = await create_message_event_row(
-        db_session, message, stream_id=stream_id, seq=2
-    )
-    other_headers, _other_user, _other_workspace = await create_other_user(
-        db_session, create_user, login
-    )
-
-    response = await client.get(
-        f"/api/v1/chat/messages/{message.id}/events?after_seq=1",
-        headers=headers,
-    )
-    other_response = await client.get(
-        f"/api/v1/chat/messages/{message.id}/events",
-        headers=other_headers,
-    )
-    missing_response = await client.get(
-        f"/api/v1/chat/messages/{uuid4()}/events", headers=headers
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert len(body) == 1
-    assert body[0]["id"] == str(second_event.id)
-    assert body[0]["seq"] == 2
-    assert body[0]["render_payload"] == {"text": "event-2"}
-    assert body[0]["audit_payload"] == {"seq": 2}
-    assert other_response.status_code == 404
-    assert missing_response.status_code == 404
-    assert missing_response.json()["detail"] == "Message not found"
-
-
 async def test_restore_message_checkpoint_resets_workspace(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -1590,6 +1518,7 @@ async def test_queue_message_lifecycle(
     assert missing_update_response.status_code == 404
     assert missing_delete_response.status_code == 404
     assert missing_send_now_response.status_code == 404
+    assert missing_send_now_response.json()["detail"] == "Queued message not found"
 
     delete_response = await client.delete(f"{queue_url}/{queued_id}", headers=headers)
     final_list_response = await client.get(queue_url, headers=headers)
@@ -1848,44 +1777,6 @@ async def test_send_queued_now_rejects_pending_restore_without_marking() -> None
         "Cannot send now while a checkpoint is being restored."
     )
     assert await queue_service.pop_send_now_message(str(chat_id)) is None
-
-
-async def test_send_queued_now_rejects_unknown_message() -> None:
-    chat_service = ChatService(UserService(), session_factory=SessionLocal)
-
-    with pytest.raises(ChatException) as exc_info:
-        await chat_service.send_queued_now(
-            uuid4(), uuid4(), frozenset(), QueueService(MemoryStore())
-        )
-
-    assert exc_info.value.status_code == 404
-    assert str(exc_info.value) == "Queued message not found"
-
-
-async def test_send_queued_now_idle_start_failure_keeps_message_queued(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(runtime_module, "cache_connection", RaisingCacheConnection())
-    chat_service = ChatService(UserService(), session_factory=SessionLocal)
-    queue_service = QueueService(MemoryStore())
-    chat_id = uuid4()
-    queued = await queue_service.add_message(
-        str(chat_id),
-        QueuedMessageBase(
-            content="Queued", model_id=TEST_MODEL_ID, device_ids=frozenset()
-        ),
-    )
-
-    with pytest.raises(ChatException) as exc_info:
-        await chat_service.send_queued_now(
-            chat_id, queued.id, frozenset(), queue_service
-        )
-
-    assert exc_info.value.status_code == 503
-    assert str(exc_info.value) == "Failed to start send-now execution"
-    assert [item.id for item in await queue_service.get_queue(str(chat_id))] == [
-        queued.id
-    ]
 
 
 async def test_search_chats_returns_only_own_matches_and_rejects_blank_query(

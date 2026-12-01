@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Response, status
-from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from sqlalchemy import text
@@ -122,11 +121,6 @@ def create_application() -> FastAPI:
         ),
         lifespan=lifespan,
     )
-
-    try:
-        application.mount("/static", StaticFiles(directory="static"), name="static")
-    except RuntimeError as e:
-        logger.debug("Static files directory not found, skipping mount: %s", e)
 
     try:
         storage_path = Path(settings.STORAGE_PATH)

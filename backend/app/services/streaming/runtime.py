@@ -200,14 +200,13 @@ class ChatStreamRuntime:
                 {"status": "started", "message_id": self.assistant_message_id},
                 apply_snapshot=False,
             )
-            if self.assistant_message_id:
-                await self.message_service.update_message_snapshot(
-                    UUID(self.assistant_message_id),
-                    content_text="",
-                    content_render=self.event_log.snapshot.to_render(),
-                    last_seq=start_seq,
-                    active_stream_id=self.stream_id,
-                )
+            await self.message_service.update_message_snapshot(
+                UUID(self.assistant_message_id),
+                content_text="",
+                content_render=self.event_log.snapshot.to_render(),
+                last_seq=start_seq,
+                active_stream_id=self.stream_id,
+            )
             # Emit worktree_cwd up front so the frontend can patch the chat
             # cache mid-turn; without this, branch/diff/editor actions during
             # the turn would target the workspace root until end-of-stream
@@ -345,7 +344,6 @@ class ChatStreamRuntime:
             or session is None
             or not session.supports_steering
             or self.member_turn is not None
-            or self.assistant_message_id is None
             or (self._cancel_event and self._cancel_event.is_set())
         ):
             return None
@@ -523,9 +521,6 @@ class ChatStreamRuntime:
         *,
         apply_snapshot: bool = True,
     ) -> int:
-        if not self.assistant_message_id:
-            return 0
-
         is_terminal_signal = kind in MessageService.TERMINAL_SIGNAL_KINDS
         if self.member_turn is not None and not is_terminal_signal:
             await self.member_turn.event_sink(kind, payload)
@@ -639,7 +634,7 @@ class ChatStreamRuntime:
             raise
 
     async def _push_completion(self, *, failed: bool, reply: str) -> None:
-        if self.member_turn is not None or not self.assistant_message_id:
+        if self.member_turn is not None:
             return
         await PushService(self.session_factory).notify_completion(
             user_id=self.chat.user_id,
@@ -817,8 +812,7 @@ class ChatStreamRuntime:
         message_service: MessageService,
         session_factory: SessionFactoryType,
         session_id_override: str | None = None,
-        before_handoff: Callable[[Message, Message, UUID | None], Awaitable[None]]
-        | None = None,
+        before_handoff: Callable[[Message, Message, UUID | None], Awaitable[None]],
     ) -> None:
         if queued_msg["model_id"] not in MODELS:
             raise AgentException(
@@ -860,8 +854,7 @@ class ChatStreamRuntime:
                 )
                 await db.commit()
             # The client repoints on this event — nothing fallible may follow it.
-            if before_handoff is not None:
-                await before_handoff(user_message, assistant_message, checkpoint_id)
+            await before_handoff(user_message, assistant_message, checkpoint_id)
             cls.start_background_chat(request)
 
     @staticmethod
@@ -921,12 +914,11 @@ class ChatStreamRuntime:
                 json.dumps(context_data),
             )
 
-            if self.assistant_message_id:
-                await self.emit_event(
-                    "system",
-                    {"context_usage": context_data, "chat_id": self.chat_id},
-                    apply_snapshot=False,
-                )
+            await self.emit_event(
+                "system",
+                {"context_usage": context_data, "chat_id": self.chat_id},
+                apply_snapshot=False,
+            )
         except (SQLAlchemyError, CacheError) as exc:
             logger.debug(
                 "Context usage update failed for chat %s: %s", self.chat_id, exc
@@ -1356,7 +1348,7 @@ class ChatStreamRuntime:
                         )
 
                 try:
-                    session, _ = await session_registry.get_or_create(
+                    session = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
                         workspace_id=runtime.chat.workspace_id,
@@ -1386,7 +1378,7 @@ class ChatStreamRuntime:
                         resume=False,
                     )
                     config = replace(config, resume_session_id=None)
-                    session, _ = await session_registry.get_or_create(
+                    session = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
                         workspace_id=runtime.chat.workspace_id,

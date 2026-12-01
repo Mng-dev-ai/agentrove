@@ -74,6 +74,7 @@ from tests.helpers import (
     create_chat,
     send_message,
     wait_for_message,
+    read_message_events,
     wait_for_message_event,
     wait_for_published_envelope,
 )
@@ -755,7 +756,7 @@ async def approve_exit_plan(
     )
     message_id = send_response.json()["message_id"]
     permission_event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="permission_request"
+        message_id=message_id, event_type="permission_request"
     )
     payload = permission_event["render_payload"]
     respond = await client.post(
@@ -1176,7 +1177,7 @@ async def test_chat_permission_response_flow(
     message_id = send_response.json()["message_id"]
 
     permission_event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="permission_request"
+        message_id=message_id, event_type="permission_request"
     )
     payload = permission_event["render_payload"]
     request_id = payload["request_id"]
@@ -1264,7 +1265,7 @@ async def test_chat_elicitation_response_flow(
     message_id = send_response.json()["message_id"]
 
     event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="elicitation_request"
+        message_id=message_id, event_type="elicitation_request"
     )
     request_id = event["render_payload"]["request_id"]
     channel = REDIS_KEY_USER_STREAMS_LIVE.format(user_id=workspace.user_id)
@@ -1319,7 +1320,7 @@ async def test_chat_elicitation_request_is_published_and_hydrated_until_answered
     message_id = send_response.json()["message_id"]
 
     event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="elicitation_request"
+        message_id=message_id, event_type="elicitation_request"
     )
     initialize = fake_agent.events_of("initialize")[-1]
     assert initialize["client_capabilities"]["elicitation"] == {"form": {}}
@@ -1384,7 +1385,7 @@ async def test_chat_cancel_pending_elicitation_returns_cancel_and_dismisses(
     )
     message_id = send_response.json()["message_id"]
     event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="elicitation_request"
+        message_id=message_id, event_type="elicitation_request"
     )
     request_id = event["render_payload"]["request_id"]
 
@@ -1444,13 +1445,9 @@ async def test_concurrent_elicitations_share_tool_id_but_resolve_independently(
     deadline = time.monotonic() + 10.0
     elicitation_events: list[dict[str, Any]] = []
     while time.monotonic() < deadline:
-        events_response = await client.get(
-            f"/api/v1/chat/messages/{message_id}/events", headers=headers
-        )
-        assert events_response.status_code == 200, events_response.text
         elicitation_events = [
             event
-            for event in events_response.json()
+            for event in await read_message_events(message_id)
             if event["event_type"] == "elicitation_request"
         ]
         if len(elicitation_events) == 2:
@@ -1547,7 +1544,7 @@ async def test_chat_ask_user_question_flow(
     message_id = send_response.json()["message_id"]
 
     question_event = await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="permission_request"
+        message_id=message_id, event_type="permission_request"
     )
     payload = question_event["render_payload"]
     assert payload["tool_name"] == "AskUserQuestion"
@@ -1593,9 +1590,7 @@ async def test_chat_cancel_marks_message_interrupted(
     message_id = send_response.json()["message_id"]
 
     # Cancel only once the agent is blocked mid-turn, not before the turn starts.
-    await wait_for_message_event(
-        client, headers, message_id=message_id, event_type="tool_started"
-    )
+    await wait_for_message_event(message_id=message_id, event_type="tool_started")
 
     cancel_response = await client.delete(
         f"/api/v1/chat/chats/{chat['id']}/stream", headers=headers
@@ -1716,9 +1711,7 @@ async def test_chat_provider_switch_hands_off_context(
     )
     assert cancelled.status_code == 200, cancelled.text
     cancelled_id = cancelled.json()["message_id"]
-    await wait_for_message_event(
-        client, headers, message_id=cancelled_id, event_type="tool_started"
-    )
+    await wait_for_message_event(message_id=cancelled_id, event_type="tool_started")
     await client.delete(f"/api/v1/chat/chats/{chat['id']}/stream", headers=headers)
     interrupted = await wait_for_message(
         client, headers, chat_id=chat["id"], message_id=cancelled_id

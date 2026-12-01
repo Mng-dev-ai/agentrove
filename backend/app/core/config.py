@@ -246,7 +246,7 @@ class StructuredJsonFormatter(jsonlogger.JsonFormatter):
             log_record["exception"] = self.formatException(record.exc_info)
 
 
-def _setup_logging(log_level: str, use_json: bool = True) -> None:
+def _setup_logging(log_level: str) -> None:
     level = getattr(logging, log_level.upper(), logging.INFO)
 
     root_logger = logging.getLogger()
@@ -258,17 +258,9 @@ def _setup_logging(log_level: str, use_json: bool = True) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(level)
 
-    formatter: logging.Formatter
-    if use_json:
-        formatter = StructuredJsonFormatter(
-            "%(timestamp)s %(level)s %(name)s %(message)s"
-        )
-    else:
-        formatter = logging.Formatter(
-            "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-        )
-
-    handler.setFormatter(formatter)
+    handler.setFormatter(
+        StructuredJsonFormatter("%(timestamp)s %(level)s %(name)s %(message)s")
+    )
     root_logger.addHandler(handler)
 
     logging.getLogger("httpx").setLevel(logging.WARNING)

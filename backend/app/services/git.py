@@ -788,7 +788,6 @@ class GitService:
     async def create_worktree(
         self,
         sandbox_id: str,
-        base_cwd: str,
         chat_id: str,
         *,
         base_ref: str | None = None,
@@ -796,10 +795,10 @@ class GitService:
     ) -> str:
         # Worktree isolation was requested explicitly, so setup failures must surface.
         short_id = chat_id[:8]
-        rel_base_worktrees = posixpath.join(base_cwd, ".worktrees")
-        rel_worktree = posixpath.join(base_cwd, self.chat_worktree_path(chat_id))
+        rel_base_worktrees = ".worktrees"
+        rel_worktree = self.chat_worktree_path(chat_id)
         branch_name = f"worktree-{short_id}"
-        git_prefix = self.git_command_prefix(base_cwd) + GIT_ENSURE_EXCLUDES_CMD
+        git_prefix = self.git_command_prefix() + GIT_ENSURE_EXCLUDES_CMD
         if base_ref is None:
             command = GIT_WORKTREE_ADD_TEMPLATE.substitute(
                 worktree_dir=rel_worktree,

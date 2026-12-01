@@ -4,7 +4,7 @@ import base64
 import io
 import logging
 import zipfile
-from typing import Any, Callable
+from typing import Any
 
 from app.core.config import get_settings
 from app.models.types import CustomEnvVarDict
@@ -27,11 +27,9 @@ class SandboxService:
         self,
         provider: SandboxProvider,
         env_vars: dict[str, str] | None = None,
-        session_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.provider = provider
         self.env_vars = env_vars or {}
-        self.session_factory = session_factory
 
     @staticmethod
     def build_env_vars(
