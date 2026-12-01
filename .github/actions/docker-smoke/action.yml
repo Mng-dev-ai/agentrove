@@ -1,5 +1,5 @@
 name: Docker build and CLI smoke test
-description: Builds backend and sandbox images for linux/amd64 without pushing, runs every bundled agent CLI inside them and drives the workspace browser in the sandbox image.
+description: Builds backend and sandbox images for linux/amd64 without pushing, runs every bundled agent CLI inside them and drives the workspace browser in both images.
 
 runs:
   using: composite
@@ -18,12 +18,16 @@ runs:
         cache-from: type=gha,scope=smoke-backend
         cache-to: type=gha,mode=max,scope=smoke-backend
 
-    - name: Smoke-test backend CLIs
+    - name: Smoke-test backend CLIs and browser
       shell: bash
       run: |
         docker run --rm --user appuser --entrypoint bash \
           -v "$GITHUB_ACTION_PATH/smoke-clis.sh:/tmp/smoke-clis.sh:ro" \
           agentrove-backend:smoke /tmp/smoke-clis.sh
+        docker run --rm --user appuser --entrypoint node \
+          -v "$GITHUB_ACTION_PATH/smoke-browser.cjs:/tmp/smoke-browser.cjs:ro" \
+          -v "$GITHUB_WORKSPACE/backend/app/services/browser/worker.cjs:/tmp/worker.cjs:ro" \
+          agentrove-backend:smoke /tmp/smoke-browser.cjs
         docker image rm agentrove-backend:smoke
 
     - name: Build sandbox image
@@ -38,7 +42,7 @@ runs:
         cache-from: type=gha,scope=smoke-sandbox
         cache-to: type=gha,mode=max,scope=smoke-sandbox
 
-    - name: Smoke-test sandbox CLIs
+    - name: Smoke-test sandbox CLIs and browser
       shell: bash
       run: |
         docker run --rm \

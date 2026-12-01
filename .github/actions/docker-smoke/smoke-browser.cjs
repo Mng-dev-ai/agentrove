@@ -80,7 +80,11 @@ async function main() {
   const { server, requests } = await startServer();
   const port = server.address().port;
   const worker = spawn('node', [WORKER], {
-    env: { ...process.env, NODE_PATH: `${RUNTIME_DIR}/node_modules`, PLAYWRIGHT_BROWSERS_PATH: `${RUNTIME_DIR}/ms-playwright` },
+    env: {
+      ...process.env,
+      NODE_PATH: process.env.NODE_PATH ?? `${RUNTIME_DIR}/node_modules`,
+      PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? `${RUNTIME_DIR}/ms-playwright`,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let stderr = '';

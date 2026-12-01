@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -34,12 +35,7 @@ PLAYWRIGHT_AVAILABLE = (
     == 0
 )
 
-pytestmark = [
-    pytest.mark.anyio,
-    pytest.mark.skipif(
-        not PLAYWRIGHT_AVAILABLE, reason="needs node and Playwright on this machine"
-    ),
-]
+pytestmark = pytest.mark.anyio
 
 
 @dataclass
@@ -161,6 +157,10 @@ def live_processes_using(profile: Path) -> list[int]:
 async def real_worker(
     anyio_backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[RealWorker]:
+    if not PLAYWRIGHT_AVAILABLE:
+        if os.environ.get("CI"):
+            pytest.fail("node can't load Playwright: CI must run the browser worker")
+        pytest.skip("needs node and Playwright on this machine")
     # The worker may run as appuser, so the profile must sit under a directory
     # that account can traverse; pytest's tmp_path is private to root.
     storage = Path(tempfile.mkdtemp(prefix="agentrove-browser-"))

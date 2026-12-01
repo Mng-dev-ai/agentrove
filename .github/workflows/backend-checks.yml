@@ -113,6 +113,20 @@ jobs:
       - name: Install test dependencies
         run: uv pip install -r backend/requirements.lock pytest pytest-asyncio pytest-cov pytest-xdist ruff==0.15.0
 
+      - name: Cache Playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/agentrove-browser
+          key: playwright-${{ runner.os }}-${{ hashFiles('scripts/playwright.env') }}
+
+      # Runs on a cache hit too: the apt dependencies aren't in the cache.
+      - name: Install Playwright
+        run: |
+          . scripts/playwright.env
+          npm install --prefix ~/agentrove-browser --no-audit --no-fund "playwright-core@${PLAYWRIGHT_VERSION:?}"
+          PLAYWRIGHT_BROWSERS_PATH=~/agentrove-browser/ms-playwright \
+            node ~/agentrove-browser/node_modules/playwright-core/cli.js install --with-deps chromium --no-shell
+
       - name: Run backend tests
         # sysmon core: the default C tracer drops lines executed through
         # SQLAlchemy's greenlet switches, under-reporting request handlers.
@@ -120,6 +134,7 @@ jobs:
           COVERAGE_CORE: sysmon
           TEST_REDIS_URL: redis://localhost:6379/0
         run: |
+          export NODE_PATH=~/agentrove-browser/node_modules PLAYWRIGHT_BROWSERS_PATH=~/agentrove-browser/ms-playwright
           cd backend
           pytest tests -n auto --cov=app --cov=../mcp-server --cov-report= --durations=20
 
