@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import logging
 import posixpath
@@ -148,6 +149,21 @@ class SandboxProvider:
         user_id: str = "",
     ) -> CommandResult:
         # user_id keys per-user agent HOME in web host mode (unused by Docker).
+        raise NotImplementedError
+
+    async def spawn_process(
+        self,
+        sandbox_id: str,
+        command: list[str],
+        *,
+        cwd: str,
+        sandbox_env: dict[str, str],
+        runtime_env: dict[str, str],
+        user_id: str,
+        limit: int,
+    ) -> asyncio.subprocess.Process:
+        # Long-lived stdio process leading its own group; sandbox_env values may
+        # hold virtual sandbox paths, runtime_env values are already resolved.
         raise NotImplementedError
 
     async def write_file(

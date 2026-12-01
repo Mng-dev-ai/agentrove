@@ -4,7 +4,6 @@ import asyncio
 import base64
 import logging
 import os
-import shlex
 import signal
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -29,7 +28,6 @@ from acp.schema import (
     TextContentBlock,
 )
 
-from app.constants import SANDBOX_HOME_DIR, TERMINAL_TYPE
 from app.core.config import get_settings
 from app.models.types import AgentKind
 from app.services.acp.adapters import (
@@ -42,10 +40,6 @@ from app.services.acp.client import AcpClientHandler
 from app.services.exceptions import AgentException
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.base import SandboxProvider
-from app.services.sandbox_providers.docker_provider import (
-    DOCKER_SANDBOX_CONTAINER_PREFIX,
-)
-from app.services.sandbox_providers.host_provider import LocalHostProvider
 
 ConfigOptions = list[SessionConfigOptionSelect | SessionConfigOptionBoolean] | None
 
@@ -452,7 +446,27 @@ class AcpSession:
                 instructions_file_path=instructions_abs_path,
             )
 
-        process = await cls._spawn_process(spawn_config)
+        launch = cls._build_launch_config(spawn_config)
+        try:
+            process = await provider.spawn_process(
+                spawn_config.sandbox_id,
+                [launch.binary, *launch.cli_args],
+                cwd=spawn_config.cwd,
+                sandbox_env=spawn_config.env,
+                runtime_env=launch.env,
+                user_id=spawn_config.user_id,
+                limit=STDIO_BUFFER_LIMIT,
+            )
+        except FileNotFoundError as exc:
+            # Only the agent binary itself; a missing docker CLI or cwd passes.
+            if exc.filename != launch.binary:
+                raise
+            raise AgentException(
+                launch.binary
+                + " is required for "
+                + config.agent_kind.value
+                + " host-mode sessions. Install it and restart Agentrove."
+            ) from exc
 
         if process.stdin is None or process.stdout is None:
             await cls._force_kill_group(process)
@@ -732,95 +746,6 @@ class AcpSession:
             instructions_file_path=config.instructions_file_path,
             permission_mode=config.permission_mode,
         )
-
-    @staticmethod
-    async def _spawn_process(config: AcpSessionConfig) -> asyncio.subprocess.Process:
-        if config.sandbox_provider is SandboxProviderType.DOCKER:
-            return await AcpSession._spawn_docker(config)
-        if config.sandbox_provider is SandboxProviderType.HOST:
-            return await AcpSession._spawn_host(config)
-        raise ValueError(f"Unknown sandbox provider: {config.sandbox_provider}")
-
-    @staticmethod
-    async def _spawn_docker(config: AcpSessionConfig) -> asyncio.subprocess.Process:
-        container_name = f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{config.sandbox_id}"
-        launch = AcpSession._build_launch_config(config)
-
-        cmd: list[str] = [
-            "docker",
-            "exec",
-            "-i",
-            "-u",
-            "user",
-            "-w",
-            config.cwd,
-        ]
-        for key, value in {**config.env, **launch.env}.items():
-            cmd.extend(["-e", f"{key}={value}"])
-
-        # Run through bash login shell so .bashrc env vars are available
-        agent_parts = [launch.binary, *launch.cli_args]
-        agent_cmd = "exec " + shlex.join(agent_parts)
-        cmd.extend([container_name, "bash", "-lc", agent_cmd])
-
-        # New process group so close() can killpg without hitting the backend's
-        # own group (the docker CLI has no host-side descendants, but teardown
-        # signals the group unconditionally).
-        return await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            limit=STDIO_BUFFER_LIMIT,
-            start_new_session=True,
-        )
-
-    @staticmethod
-    async def _spawn_host(config: AcpSessionConfig) -> asyncio.subprocess.Process:
-        launch = AcpSession._build_launch_config(config)
-
-        # Inherit host env (auth, proxy, TLS, PATH).
-        env = dict(os.environ)
-        if config.sandbox_id and not settings.DESKTOP_MODE:
-            # Web mode: HOME is the per-user agent home, shared by every
-            # workspace of the user, so CLI logins/MCP/skills are configured
-            # once — not once per workspace.
-            home = LocalHostProvider.ensure_agent_home(config.user_id)
-            # Rewrite virtual sandbox paths (/home/user/...) in env values to
-            # the real home. GIT_ASKPASS is exempt by design: in host mode it
-            # already points at a real API-filesystem path.
-            for key, val in config.env.items():
-                env[key] = val.replace(SANDBOX_HOME_DIR, home)
-            env["HOME"] = home
-        else:
-            # Desktop mode keeps the real host env/HOME so existing auth resolves.
-            env.update(config.env)
-        # Launch env carries runtime-resolved values (e.g. Codex's CODEX_CONFIG
-        # with an absolute instructions path), so it skips the sandbox-path rewrite.
-        env.update(launch.env)
-        env.setdefault("TERM", TERMINAL_TYPE)
-
-        try:
-            # New process group so close() can killpg the shim and its native
-            # child together (codex-acp's shim doesn't forward signals).
-            return await asyncio.create_subprocess_exec(
-                launch.binary,
-                *launch.cli_args,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                limit=STDIO_BUFFER_LIMIT,
-                env=env,
-                cwd=config.cwd,
-                start_new_session=True,
-            )
-        except FileNotFoundError as exc:
-            raise AgentException(
-                launch.binary
-                + " is required for "
-                + config.agent_kind.value
-                + " host-mode sessions. Install it and restart Agentrove."
-            ) from exc
 
     @staticmethod
     def _build_mcp_servers(

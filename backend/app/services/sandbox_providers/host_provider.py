@@ -16,6 +16,7 @@ from typing import Any
 
 from app.constants import (
     SANDBOX_BINARY_EXTENSIONS,
+    SANDBOX_HOME_DIR,
     SANDBOX_DEFAULT_COMMAND_TIMEOUT,
     TERMINAL_TYPE,
 )
@@ -115,6 +116,50 @@ class LocalHostProvider(SandboxProvider):
             stdout=stdout.decode("utf-8", errors="replace"),
             stderr=stderr.decode("utf-8", errors="replace"),
             exit_code=process.returncode or 0,
+        )
+
+    async def spawn_process(
+        self,
+        sandbox_id: str,
+        command: list[str],
+        *,
+        cwd: str,
+        sandbox_env: dict[str, str],
+        runtime_env: dict[str, str],
+        user_id: str,
+        limit: int,
+    ) -> asyncio.subprocess.Process:
+        # Inherit host env (auth, proxy, TLS, PATH).
+        env = dict(os.environ)
+        if sandbox_id and not settings.DESKTOP_MODE:
+            # Web mode: HOME is the per-user agent home, shared by every
+            # workspace of the user, so CLI logins/MCP/skills are configured
+            # once — not once per workspace.
+            home = self.ensure_agent_home(user_id)
+            # Rewrite virtual sandbox paths (/home/user/...) in env values to
+            # the real home. GIT_ASKPASS is exempt by design: in host mode it
+            # already points at a real API-filesystem path.
+            for key, val in sandbox_env.items():
+                env[key] = val.replace(SANDBOX_HOME_DIR, home)
+            env["HOME"] = home
+        else:
+            # Desktop mode keeps the real host env/HOME so existing auth resolves.
+            env.update(sandbox_env)
+        # Runtime env carries runtime-resolved values (e.g. Codex's CODEX_CONFIG
+        # with an absolute instructions path), so it skips the sandbox-path rewrite.
+        env.update(runtime_env)
+        env.setdefault("TERM", TERMINAL_TYPE)
+        # New process group so close() can killpg the shim and its native
+        # child together (codex-acp's shim doesn't forward signals).
+        return await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=limit,
+            env=env,
+            cwd=cwd,
+            start_new_session=True,
         )
 
     async def write_file(

@@ -22,6 +22,9 @@ from app.models.db_models.workspace import Workspace
 from app.models.schemas.queue import QueuedMessageBase
 from app.models.types import AgentKind
 from app.prompts.system_prompt import DEFAULT_PERSONA_NAME
+from app.services.acp.session import AcpSession, AcpSessionConfig
+from app.services.exceptions import AgentException
+from app.services.sandbox_providers import SandboxProviderType
 from app.services.session_registry import session_registry
 from app.services.queue import QueueService
 from app.services.slash_commands import slash_command_store
@@ -2187,3 +2190,26 @@ async def test_one_shot_and_fork_sessions_store_no_commands(
     assert forked.status_code == 201, forked.text
     assert fake_agent.events_of("fork_session")
     assert await advertised_names(client, headers, workspace.id) == []
+
+
+async def test_host_session_without_agent_binary_names_the_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    config = AcpSessionConfig(
+        sandbox_id="",
+        sandbox_provider=SandboxProviderType.HOST,
+        cwd="",
+        user_id="user",
+        device_ids=frozenset(),
+        mcp_session_id="session",
+        workspace_path=str(tmp_path),
+    )
+
+    with pytest.raises(AgentException) as exc_info:
+        await AcpSession.create(config)
+
+    assert exc_info.value.message == (
+        "claude-agent-acp is required for claude host-mode sessions. "
+        "Install it and restart Agentrove."
+    )

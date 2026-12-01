@@ -347,7 +347,7 @@ async def fake_browser(
 
 @pytest.fixture(scope="session")
 def acp_bin_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # PATH wrappers so AcpSession._spawn_host resolves to the fake agent.
+    # PATH wrappers so LocalHostProvider.spawn_process resolves to the fake agent.
     bin_dir = tmp_path_factory.mktemp("acp-fake-bin")
     launcher = (
         f"#!{sys.executable}\n"
