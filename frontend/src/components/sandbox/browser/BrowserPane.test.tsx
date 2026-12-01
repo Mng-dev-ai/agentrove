@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
@@ -18,9 +18,14 @@ const SERVER_STATE: BrowserServerState = {
   error: null,
 };
 
+const LATER = Math.floor(Date.now() / 1000) + 86_400;
+
 const mocks = vi.hoisted(() => ({
   getValidToken: vi.fn().mockResolvedValue('browser-token'),
+  toastError: vi.fn(),
 }));
+
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: mocks.toastError } }));
 
 vi.mock('@/lib/api', () => ({
   resolveSandboxClient: () => ({ getValidToken: mocks.getValidToken }),
@@ -95,6 +100,26 @@ async function connect(state: Partial<BrowserServerState> = {}): Promise<FakeWeb
     ws.message({ type: 'state', ...SERVER_STATE, ...state });
   });
   return ws;
+}
+
+function pasteCookies(...domains: [string, string][]) {
+  fireEvent.change(screen.getByLabelText('Exported cookies'), {
+    target: {
+      value: domains
+        .map(
+          ([domain, name]) =>
+            `${domain}\t${domain.startsWith('.') ? 'TRUE' : 'FALSE'}\t/\tTRUE\t${LATER}\t${name}\tv`,
+        )
+        .join('\n'),
+    },
+  });
+}
+
+function sentImport(ws: FakeWebSocket): { id: string } {
+  const imports = ws
+    .sentMessages()
+    .filter((sent) => (sent as { type: string }).type === 'cookies_import');
+  return imports[imports.length - 1] as { id: string };
 }
 
 describe('BrowserPane', () => {
@@ -234,6 +259,106 @@ describe('BrowserPane', () => {
       { type: 'view', width: 800, height: 600, visible: false },
       { type: 'view', width: 800, height: 600, visible: true },
     ]);
+  });
+
+  it('shows Import cookies only with cookie_import, enabled while ready or stopped', async () => {
+    const ws = await connect();
+    expect(screen.queryByRole('button', { name: 'Import cookies' })).toBeNull();
+
+    const importButton = () => screen.getByRole('button', { name: 'Import cookies' });
+    for (const [status, disabled] of [
+      ['ready', false],
+      ['stopped', false],
+      ['starting', true],
+      ['installing', true],
+      ['unavailable', true],
+    ] as const) {
+      act(() => ws.message({ type: 'state', ...SERVER_STATE, status, cookie_import: true }));
+      expect((importButton() as HTMLButtonElement).disabled).toBe(disabled);
+    }
+  });
+
+  it('imports only the cookies of the selected domain', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['.one.example', 'a'], ['two.example', 'b']);
+
+    const importSelected = screen.getByRole('button', { name: 'Import 0 cookies' });
+    expect((importSelected as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'two.example this host only · 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+
+    const imports = ws
+      .sentMessages()
+      .filter((message) => (message as { type: string }).type === 'cookies_import');
+    expect(imports).toEqual([
+      {
+        type: 'cookies_import',
+        id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
+        cookies: [
+          {
+            name: 'b',
+            value: 'v',
+            domain: 'two.example',
+            path: '/',
+            httpOnly: false,
+            secure: true,
+            expires: LATER,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('preselects every row only when the export has a single host', async () => {
+    await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    const checked = () =>
+      screen
+        .getAllByRole('checkbox')
+        .filter((box) => (box as HTMLInputElement).checked)
+        .map((box) => box.getAttribute('aria-label') ?? box.parentElement?.textContent);
+
+    pasteCookies(['.one.example', 'a'], ['one.example', 'b']);
+    expect(checked()).toEqual([
+      'Select all',
+      'one.example and subdomains · 1',
+      'one.example this host only · 1',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    pasteCookies(['one.example', 'a'], ['two.example', 'b']);
+    expect(checked()).toEqual([]);
+  });
+
+  it('closes on its cookies_result and reports a socket closed while importing', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    act(() =>
+      ws.message({ type: 'cookies_result', id: sentImport(ws).id, stored: 1, dropped: [] }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    act(() => ws.serverClose(1006));
+    expect(await screen.findByText('Connection lost; the import may be partial.')).toBeTruthy();
+  });
+
+  it('reports a pending import as a toast when the pane unmounts', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    expect(sentImport(ws)).toBeTruthy();
+
+    cleanup();
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('Connection lost; the import may be partial.'),
+    );
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {

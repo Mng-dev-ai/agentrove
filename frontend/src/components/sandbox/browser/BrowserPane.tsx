@@ -8,7 +8,8 @@ import {
   type MouseEvent,
 } from 'react';
 import clsx from 'clsx';
-import { ArrowLeft, ArrowRight, Hand, Power, RotateCw } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { ArrowLeft, ArrowRight, Cookie, Hand, Power, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
@@ -24,6 +25,7 @@ import {
   wheelMessage,
   type WheelInputMessage,
   type BrowserClientMessage,
+  type CookiesRequest,
 } from './browserInput';
 import type {
   BrowserCloseReason,
@@ -31,6 +33,8 @@ import type {
   BrowserServerState,
   BrowserState,
 } from './browserReducer';
+import { cookiesOutcome } from './cookieImport';
+import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
 
@@ -180,6 +184,9 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
+  const cookieDialogOpenRef = useRef(false);
+  const [cookiesPending, setCookiesPending] = useState<CookiesRequest['type'] | null>(null);
   // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
 
@@ -206,7 +213,10 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     [draw],
   );
 
-  const { state, send, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
+  const { state, send, requestCookies, reset, reconnect } = useBrowserSocket(
+    sandboxId,
+    handleFrame,
+  );
   const server = state.phase === 'live' ? state.server : null;
   serverRef.current = server;
   // Input goes out only to a running browser.
@@ -351,6 +361,28 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     send({ type: 'text', text });
   };
 
+  // Also cleared on unmount, so a request the socket teardown rejects is reported by toast.
+  useEffect(() => {
+    cookieDialogOpenRef.current = cookieDialogOpen;
+    return () => {
+      cookieDialogOpenRef.current = false;
+    };
+  }, [cookieDialogOpen]);
+
+  const submitCookies = async (request: CookiesRequest): Promise<string | null> => {
+    setCookiesPending(request.type);
+    const outcome = cookiesOutcome(request, await requestCookies(request).catch(() => null));
+    setCookiesPending(null);
+    if (outcome.ok) {
+      toast.success(outcome.message);
+      setCookieDialogOpen(false);
+      return null;
+    }
+    // A dialog closed while the request was pending no longer shows inline errors.
+    if (!cookieDialogOpenRef.current) toast.error(outcome.message);
+    return outcome.message;
+  };
+
   const navigate = (url: string) => {
     const trimmed = url.trim();
     if (trimmed) send({ type: 'navigate', url: trimmed });
@@ -454,6 +486,22 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             <Hand className={styles['toolbar-icon']} />
           </Button>
         </FloatingTooltip>
+        {server?.cookie_import && (
+          <FloatingTooltip content="Import cookies">
+            <Button
+              variant="unstyled"
+              className={styles['icon-button']}
+              onClick={() => setCookieDialogOpen(true)}
+              disabled={
+                (server.status !== 'ready' && server.status !== 'stopped') ||
+                cookiesPending !== null
+              }
+              aria-label="Import cookies"
+            >
+              <Cookie className={styles['toolbar-icon']} />
+            </Button>
+          </FloatingTooltip>
+        )}
         <FloatingTooltip content="Restart browser">
           <Button
             variant="unstyled"
@@ -513,6 +561,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
           </div>
         )}
       </div>
+
+      {cookieDialogOpen && (
+        <CookieImportDialog
+          onClose={() => setCookieDialogOpen(false)}
+          pending={cookiesPending}
+          onSubmit={submitCookies}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={confirmReset}

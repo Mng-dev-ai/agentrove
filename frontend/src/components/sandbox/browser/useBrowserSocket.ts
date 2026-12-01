@@ -2,13 +2,25 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { resolveSandboxClient, resolveSandboxWs } from '@/lib/api';
 import { logger } from '@/utils/logger';
-import type { BrowserClientMessage } from './browserInput';
-import { browserReducer, INITIAL_BROWSER_STATE, type BrowserServerMessage } from './browserReducer';
+import type { BrowserClientMessage, CookiesRequest } from './browserInput';
+import {
+  browserReducer,
+  INITIAL_BROWSER_STATE,
+  type BrowserServerMessage,
+  type CookiesResultMessage,
+} from './browserReducer';
+
+interface PendingCookies {
+  id: string;
+  resolve: (result: CookiesResultMessage) => void;
+  reject: (error: Error) => void;
+}
 
 export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Promise<void>) {
   const [state, dispatch] = useReducer(browserReducer, INITIAL_BROWSER_STATE);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
+  const pendingCookiesRef = useRef<PendingCookies | null>(null);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
 
@@ -26,6 +38,11 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
 
     let cancelled = false;
     let teardown: (() => void) | null = null;
+
+    const endPendingCookies = () => {
+      pendingCookiesRef.current?.reject(new Error('Browser connection lost'));
+      pendingCookiesRef.current = null;
+    };
 
     const connect = (token: string) => {
       const ws = new WebSocket(`${baseUrl}/${sandboxId}/browser`);
@@ -55,11 +72,20 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
           toast.error(message.message);
           return;
         }
+        if (message.type === 'cookies_result') {
+          const pending = pendingCookiesRef.current;
+          if (pending && (message.id === null || message.id === pending.id)) {
+            pendingCookiesRef.current = null;
+            pending.resolve(message);
+          }
+          return;
+        }
         dispatch({ type: 'message', message });
       };
 
       const handleClose = (event: CloseEvent) => {
         wsRef.current = null;
+        endPendingCookies();
         dispatch({ type: 'close', code: event.code });
       };
 
@@ -73,6 +99,7 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
         ws.removeEventListener('close', handleClose);
         ws.close();
         wsRef.current = null;
+        endPendingCookies();
       };
     };
 
@@ -102,6 +129,21 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
     }
   }, []);
 
+  const requestCookies = useCallback(
+    (request: CookiesRequest) =>
+      new Promise<CookiesResultMessage>((resolve, reject) => {
+        const ws = wsRef.current;
+        if (ws?.readyState !== WebSocket.OPEN) {
+          reject(new Error('Browser connection lost'));
+          return;
+        }
+        pendingCookiesRef.current?.reject(new Error('Superseded by a newer cookie request'));
+        pendingCookiesRef.current = { id: request.id, resolve, reject };
+        ws.send(JSON.stringify(request));
+      }),
+    [],
+  );
+
   const reset = useCallback(() => {
     send({ type: 'reset' });
     dispatch({ type: 'reset' });
@@ -109,5 +151,5 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
 
   const reconnect = useCallback(() => setConnectAttempt((attempt) => attempt + 1), []);
 
-  return { state, send, reset, reconnect };
+  return { state, send, requestCookies, reset, reconnect };
 }

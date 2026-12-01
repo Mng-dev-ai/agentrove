@@ -50,6 +50,21 @@ export type BrowserInputMessage =
     }
   | { type: 'text'; text: string };
 
+export interface ImportCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  httpOnly: boolean;
+  secure: boolean;
+  expires?: number;
+  sameSite?: 'Strict' | 'Lax' | 'None';
+}
+
+export type CookiesRequest =
+  | { type: 'cookies_import'; id: string; cookies: ImportCookie[] }
+  | { type: 'cookies_clear'; id: string };
+
 export type BrowserClientMessage =
   | BrowserInputMessage
   | { type: 'auth'; token: string }
@@ -65,7 +80,8 @@ export type BrowserClientMessage =
   | { type: 'dialog'; accept: boolean; text?: string }
   | { type: 'take_control' }
   | { type: 'release' }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | CookiesRequest;
 
 interface ModifierKeys {
   altKey: boolean;
