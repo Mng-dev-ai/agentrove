@@ -570,25 +570,7 @@ class ChatService(BaseDbService[Chat]):
         self, chat_id: UUID, chat_update: ChatUpdate, user: User
     ) -> Chat:
         async with self.session_factory() as db:
-            result = await db.execute(
-                select(Chat)
-                .options(selectinload(Chat.workspace))
-                .filter(
-                    Chat.id == chat_id,
-                    Chat.user_id == user.id,
-                    Chat.deleted_at.is_(None),
-                    Chat.is_visible(),
-                )
-            )
-            chat: Chat | None = result.scalar_one_or_none()
-
-            if not chat:
-                raise ChatException(
-                    "Chat not found or you don't have permission to update it",
-                    error_code=ErrorCode.CHAT_NOT_FOUND,
-                    details={"chat_id": str(chat_id)},
-                    status_code=404,
-                )
+            chat = await self._live_chat(db, chat_id, user)
 
             if chat_update.title is not None:
                 chat.title = chat_update.title
@@ -738,25 +720,7 @@ class ChatService(BaseDbService[Chat]):
     async def delete_chat(self, chat_id: UUID, user: User) -> None:
         await self._delete_linked_channels(user.id, [chat_id])
         async with self.write_session() as db:
-            result = await db.execute(
-                select(Chat)
-                .options(selectinload(Chat.workspace))
-                .filter(
-                    Chat.id == chat_id,
-                    Chat.user_id == user.id,
-                    Chat.deleted_at.is_(None),
-                    Chat.is_visible(),
-                )
-            )
-            chat = result.scalar_one_or_none()
-
-            if not chat:
-                raise ChatException(
-                    "Chat not found or you don't have permission to delete it",
-                    error_code=ErrorCode.CHAT_NOT_FOUND,
-                    details={"chat_id": str(chat_id)},
-                    status_code=404,
-                )
+            chat = await self._live_chat(db, chat_id, user)
 
             sandbox_id = chat.sandbox_id
             sandbox = self.sandbox_for_workspace(chat.workspace)
