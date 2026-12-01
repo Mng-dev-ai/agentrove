@@ -68,7 +68,7 @@ export type CookiesRequest =
 export type BrowserClientMessage =
   | BrowserInputMessage
   | { type: 'auth'; token: string }
-  | { type: 'view'; width: number; height: number; visible: boolean }
+  | { type: 'view'; width: number; height: number; visible: boolean; auto: boolean }
   | { type: 'frame_ack' }
   | { type: 'navigate'; url: string }
   | { type: 'back' }
@@ -81,6 +81,7 @@ export type BrowserClientMessage =
   | { type: 'take_control' }
   | { type: 'release' }
   | { type: 'reset' }
+  | { type: 'stop' }
   | CookiesRequest;
 
 interface ModifierKeys {

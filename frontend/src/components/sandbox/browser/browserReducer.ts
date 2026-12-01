@@ -43,6 +43,7 @@ export interface BrowserServerState {
   agent_chat: { title: string } | null;
   dialog: BrowserDialog | null;
   error: BrowserErrorBody | null;
+  held?: boolean;
   cookie_import?: boolean;
 }
 

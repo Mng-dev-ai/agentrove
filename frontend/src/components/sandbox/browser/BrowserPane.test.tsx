@@ -197,8 +197,8 @@ describe('BrowserPane', () => {
     await waitFor(() => expect(views()).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(views()).toEqual([
-      { type: 'view', width: 800, height: 600, visible: true },
-      { type: 'view', width: 800, height: 600, visible: true },
+      { type: 'view', width: 800, height: 600, visible: true, auto: true },
+      { type: 'view', width: 800, height: 600, visible: true, auto: false },
     ]);
   });
 
@@ -256,8 +256,8 @@ describe('BrowserPane', () => {
     }
 
     expect(views().slice(1)).toEqual([
-      { type: 'view', width: 800, height: 600, visible: false },
-      { type: 'view', width: 800, height: 600, visible: true },
+      { type: 'view', width: 800, height: 600, visible: false, auto: true },
+      { type: 'view', width: 800, height: 600, visible: true, auto: true },
     ]);
   });
 
