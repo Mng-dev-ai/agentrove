@@ -14,6 +14,7 @@ from fastapi import WebSocket
 
 from app.constants import (
     WS_CLOSE_SLOW_VIEWER,
+    WS_MSG_COOKIES_RESULT,
     WS_MSG_ERROR,
     WS_MSG_STATE,
 )
@@ -24,6 +25,8 @@ from app.models.schemas.browser import (
     ClickAction,
     ConsoleAction,
     ControlMessage,
+    CookiesClearMessage,
+    CookiesImportMessage,
     DialogAction,
     DialogMessage,
     FrameAckMessage,
@@ -83,6 +86,11 @@ EMPTY_PAGE: dict[str, Any] = {
     "dialog": None,
 }
 
+INTERRUPTED_ERROR = {
+    "code": "interrupted",
+    "message": "The operation was interrupted; the import may be partial.",
+}
+
 BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
 
 
@@ -100,6 +108,11 @@ class BrowserViewer:
     def send_json(self, message: dict[str, Any]) -> None:
         self._texts.append(json.dumps(message))
         self._wake.set()
+
+    def send_cookies_result(
+        self, request_id: str | None, result: dict[str, Any]
+    ) -> None:
+        self.send_json({"type": WS_MSG_COOKIES_RESULT, "id": request_id, **result})
 
     def send_state(self, message: dict[str, Any]) -> None:
         self._state = json.dumps(message)
@@ -195,6 +208,7 @@ class BrowserSandbox:
             "agent_chat": {"title": agent} if agent is not None else None,
             "dialog": self.page["dialog"],
             "error": self.error.body() if self.error else None,
+            "cookie_import": True,
         }
 
     def broadcast_state(self) -> None:
@@ -287,6 +301,20 @@ class BrowserSandbox:
                 self.control.release()
             case ControlMessage(type="reset"):
                 await self.control.reset()
+            case CookiesImportMessage(id=request_id, cookies=cookies):
+                await self.control.take_control()
+                await self.cookies_op(
+                    viewer,
+                    request_id,
+                    {
+                        "op": "cookies_add",
+                        "cookies": [
+                            cookie.model_dump(exclude_none=True) for cookie in cookies
+                        ],
+                    },
+                )
+            case CookiesClearMessage(id=request_id):
+                await self.cookies_op(viewer, request_id, {"op": "cookies_clear"})
 
     async def user_input(
         self, viewer: BrowserViewer, op: dict[str, Any], *, passive: bool = False
@@ -304,6 +332,28 @@ class BrowserSandbox:
         error = future.exception()
         if isinstance(error, BrowserError):
             viewer.send_json({"type": WS_MSG_ERROR, **error.body()})
+
+    async def cookies_op(
+        self, viewer: BrowserViewer, request_id: str, op: dict[str, Any]
+    ) -> None:
+        self.touch()
+        mutation = await self.control.submit_user(op)
+        mutation.future.add_done_callback(
+            partial(self._cookies_result, viewer, request_id)
+        )
+
+    @staticmethod
+    def _cookies_result(
+        viewer: BrowserViewer,
+        request_id: str,
+        future: "asyncio.Future[dict[str, Any]]",
+    ) -> None:
+        if future.cancelled():
+            viewer.send_cookies_result(request_id, {"error": INTERRUPTED_ERROR})
+        elif isinstance(error := future.exception(), BrowserError):
+            viewer.send_cookies_result(request_id, {"error": error.body()})
+        else:
+            viewer.send_cookies_result(request_id, future.result())
 
     async def _start_quietly(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):

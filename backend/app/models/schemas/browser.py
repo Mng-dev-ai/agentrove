@@ -1,10 +1,36 @@
-from typing import Annotated, Literal
+import re
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, FiniteFloat
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    model_validator,
+)
+
+REQUEST_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+COOKIE_DOMAIN_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+MAX_COOKIE_DOMAIN_LENGTH = 253
+MAX_COOKIE_BYTES = 4096
+MAX_COOKIES = 1000
+LAST_COOKIE_EXPIRY = 253402300799
 
 Modifiers = Annotated[int, Field(ge=0, le=15)]
 Ref = Annotated[str, Field(min_length=1, max_length=64)]
 Url = Annotated[str, Field(min_length=1, max_length=8192)]
+RequestId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
+CookieText = Annotated[str, Field(pattern=r"^[^;\x00-\x1f\x7f]*$")]
+
+
+def check_cookie_domain(domain: str) -> str:
+    host = domain.removeprefix(".")
+    if len(host) > MAX_COOKIE_DOMAIN_LENGTH or not all(
+        COOKIE_DOMAIN_LABEL.fullmatch(label) for label in host.split(".")
+    ):
+        raise ValueError("invalid cookie domain")
+    return domain
 
 
 class NavigateAction(BaseModel):
@@ -162,6 +188,40 @@ class ControlMessage(BaseModel):
     type: Literal["take_control", "release", "reset"]
 
 
+class ImportCookie(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Annotated[CookieText, Field(min_length=1)]
+    value: CookieText
+    domain: Annotated[str, AfterValidator(check_cookie_domain)]
+    path: Annotated[str, Field(pattern=r"^/[^\x00-\x1f\x7f]*$", max_length=1024)]
+    expires: Annotated[float, Field(gt=0, le=LAST_COOKIE_EXPIRY)] | None = None
+    httpOnly: bool
+    secure: bool
+    sameSite: Literal["Strict", "Lax", "None"] | None = None
+
+    @model_validator(mode="after")
+    def check_size(self) -> Self:
+        if len((self.name + self.value).encode()) > MAX_COOKIE_BYTES:
+            raise ValueError("cookie too large")
+        return self
+
+
+class CookiesImportMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: Literal["cookies_import"]
+    id: RequestId
+    cookies: Annotated[list[ImportCookie], Field(min_length=1, max_length=MAX_COOKIES)]
+
+
+class CookiesClearMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: Literal["cookies_clear"]
+    id: RequestId
+
+
 BrowserClientMessage = Annotated[
     ViewMessage
     | FrameAckMessage
@@ -174,6 +234,8 @@ BrowserClientMessage = Annotated[
     | TabMessage
     | TabNewMessage
     | DialogMessage
-    | ControlMessage,
+    | ControlMessage
+    | CookiesImportMessage
+    | CookiesClearMessage,
     Field(discriminator="type"),
 ]

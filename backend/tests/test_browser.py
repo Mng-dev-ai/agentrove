@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import shutil
 import socket
@@ -9,7 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, cast
+from types import SimpleNamespace
+from typing import Any, NoReturn, cast
 
 import httpx
 import pytest
@@ -42,6 +44,23 @@ from tests.helpers import create_authenticated_workspace, create_chat_row
 pytestmark = pytest.mark.anyio
 
 FILE_URL = "file:///etc/passwd"
+SENTINEL = "SECRET-SENTINEL-1"
+COOKIE = {
+    "name": "sid",
+    "value": "v",
+    "domain": ".example.com",
+    "path": "/",
+    "httpOnly": True,
+    "secure": True,
+}
+INVALID_COOKIES_RESULT = {
+    "type": "cookies_result",
+    "id": "r1",
+    "error": {
+        "code": "invalid_request",
+        "message": "The import was rejected as invalid. Nothing was applied.",
+    },
+}
 NODE = shutil.which("node")
 CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -178,6 +197,14 @@ def user_has_control(browser_socket: FakeBrowserSocket) -> bool:
 def error_code(body: dict[str, Any]) -> str | None:
     error = body.get("error")
     return error["code"] if error else None
+
+
+def cookies_import(request_id: str, cookie: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "cookies_import", "id": request_id, "cookies": [cookie]}
+
+
+def fail_if_called(*_args: Any) -> NoReturn:
+    raise AssertionError("an oversized frame was parsed")
 
 
 async def missing_container(
@@ -571,6 +598,135 @@ async def test_an_unanswered_mutation_times_out_and_the_queue_moves_on(
         if e.get("op") in ("act", "cancel")
     ]
     assert order == [("act", "hold"), ("cancel", held["id"]), ("act", "e1")]
+
+
+async def test_a_cookie_import_takes_control_from_idle_and_from_the_agent(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    token = setup.agent_token()
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push(cookies_import("r1", COOKIE))
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    user_after_idle = user_has_control(browser_socket)
+    idle_click = await agent_call(client, token, "click", ref="e1")
+
+    browser_socket.push({"type": "release"})
+    await wait_until(lambda: browser_socket.messages("state")[-1]["control"] == "idle")
+    held = asyncio.create_task(agent_call(client, token, "click", ref="hold"))
+    await wait_until(lambda: fake_browser.ops("act"))
+    browser_socket.push(cookies_import("r2", COOKIE))
+    held_click = await held
+    await wait_until(lambda: len(browser_socket.messages("cookies_result")) == 2)
+    after_click = await agent_call(client, token, "click", ref="e1")
+    state = browser_socket.messages("state")[-1]
+    await close_viewer(browser_socket, task)
+
+    assert user_after_idle
+    assert state["control"] == "user" and state["cookie_import"] is True
+    assert [error_code(body) for body in (idle_click, held_click, after_click)] == [
+        "human_has_control"
+    ] * 3
+    assert [op["ref"] for op in fake_browser.ops("act")] == ["hold"]
+    assert [
+        result["stored"] for result in browser_socket.messages("cookies_result")
+    ] == [1, 1]
+    assert len(fake_browser.ops("cookies_add")) == 2
+
+
+async def test_cookies_reach_no_viewer_frame_or_log(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    importer, importer_task = await open_viewer(setup)
+    watcher, watcher_task = await open_viewer(setup)
+    for name in ("sid", "fail"):
+        importer.push(cookies_import(name, {**COOKIE, "name": name, "value": SENTINEL}))
+    await wait_until(lambda: len(importer.messages("cookies_result")) == 2)
+    await close_viewer(importer, importer_task)
+    await close_viewer(watcher, watcher_task)
+
+    results = importer.messages("cookies_result")
+    assert [error_code(result) for result in results] == [None, "cookies_failed"]
+    assert len(fake_browser.ops("cookies_add")) == 2
+    frames = [message for viewer in (importer, watcher) for _, message in viewer.texts]
+    assert SENTINEL not in json.dumps(frames)
+    assert SENTINEL not in caplog.text
+
+
+async def test_reset_interrupts_a_cookie_import(
+    setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push(cookies_import("r1", {**COOKIE, "name": "hold"}))
+    await wait_until(
+        lambda: any(e.get("step") == "cookies_add" for e in fake_browser.entries())
+    )
+    browser_socket.push({"type": "reset"})
+    await wait_until(lambda: setup.sandbox.status == "stopped")
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("cookies_result") == [
+        {
+            "type": "cookies_result",
+            "id": "r1",
+            "error": {
+                "code": "interrupted",
+                "message": "The operation was interrupted; the import may be partial.",
+            },
+        }
+    ]
+
+
+@pytest.mark.parametrize("field", [{"domain": "a..b.com"}, {"secure": "false"}])
+async def test_an_invalid_cookie_import_is_answered_and_never_applied(
+    setup: BrowserChat, fake_browser: FakeBrowserWorker, field: dict[str, Any]
+) -> None:
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push({"type": "navigate", "url": ""})
+    browser_socket.push(cookies_import("r1", {**COOKIE, **field}))
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    await close_viewer(browser_socket, task)
+
+    replies = [m for _, m in browser_socket.texts if m["type"] != "state"]
+    assert replies == [INVALID_COOKIES_RESULT]
+    assert fake_browser.ops("cookies_add") == fake_browser.ops("navigate") == []
+
+
+async def test_an_oversized_frame_is_refused_unparsed(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser_socket, task = await open_viewer(setup)
+    monkeypatch.setattr(
+        websocket_endpoint, "json", SimpleNamespace(loads=fail_if_called)
+    )
+    monkeypatch.setattr(
+        websocket_endpoint,
+        "BROWSER_CLIENT_MESSAGE",
+        SimpleNamespace(validate_json=fail_if_called),
+    )
+    # Under 2 MiB in characters, over it in UTF-8.
+    text = json.dumps(
+        {"type": "cookies_import", "id": "big", "pad": "é" * (1024 * 1024)},
+        ensure_ascii=False,
+    )
+    browser_socket.frames.put_nowait({"type": "websocket.receive", "text": text})
+    await wait_until(lambda: browser_socket.messages("cookies_result"))
+    await close_viewer(browser_socket, task)
+
+    assert browser_socket.messages("cookies_result") == [
+        {
+            "type": "cookies_result",
+            "id": None,
+            "error": {
+                "code": "too_large",
+                "message": "The import is larger than 2 MiB.",
+            },
+        }
+    ]
 
 
 async def test_two_chats_take_turns(

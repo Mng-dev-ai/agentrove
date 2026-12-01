@@ -25,6 +25,8 @@ const CLIENT_HINT_PLATFORMS = { darwin: 'macOS', linux: 'Linux' };
 // Chromium's GREASE brand inputs (components/embedder_support/user_agent_utils.cc).
 const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
 const GREASE_VERSIONS = ['8', '99', '24'];
+const COOKIES_FAILED = 'The browser could not apply the cookies; the import may be partial.';
+const CLEAR_FAILED = 'The browser could not clear cookies.';
 
 function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
@@ -461,6 +463,19 @@ class Browser {
         }
         return { entries };
       }
+      case 'cookies_add':
+        try {
+          return await this.addCookies(request.cookies, signal);
+        } catch (error) {
+          throw asOpError(error, 'cookies_failed', COOKIES_FAILED);
+        }
+      case 'cookies_clear':
+        try {
+          await this.context.clearCookies();
+          return {};
+        } catch (error) {
+          throw asOpError(error, 'clear_failed', CLEAR_FAILED);
+        }
       case 'cancel': {
         const controller = this.controllers.get(request.target);
         if (controller) controller.abort();
@@ -585,6 +600,25 @@ class Browser {
     return {};
   }
 
+  // One cookie per call: Chromium rejects a whole batch for one invalid cookie, and
+  // silently skips some it accepts (SameSite=None without Secure), hence the read-back.
+  async addCookies(cookies, signal) {
+    const now = Date.now() / 1000;
+    const added = new Set();
+    for (const [index, cookie] of cookies.entries()) {
+      throwIfAborted(signal);
+      if (cookie.expires !== undefined && cookie.expires <= now) continue;
+      await this.context.addCookies([cookie]).then(() => added.add(index), () => {});
+    }
+    throwIfAborted(signal);
+    const present = new Set((await this.context.cookies()).map(cookieKey));
+    const dropped = [];
+    cookies.forEach((cookie, index) => {
+      if (!added.has(index) || !present.has(cookieKey(cookie))) dropped.push(index);
+    });
+    return { stored: cookies.length - dropped.length, dropped };
+  }
+
   async snapshot() {
     const page = this.page();
     if (page.agentrove.dialog) return { ...this.pageState(), snapshot: null };
@@ -627,6 +661,14 @@ function clampViewport({ width, height }) {
 
 function throwIfAborted(signal) {
   if (signal.aborted) throw new OpError('cancelled', 'The action was cancelled.');
+}
+
+function cookieKey({ name, domain, path, value }) {
+  return JSON.stringify([name, domain, path, value]);
+}
+
+function asOpError(error, code, message) {
+  return error instanceof OpError ? error : new OpError(code, message);
 }
 
 function toError(error, signal) {
@@ -680,7 +722,7 @@ function main() {
     try {
       request = JSON.parse(line);
     } catch {
-      process.stderr.write(`bad request line: ${line.slice(0, 200)}\n`);
+      process.stderr.write(`bad request line (${line.length} chars)\n`);
       return;
     }
     run(request);
@@ -689,6 +731,6 @@ function main() {
   process.stdin.on('close', () => shutdown(1));
 }
 
-module.exports = { appBundlePath, bundleIdFromPlist };
+module.exports = { appBundlePath, bundleIdFromPlist, Browser };
 
 if (require.main === module) main();
