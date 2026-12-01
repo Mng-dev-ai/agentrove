@@ -1,8 +1,6 @@
-import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import APIRouter, Depends, status
 
 from app.core.deps import get_automation_service
 from app.core.security import get_current_user
@@ -16,7 +14,6 @@ from app.models.schemas.automation import (
 from app.services.automation import AutomationService
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -29,16 +26,9 @@ async def create_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> AutomationSchema:
-    try:
-        return await automation_service.create_automation(
-            current_user, current_user.device_ids, data
-        )
-    except SQLAlchemyError as e:
-        logger.error("Database error creating automation: %s", e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error while creating automation",
-        ) from e
+    return await automation_service.create_automation(
+        current_user, current_user.device_ids, data
+    )
 
 
 @router.get("", response_model=list[AutomationSchema])
