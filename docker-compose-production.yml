@@ -47,6 +47,8 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     command: ["api"]
+    init: true
+    stop_grace_period: 60s
     user: root
     privileged: true
     group_add:
