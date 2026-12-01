@@ -8,7 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import clsx from 'clsx';
-import { ArrowLeft, ArrowRight, Hand, Power, RotateCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Cookie, Hand, Power, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
@@ -31,6 +31,7 @@ import type {
   BrowserServerState,
   BrowserState,
 } from './browserReducer';
+import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
 
@@ -180,6 +181,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
   // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
 
@@ -206,7 +208,10 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     [draw],
   );
 
-  const { state, send, reset, reconnect } = useBrowserSocket(sandboxId, handleFrame);
+  const { state, send, requestCookies, reset, reconnect } = useBrowserSocket(
+    sandboxId,
+    handleFrame,
+  );
   const server = state.phase === 'live' ? state.server : null;
   serverRef.current = server;
   // Input goes out only to a running browser.
@@ -454,6 +459,19 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
             <Hand className={styles['toolbar-icon']} />
           </Button>
         </FloatingTooltip>
+        {server?.cookie_import && (
+          <FloatingTooltip content="Import cookies">
+            <Button
+              variant="unstyled"
+              className={styles['icon-button']}
+              onClick={() => setCookieDialogOpen(true)}
+              disabled={server.status !== 'ready' && server.status !== 'stopped'}
+              aria-label="Import cookies"
+            >
+              <Cookie className={styles['toolbar-icon']} />
+            </Button>
+          </FloatingTooltip>
+        )}
         <FloatingTooltip content="Restart browser">
           <Button
             variant="unstyled"
@@ -513,6 +531,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
           </div>
         )}
       </div>
+
+      {cookieDialogOpen && (
+        <CookieImportDialog
+          onClose={() => setCookieDialogOpen(false)}
+          requestCookies={requestCookies}
+          send={send}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={confirmReset}

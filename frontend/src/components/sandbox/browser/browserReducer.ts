@@ -24,6 +24,16 @@ export interface BrowserDialog {
   default: string;
 }
 
+export interface BrowserErrorBody {
+  code: string;
+  message: string;
+}
+
+export type CookiesResultMessage =
+  | { type: 'cookies_result'; id: string | null; error: BrowserErrorBody }
+  | { type: 'cookies_result'; id: string; stored: number; dropped: number[] }
+  | { type: 'cookies_result'; id: string };
+
 export interface BrowserServerState {
   status: 'installing' | 'starting' | 'ready' | 'stopped' | 'unavailable';
   install_progress: number | null;
@@ -34,13 +44,15 @@ export interface BrowserServerState {
   control: BrowserControl;
   agent_chat: { title: string } | null;
   dialog: BrowserDialog | null;
-  error: { code: string; message: string } | null;
+  error: BrowserErrorBody | null;
+  cookie_import?: boolean;
 }
 
 export type BrowserServerMessage =
   | ({ type: 'state' } & BrowserServerState)
   | { type: 'error'; code: string; message: string }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  | CookiesResultMessage;
 
 export type BrowserCloseReason =
   | 'auth_failed'

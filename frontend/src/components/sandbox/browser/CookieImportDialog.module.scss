@@ -1,0 +1,143 @@
+@use '@/styles/globals/colors' as colors;
+@use '@/styles/globals/typography' as type;
+@use '@/styles/globals/animations' as anim;
+@use '@/styles/globals/responsive' as responsive;
+
+.dialog {
+  display: flex;
+  max-height: 100%;
+  flex-direction: column;
+}
+
+// The body scrolls so a long domain list never pushes the actions off a short viewport.
+.body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+
+.text {
+  @include type.type-default;
+  color: var(--theme-text-secondary);
+}
+
+.meta {
+  @include type.type-meta;
+  margin-top: var(--space-1);
+  color: var(--theme-text-tertiary);
+}
+
+.paste {
+  @include type.type-default;
+  resize: none;
+  background-color: var(--theme-surface-secondary);
+  padding: var(--space-2) var(--space-3);
+}
+
+.hidden-input {
+  display: none;
+}
+
+.error {
+  padding: 0;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  border-top: 1px solid var(--theme-border);
+  padding: var(--space-3) var(--space-5);
+}
+
+.clear-button {
+  margin-right: auto;
+  color: var(--theme-error-text);
+}
+
+.domains {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid colors.theme-color('border', 0.5);
+  border-radius: var(--radius-lg);
+  background-color: var(--theme-surface-secondary);
+}
+
+.select-all,
+.domain-row {
+  @include anim.transition-colors;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  cursor: pointer;
+
+  @include responsive.hover {
+    background-color: var(--theme-surface-hover);
+  }
+}
+
+.select-all {
+  @include type.type-default(500);
+  border-bottom: 1px solid colors.theme-color('border', 0.5);
+  color: var(--theme-text-primary);
+}
+
+.domain-list {
+  max-height: var(--space-56);
+  overflow-y: auto;
+}
+
+.checkbox {
+  flex-shrink: 0;
+  accent-color: var(--theme-text-primary);
+}
+
+.domain {
+  @include type.type-mono-meta;
+  @include type.type-overflow;
+  min-width: 0;
+  color: var(--theme-text-primary);
+}
+
+.scope {
+  @include type.type-meta;
+  flex-shrink: 0;
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--theme-text-tertiary);
+}
+
+.limit-error {
+  margin-top: 0;
+}
+
+.warning {
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-3);
+}
+
+.warning-text {
+  @include type.type-default(500);
+  color: var(--theme-warning-text);
+}
+
+.pending {
+  @include type.type-default;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--theme-text-secondary);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+}

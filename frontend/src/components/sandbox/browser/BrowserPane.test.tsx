@@ -236,6 +236,63 @@ describe('BrowserPane', () => {
     ]);
   });
 
+  it('shows Import cookies only with cookie_import, enabled while ready or stopped', async () => {
+    const ws = await connect();
+    expect(screen.queryByRole('button', { name: 'Import cookies' })).toBeNull();
+
+    const importButton = () => screen.getByRole('button', { name: 'Import cookies' });
+    for (const [status, disabled] of [
+      ['ready', false],
+      ['stopped', false],
+      ['starting', true],
+      ['installing', true],
+      ['unavailable', true],
+    ] as const) {
+      act(() => ws.message({ type: 'state', ...SERVER_STATE, status, cookie_import: true }));
+      expect((importButton() as HTMLButtonElement).disabled).toBe(disabled);
+    }
+  });
+
+  it('imports only the cookies of the selected domain', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    const later = Math.floor(Date.now() / 1000) + 86_400;
+    fireEvent.change(screen.getByLabelText('Exported cookies'), {
+      target: {
+        value: [
+          `.one.example\tTRUE\t/\tTRUE\t${later}\ta\t1`,
+          `two.example\tFALSE\t/\tTRUE\t${later}\tb\t2`,
+        ].join('\n'),
+      },
+    });
+
+    const importSelected = screen.getByRole('button', { name: 'Import 0 cookies' });
+    expect((importSelected as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'two.example only · 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+
+    const imports = ws
+      .sentMessages()
+      .filter((message) => (message as { type: string }).type === 'cookies_import');
+    expect(imports).toEqual([
+      {
+        type: 'cookies_import',
+        id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
+        cookies: [
+          {
+            name: 'b',
+            value: '2',
+            domain: 'two.example',
+            path: '/',
+            httpOnly: false,
+            secure: true,
+            expires: later,
+          },
+        ],
+      },
+    ]);
+  });
+
   it('does not forward a keydown that an app shortcut already handled', async () => {
     const ws = await connect({ control: 'user' });
     const canvas = screen.getByLabelText('Workspace browser page');
