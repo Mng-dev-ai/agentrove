@@ -555,11 +555,20 @@ async def test_a_stopped_browser_starts_only_on_a_requested_view(
     browser_socket.push(cookies_import("r1", {**COOKIE, "secure": "false"}))
     await wait_until(lambda: browser_socket.messages("cookies_result"))
     status_after_auto_view = setup.sandbox.status
+    browser_socket.push({"type": "mouse", "action": "move", "x": 5, "y": 5})
+    browser_socket.push(
+        {"type": "view", "width": 800, "height": 500, "visible": True, "auto": True}
+    )
+    browser_socket.push(cookies_import("r2", {**COOKIE, "secure": "false"}))
+    await wait_until(lambda: len(browser_socket.messages("cookies_result")) == 2)
+    status_after_input, held_after_input = setup.sandbox.status, setup.sandbox.held
     view_visible(browser_socket)
     await wait_until(lambda: setup.sandbox.status == "ready")
     await close_viewer(browser_socket, task)
 
     assert status_after_auto_view == "stopped"
+    assert (status_after_input, held_after_input) == ("stopped", True)
+    assert browser_socket.messages("error") == []
     assert len(fake_browser.ops("start")) == 2
     assert browser_socket.messages("state")[-1]["held"] is False
 

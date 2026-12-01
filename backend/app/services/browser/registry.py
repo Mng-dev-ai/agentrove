@@ -348,7 +348,7 @@ class BrowserSandbox:
         if future.cancelled():
             return
         error = future.exception()
-        if isinstance(error, BrowserError):
+        if isinstance(error, BrowserError) and error.code != "browser_stopped":
             viewer.send(BrowserErrorMessage(code=error.code, message=error.message))
 
     async def cookies_op(
@@ -383,11 +383,7 @@ class BrowserSandbox:
     async def _start_quietly(self, viewer: BrowserViewer, auto: bool) -> None:
         with suppress(BrowserError):
             await self.ensure_worker(unless_held=auto)
-            if (
-                viewer.visible
-                and not self.held
-                and self.wanted_viewport != self.page.viewport
-            ):
+            if viewer.visible and self.wanted_viewport != self.page.viewport:
                 await self.user_input(
                     viewer,
                     {"op": "viewport", **self.wanted_viewport.model_dump()},
@@ -555,7 +551,9 @@ class BrowserSandbox:
         return await worker.request(fields, timeout)
 
     async def run(self, mutation: Mutation) -> dict[str, Any]:
-        worker = await self.ensure_worker()
+        worker = await self.ensure_worker(
+            unless_held=mutation.op["op"] in ("input", "viewport")
+        )
         if mutation.taken_over:
             raise BrowserError("cancelled", "The action was cancelled.")
         mutation.request_id, reply = worker.submit(mutation.op)
