@@ -6,6 +6,8 @@ const MAX_COOKIE_BYTES = 4096;
 const MAX_DOMAIN_LENGTH = 253;
 const MAX_PATH_LENGTH = 1024;
 const DOMAIN_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
+// The backend's JSON decoder rejects the whole frame on an unpaired surrogate.
+const LONE_SURROGATE = /\p{Cs}/u;
 
 const JSON_KEYS = new Set([
   'name',
@@ -176,13 +178,14 @@ function parseJsonCookie(entry: unknown, index: number, nowSeconds: number): Map
     throw fieldError(index, 'sameSite');
   }
 
+  const firstPartyDomain = optional('firstPartyDomain', string);
   const partitionKey = entry.partitionKey;
   if (partitionKey !== undefined && partitionKey !== null) {
     const site = isRecord(partitionKey) ? partitionKey.topLevelSite : partitionKey;
     if (typeof site !== 'string' || !site) throw fieldError(index, 'partitionKey');
     return 'partitioned';
   }
-  if (optional('firstPartyDomain', string)) return 'isolated';
+  if (firstPartyDomain) return 'isolated';
 
   return finish(
     base,
@@ -198,12 +201,14 @@ function validDomain(domain: string): boolean {
   );
 }
 
-function hasControlCharacter(text: string): boolean {
-  return [...text].some((char) => char <= '\u001f' || char === '\u007f');
+function hasInvalidCharacter(text: string): boolean {
+  return (
+    LONE_SURROGATE.test(text) || [...text].some((char) => char <= '\u001f' || char === '\u007f')
+  );
 }
 
 function validCookieText(text: string): boolean {
-  return !text.includes(';') && !hasControlCharacter(text);
+  return !text.includes(';') && !hasInvalidCharacter(text);
 }
 
 function skipReason(cookie: ImportCookie): SkipReason | null {
@@ -222,7 +227,7 @@ function skipReason(cookie: ImportCookie): SkipReason | null {
     !validCookieText(cookie.name) ||
     !validCookieText(cookie.value) ||
     new TextEncoder().encode(cookie.name + cookie.value).length > MAX_COOKIE_BYTES ||
-    hasControlCharacter(cookie.path) ||
+    hasInvalidCharacter(cookie.path) ||
     cookie.path.length > MAX_PATH_LENGTH
   ) {
     return 'invalid';

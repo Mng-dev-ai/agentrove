@@ -137,6 +137,7 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
           reject(new Error('Browser connection lost'));
           return;
         }
+        pendingCookiesRef.current?.reject(new Error('Superseded by a newer cookie request'));
         pendingCookiesRef.current = { id: request.id, resolve, reject };
         ws.send(JSON.stringify(request));
       }),

@@ -121,6 +121,20 @@ describe('parseCookieExport: JSON', () => {
     });
   });
 
+  it('blocks a wrong-typed firstPartyDomain even beside a partitionKey', () => {
+    expect(
+      parseJson(jsonCookie({ partitionKey: 'https://example.com', firstPartyDomain: 1 })),
+    ).toEqual({ ok: false, error: 'Cookie 1 has an invalid or unsupported “firstPartyDomain”.' });
+  });
+
+  it('skips a cookie whose value holds a lone surrogate', () => {
+    expect(parseJson(jsonCookie({ value: 'a\ud83d' }), jsonCookie({ name: 'ok' }))).toEqual({
+      ok: true,
+      cookies: [expect.objectContaining({ name: 'ok' })],
+      skipped: { ...NO_SKIPS, invalid: 1 },
+    });
+  });
+
   it('skips prefix, SameSite and invalid cookies', () => {
     expect(
       parseJson(
