@@ -57,7 +57,6 @@ export interface DropdownProps<T> {
   compact?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
-  searchVariant?: 'boxed' | 'underline';
   // 'background' marks a selected row by its background alone
   selectionStyle?: 'check' | 'accent' | 'background';
   renderHeader?: () => ReactNode;
@@ -160,7 +159,6 @@ type DropdownOptionsProps<T> = Pick<
   | 'itemClassName'
   | 'searchable'
   | 'searchPlaceholder'
-  | 'searchVariant'
   | 'selectionStyle'
   | 'renderHeader'
   | 'renderFooter'
@@ -179,7 +177,6 @@ function DropdownOptions<T>({
   itemClassName,
   searchable = false,
   searchPlaceholder = 'Search...',
-  searchVariant = 'boxed',
   selectionStyle = 'check',
   renderHeader,
   renderFooter,
@@ -204,34 +201,7 @@ function DropdownOptions<T>({
   return (
     <>
       {renderHeader?.()}
-      {searchable && searchVariant === 'boxed' && (
-        <div className={styles['search-box']}>
-          <div className={styles['search-box-field']}>
-            <Search className={styles['search-icon']} />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={searchPlaceholder}
-              autoFocus={!isMobile}
-              className={styles['search-input']}
-            />
-            {searchQuery && (
-              <Button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                variant="unstyled"
-                aria-label="Clear search"
-                className={styles['search-clear']}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {searchable && searchVariant === 'underline' && (
+      {searchable && (
         <div className={styles['search-underline']}>
           <Search className={styles['search-icon']} />
           <input

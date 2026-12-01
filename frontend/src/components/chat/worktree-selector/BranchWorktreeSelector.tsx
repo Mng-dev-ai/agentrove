@@ -126,7 +126,6 @@ export const BranchWorktreeDropdown = memo(function BranchWorktreeDropdown({
       disabled={disabled}
       searchable={visibleBranches.length >= 6}
       searchPlaceholder="Search branches..."
-      searchVariant="underline"
       itemClassName={styles['item-mono']}
       renderHeader={renderHeader}
       renderFooter={

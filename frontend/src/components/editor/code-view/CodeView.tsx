@@ -23,7 +23,6 @@ export interface CodeViewProps {
   onFileSelect: (file: FileStructure | null) => void;
   openFiles: FileStructure[];
   onCloseFile: (path: string) => void;
-  theme: string;
   sandboxId?: string;
   cwd?: string;
   onDownload?: () => void;
@@ -40,8 +39,6 @@ export const CodeView = memo(function CodeView({
   onFileSelect,
   openFiles,
   onCloseFile,
-  // Background now comes from --theme-surface-secondary, which already tracks
-  // the active theme via :root[data-theme] — no need to branch on it here.
   sandboxId,
   cwd,
   onDownload,

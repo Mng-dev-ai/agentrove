@@ -6,16 +6,10 @@ export interface HelperTextLink {
   href: string;
 }
 
-export interface HelperTextCode {
-  prefix: string;
-  code: string;
-  suffix: string;
-}
-
 export interface GeneralSecretFieldConfig {
   key: ApiFieldKey;
   label: string;
   description: string;
   placeholder: string;
-  helperText?: HelperTextLink | HelperTextCode;
+  helperText?: HelperTextLink;
 }

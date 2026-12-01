@@ -11,7 +11,6 @@ import { attachEditorNavigationContext, setupEditorNavigation } from '@/lib/edit
 import type { EditorNavigationContext } from '@/lib/editorNavigation';
 import { attachAddSelectionToChat, attachAskAboutSelection } from '@/lib/editorChatActions';
 import type { EditorCodeSelection, ForeignFileTarget } from '@/store/uiStore';
-import { useResolvedTheme } from '@/hooks/useResolvedTheme';
 import { useEditorDrafts } from '@/hooks/useEditorDrafts';
 import type { FileStructure } from '@/types/file-system.types';
 import { detectLanguage, findFileInStructure, getFileName } from '@/utils/file';
@@ -64,7 +63,6 @@ export const View = memo(function View({
   onFileSelect,
   onCloseFile,
 }: ViewProps) {
-  const theme = useResolvedTheme();
   const selectedFile = useMemo<FileStructure | null>(
     () => (foreignFile ? { path: foreignFile.path, type: 'file', content: '' } : treeSelectedFile),
     [foreignFile, treeSelectedFile],
@@ -400,11 +398,7 @@ export const View = memo(function View({
       />
 
       {!selectedFile || !isValidFile ? (
-        <EmptyState
-          theme={theme}
-          onToggleFileTree={onToggleFileTree}
-          isFileTreeCollapsed={isFileTreeCollapsed}
-        />
+        <EmptyState onToggleFileTree={onToggleFileTree} isFileTreeCollapsed={isFileTreeCollapsed} />
       ) : (
         <>
           <Header

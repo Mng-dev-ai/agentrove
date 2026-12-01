@@ -152,7 +152,6 @@ export const ModelSelector = memo(function ModelSelector({
       compact={compact}
       searchable
       searchPlaceholder="Filter..."
-      searchVariant="underline"
       selectionStyle={agents ? 'background' : 'accent'}
       triggerVariant={variant}
       dropdownAlign={dropdownAlign}

@@ -5,7 +5,6 @@ import { useUIStore } from '@/store/uiStore';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { ToggleButton } from '@/components/ui/ToggleButton/ToggleButton';
 import { ViewSwitcher } from '@/components/layout/ViewSwitcher/ViewSwitcher';
-import { ChatTabs } from '@/components/layout/ChatTabs/ChatTabs';
 import { useWorkingSetTabs } from '@/hooks/useWorkingSetTabs';
 import { ChannelHeader } from '@/components/channels/ChannelHeader';
 import { PaneHeaderBand } from '@/components/layout/PaneHeader/PaneHeader';
@@ -158,16 +157,11 @@ export function TitleBar() {
           <ToggleButton
             isOpen={sidebarOpen}
             onClick={() => useUIStore.getState().setSidebarOpen(!sidebarOpen)}
-            position="left"
             ariaLabel="Toggle sidebar"
           />
           <TitleBarActions />
         </div>
       )}
-
-      {/* Auth gate: macOS desktop still renders the bar logged out; without this,
-          persisted chatTabs would hit protected queries and 401-self-close. */}
-      {showTabs && !showPaneHeaders && <ChatTabs tabs={workingSetTabs} />}
 
       {/* Spacer after traffic lights when sidebar controls are absent. */}
       {IS_MACOS_DESKTOP && !(isAuthenticated && showSidebar) && <div className={styles.spacer} />}
@@ -179,10 +173,7 @@ export function TitleBar() {
       // The row owns the height (2.5rem bar + top inset); each section pads its
       // content below the inset (pt) so the section's background bleeds under the
       // iOS status bar. env() is 0 on desktop/web, so the bar stays a plain h-10.
-      className={clsx(
-        styles['title-bar'],
-        showTabs && !showPaneHeaders && styles['title-bar--tabs'],
-      )}
+      className={styles['title-bar']}
       onMouseDown={handleMouseDown}
       onDoubleClick={handleDoubleClick}
     >

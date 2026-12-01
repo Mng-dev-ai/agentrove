@@ -93,7 +93,6 @@ interface UseStreamCallbacksResult {
   replayStream: (messageId: string, afterSeq?: number) => Promise<string>;
   stopStream: (messageId: string) => Promise<void>;
   addMessageToCache: ReturnType<typeof useMessageCache>['addMessageToCache'];
-  removeMessagesFromCache: ReturnType<typeof useMessageCache>['removeMessagesFromCache'];
   setPendingUserMessageId: (id: string | null) => void;
 }
 
@@ -146,7 +145,7 @@ export function useStreamCallbacks({
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
 
-  const { addMessageToCache, removeMessagesFromCache } = useMessageCache({
+  const { addMessageToCache } = useMessageCache({
     chatId,
     queryClient,
   });
@@ -748,7 +747,6 @@ export function useStreamCallbacks({
     replayStream,
     stopStream,
     addMessageToCache,
-    removeMessagesFromCache,
     setPendingUserMessageId,
   };
 }

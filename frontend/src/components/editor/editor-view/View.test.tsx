@@ -125,7 +125,6 @@ vi.mock('@/hooks/queries/useSandboxQueries', () => ({
 vi.mock('@/hooks/useEditorTheme', () => ({
   useEditorTheme: () => ({ currentTheme: 'custom-light', setupEditorTheme: vi.fn() }),
 }));
-vi.mock('@/hooks/useResolvedTheme', () => ({ useResolvedTheme: () => 'light' }));
 vi.mock('react-hot-toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/components/editor/file-preview/FilePreview', () => ({ FilePreview: () => null }));
 

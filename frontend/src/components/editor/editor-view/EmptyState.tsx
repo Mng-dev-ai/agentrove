@@ -4,13 +4,11 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import styles from './EmptyState.module.scss';
 
 export interface EmptyStateProps {
-  theme: string;
   onToggleFileTree?: () => void;
   isFileTreeCollapsed?: boolean;
 }
 
 export const EmptyState = memo(function EmptyState({
-  // `theme` kept on the public API; surface token is theme-aware now.
   onToggleFileTree,
   isFileTreeCollapsed = false,
 }: EmptyStateProps) {

@@ -276,18 +276,6 @@ class StreamService {
       return;
     }
 
-    // Landing "last tool" title — after active-message guard so stale turns don't overwrite.
-    if (
-      parsed.kind === 'tool_started' &&
-      parsed.payload.tool &&
-      typeof parsed.payload.tool === 'object'
-    ) {
-      const toolTitle = parsed.payload.tool.title || parsed.payload.tool.name;
-      if (toolTitle) {
-        useStreamStore.getState().setLastToolTitle(chatId, toolTitle);
-      }
-    }
-
     currentStream.callbacks?.onEnvelope?.(parsed);
 
     if (parsed.kind === 'complete' || parsed.kind === 'cancelled') {
@@ -338,7 +326,7 @@ class StreamService {
       'cancelled',
       Date.now() - stream.startTime,
     );
-    useStreamStore.getState().abortStream(stream.id);
+    useStreamStore.getState().removeStream(stream.id);
     usePermissionStore.getState().clearPermissionRequests(stream.chatId);
     useElicitationStore.getState().clearElicitationRequests(stream.chatId);
   }

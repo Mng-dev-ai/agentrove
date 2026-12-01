@@ -7,14 +7,9 @@ import { useUploadLimits } from '@/hooks/queries/useMachineQueries';
 interface UseFileHandlingOptions {
   machineId: string;
   initialFiles?: File[] | null;
-  onChange?: (files: File[]) => void;
 }
 
-export function useFileHandling({
-  machineId,
-  initialFiles = null,
-  onChange,
-}: UseFileHandlingOptions) {
+export function useFileHandling({ machineId, initialFiles = null }: UseFileHandlingOptions) {
   const uploadLimits = useUploadLimits(machineId);
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
@@ -53,72 +48,31 @@ export function useFileHandling({
       const validFiles = filterChatAttachmentFiles(newFiles, uploadLimits);
 
       if (validFiles.length > 0) {
-        setFiles((current) => {
-          const updated = [...current, ...validFiles];
-          onChange?.(updated);
-          return updated;
-        });
+        setFiles((current) => [...current, ...validFiles]);
       }
       return validFiles.length;
     },
-    [onChange, uploadLimits],
+    [uploadLimits],
   );
 
-  const setFileList = useCallback(
-    (newFiles: File[]) => {
-      const validFiles = filterChatAttachmentFiles(newFiles, uploadLimits);
-      setFiles(validFiles);
-      onChange?.(validFiles);
-      return validFiles.length;
-    },
-    [onChange, uploadLimits],
-  );
-
-  const removeFile = useCallback(
-    (index: number) => {
-      setFiles((current) => {
-        if (index >= 0 && index < current.length) {
-          const updated = current.filter((_, i) => i !== index);
-          onChange?.(updated);
-          return updated;
-        }
-        return current;
-      });
-    },
-    [onChange],
-  );
+  const removeFile = useCallback((index: number) => {
+    setFiles((current) => {
+      if (index >= 0 && index < current.length) {
+        return current.filter((_, i) => i !== index);
+      }
+      return current;
+    });
+  }, []);
 
   const clearFiles = useCallback(() => {
     setFiles([]);
-    onChange?.([]);
-  }, [onChange]);
-
-  const replaceFile = useCallback(
-    (index: number, newFile: File) => {
-      const [validFile] = filterChatAttachmentFiles([newFile], uploadLimits);
-      if (!validFile) {
-        return;
-      }
-      setFiles((current) => {
-        if (index >= 0 && index < current.length) {
-          const updated = [...current];
-          updated[index] = validFile;
-          onChange?.(updated);
-          return updated;
-        }
-        return current;
-      });
-    },
-    [onChange, uploadLimits],
-  );
+  }, []);
 
   return {
     files,
     previewUrls,
     addFiles,
-    setFileList,
     removeFile,
     clearFiles,
-    replaceFile,
   };
 }

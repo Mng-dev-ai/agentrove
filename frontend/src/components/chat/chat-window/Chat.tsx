@@ -30,7 +30,6 @@ import { useChatContext } from '@/hooks/useChatContext';
 import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useChatSessionContext } from '@/hooks/useChatSessionContext';
 import { useChatInputMessageContext } from '@/hooks/useChatInputMessageContext';
-import { useUIStore } from '@/store/uiStore';
 
 export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
   const { chatId } = useChatContext();
@@ -64,19 +63,6 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
   const { onSubmit, onStopStream, onAttach, onModelChange, fetchNextPage } = actions;
 
   const { inputMessage, setInputMessage } = useChatInputMessageContext();
-
-  useEffect(() => {
-    return useUIStore.subscribe((state, prev) => {
-      if (
-        state.pendingChatMessage &&
-        state.pendingChatMessage !== prev.pendingChatMessage &&
-        state.pendingChatMessage.chatId === chatId
-      ) {
-        setInputMessage(state.pendingChatMessage.message);
-        useUIStore.getState().setPendingChatMessage(null);
-      }
-    });
-  }, [chatId, setInputMessage]);
 
   const { activeStreams, streamIdByChatMessage } = useStreamStore(
     useShallow((s) => ({

@@ -7,26 +7,17 @@ import styles from './ToggleButton.module.scss';
 export interface ToggleButtonProps {
   isOpen: boolean;
   onClick: () => void;
-  position?: 'left' | 'right';
   ariaLabel?: string;
 }
 
 export const ToggleButton = memo(function ToggleButton({
   isOpen,
   onClick,
-  position = 'right',
   ariaLabel,
 }: ToggleButtonProps) {
   const Icon = isOpen ? PanelLeftClose : PanelLeft;
 
-  const tooltipText =
-    position === 'left'
-      ? isOpen
-        ? 'Close sidebar'
-        : 'Open sidebar'
-      : isOpen
-        ? 'Close editor'
-        : 'Open editor';
+  const tooltipText = isOpen ? 'Close sidebar' : 'Open sidebar';
 
   return (
     <FloatingTooltip content={tooltipText} className={styles['toggle-button']}>

@@ -277,14 +277,7 @@ export function SettingsPage() {
                   </div>
                 )}
 
-                <SettingsProvider
-                  localSettings={localSettings}
-                  setLocalSettings={
-                    setLocalSettings as React.Dispatch<React.SetStateAction<UserSettings>>
-                  }
-                  persistSettings={persistSettings}
-                  settings={settings}
-                >
+                <SettingsProvider localSettings={localSettings} persistSettings={persistSettings}>
                   <ErrorBoundary>
                     <div className={styles.panels}>
                       {activeTab === 'general' && (

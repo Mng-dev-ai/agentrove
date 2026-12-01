@@ -11,7 +11,7 @@ export interface StreamSessionState {
   sandboxId: string | undefined;
 }
 
-export function createEmptyRenderSnapshot(): Message['content_render'] {
+function createEmptyRenderSnapshot(): Message['content_render'] {
   return { events: [] };
 }
 

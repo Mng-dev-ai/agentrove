@@ -50,9 +50,7 @@ function wrapper({ children }: { children: ReactNode }) {
       <SettingsContext.Provider
         value={{
           localSettings,
-          setLocalSettings: () => {},
           persistSettings: async () => {},
-          settings: localSettings,
         }}
       >
         {children}
