@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import clsx from 'clsx';
+import toast from 'react-hot-toast';
 import { ArrowLeft, ArrowRight, Cookie, Hand, Power, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
@@ -24,6 +25,7 @@ import {
   wheelMessage,
   type WheelInputMessage,
   type BrowserClientMessage,
+  type CookiesRequest,
 } from './browserInput';
 import type {
   BrowserCloseReason,
@@ -31,6 +33,7 @@ import type {
   BrowserServerState,
   BrowserState,
 } from './browserReducer';
+import { cookiesOutcome } from './cookieImport';
 import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
@@ -182,6 +185,9 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
+  const cookieDialogOpenRef = useRef(false);
+  cookieDialogOpenRef.current = cookieDialogOpen;
+  const [cookiesPending, setCookiesPending] = useState<CookiesRequest['type'] | null>(null);
   // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
 
@@ -356,6 +362,20 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     send({ type: 'text', text });
   };
 
+  const submitCookies = async (request: CookiesRequest): Promise<string | null> => {
+    setCookiesPending(request.type);
+    const outcome = cookiesOutcome(request, await requestCookies(request).catch(() => null));
+    setCookiesPending(null);
+    if (outcome.ok) {
+      toast.success(outcome.message);
+      setCookieDialogOpen(false);
+      return null;
+    }
+    // A dialog closed while the request was pending no longer shows inline errors.
+    if (!cookieDialogOpenRef.current) toast.error(outcome.message);
+    return outcome.message;
+  };
+
   const navigate = (url: string) => {
     const trimmed = url.trim();
     if (trimmed) send({ type: 'navigate', url: trimmed });
@@ -465,7 +485,10 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
               variant="unstyled"
               className={styles['icon-button']}
               onClick={() => setCookieDialogOpen(true)}
-              disabled={server.status !== 'ready' && server.status !== 'stopped'}
+              disabled={
+                (server.status !== 'ready' && server.status !== 'stopped') ||
+                cookiesPending !== null
+              }
               aria-label="Import cookies"
             >
               <Cookie className={styles['toolbar-icon']} />
@@ -535,8 +558,8 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
       {cookieDialogOpen && (
         <CookieImportDialog
           onClose={() => setCookieDialogOpen(false)}
-          requestCookies={requestCookies}
-          send={send}
+          pending={cookiesPending}
+          onSubmit={submitCookies}
         />
       )}
 

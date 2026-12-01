@@ -18,6 +18,8 @@ const SERVER_STATE: BrowserServerState = {
   error: null,
 };
 
+const LATER = Math.floor(Date.now() / 1000) + 86_400;
+
 const mocks = vi.hoisted(() => ({
   getValidToken: vi.fn().mockResolvedValue('browser-token'),
 }));
@@ -95,6 +97,26 @@ async function connect(state: Partial<BrowserServerState> = {}): Promise<FakeWeb
     ws.message({ type: 'state', ...SERVER_STATE, ...state });
   });
   return ws;
+}
+
+function pasteCookies(...domains: [string, string][]) {
+  fireEvent.change(screen.getByLabelText('Exported cookies'), {
+    target: {
+      value: domains
+        .map(
+          ([domain, name]) =>
+            `${domain}\t${domain.startsWith('.') ? 'TRUE' : 'FALSE'}\t/\tTRUE\t${LATER}\t${name}\tv`,
+        )
+        .join('\n'),
+    },
+  });
+}
+
+function sentImport(ws: FakeWebSocket): { id: string } {
+  const imports = ws
+    .sentMessages()
+    .filter((sent) => (sent as { type: string }).type === 'cookies_import');
+  return imports[imports.length - 1] as { id: string };
 }
 
 describe('BrowserPane', () => {
@@ -256,19 +278,11 @@ describe('BrowserPane', () => {
   it('imports only the cookies of the selected domain', async () => {
     const ws = await connect({ cookie_import: true });
     fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
-    const later = Math.floor(Date.now() / 1000) + 86_400;
-    fireEvent.change(screen.getByLabelText('Exported cookies'), {
-      target: {
-        value: [
-          `.one.example\tTRUE\t/\tTRUE\t${later}\ta\t1`,
-          `two.example\tFALSE\t/\tTRUE\t${later}\tb\t2`,
-        ].join('\n'),
-      },
-    });
+    pasteCookies(['.one.example', 'a'], ['two.example', 'b']);
 
     const importSelected = screen.getByRole('button', { name: 'Import 0 cookies' });
     expect((importSelected as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'two.example only · 1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'two.example this host only · 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
 
     const imports = ws
@@ -281,16 +295,54 @@ describe('BrowserPane', () => {
         cookies: [
           {
             name: 'b',
-            value: '2',
+            value: 'v',
             domain: 'two.example',
             path: '/',
             httpOnly: false,
             secure: true,
-            expires: later,
+            expires: LATER,
           },
         ],
       },
     ]);
+  });
+
+  it('preselects every row only when the export has a single host', async () => {
+    await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    const checked = () =>
+      screen
+        .getAllByRole('checkbox')
+        .filter((box) => (box as HTMLInputElement).checked)
+        .map((box) => box.getAttribute('aria-label') ?? box.parentElement?.textContent);
+
+    pasteCookies(['.one.example', 'a'], ['one.example', 'b']);
+    expect(checked()).toEqual([
+      'Select all',
+      'one.example and subdomains · 1',
+      'one.example this host only · 1',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    pasteCookies(['one.example', 'a'], ['two.example', 'b']);
+    expect(checked()).toEqual([]);
+  });
+
+  it('closes on its cookies_result and reports a socket closed while importing', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    act(() =>
+      ws.message({ type: 'cookies_result', id: sentImport(ws).id, stored: 1, dropped: [] }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(['one.example', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 cookie' }));
+    act(() => ws.serverClose(1006));
+    expect(await screen.findByText('Connection lost; the import may be partial.')).toBeTruthy();
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {

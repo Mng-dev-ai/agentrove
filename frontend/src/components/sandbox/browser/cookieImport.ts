@@ -1,4 +1,5 @@
-import type { ImportCookie } from './browserInput';
+import type { CookiesRequest, ImportCookie } from './browserInput';
+import type { CookiesResultMessage } from './browserReducer';
 
 // The backend's ImportCookie limits (backend/app/models/schemas/browser.py).
 const LAST_COOKIE_EXPIRY = 253402300799;
@@ -36,6 +37,9 @@ const SAME_SITE = new Map<string, ImportCookie['sameSite']>([
 
 const HTTP_ONLY_PREFIX = '#HttpOnly_';
 
+// The server already said nothing was applied for these.
+const NOTHING_APPLIED_CODES = new Set(['invalid_request', 'too_large']);
+
 const UNSUPPORTED_EXPORT = "This isn't a supported cookie export.";
 const STORAGE_STATE =
   'This is a Playwright storage state. Export cookies with a browser extension instead.';
@@ -49,6 +53,11 @@ export type ParsedExport =
 export interface CookieDomain {
   domain: string;
   cookies: ImportCookie[];
+}
+
+export interface CookiesOutcome {
+  ok: boolean;
+  message: string;
 }
 
 type Mapped = ImportCookie | SkipReason;
@@ -286,4 +295,61 @@ export function groupByDomain(cookies: ImportCookie[]): CookieDomain[] {
   return [...groups]
     .map(([domain, members]) => ({ domain, cookies: members }))
     .sort((a, b) => a.domain.replace(/^\./, '').localeCompare(b.domain.replace(/^\./, '')));
+}
+
+export function count(n: number, singular: string, plural: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? singular : plural}`;
+}
+
+function importOutcome(cookies: ImportCookie[], stored: number, dropped: number[]): CookiesOutcome {
+  if (stored === 0) {
+    return {
+      ok: false,
+      message:
+        cookies.length === 1
+          ? 'The browser rejected the cookie.'
+          : `The browser rejected all ${cookies.length.toLocaleString()} cookies.`,
+    };
+  }
+  const rejected = new Set(dropped);
+  const session = cookies.filter(
+    (cookie, index) => cookie.expires === undefined && !rejected.has(index),
+  ).length;
+  let message = `Imported ${count(stored, 'cookie', 'cookies')}.`;
+  if (rejected.size) message += ` ${rejected.size.toLocaleString()} rejected by the browser.`;
+  if (session === 1) message += ' 1 is a session cookie and lasts until the browser restarts.';
+  else if (session) {
+    message += ` ${session.toLocaleString()} are session cookies and last until the browser restarts.`;
+  }
+  return { ok: true, message };
+}
+
+// A null result means the socket closed before the server answered.
+export function cookiesOutcome(
+  request: CookiesRequest,
+  result: CookiesResultMessage | null,
+): CookiesOutcome {
+  const isImport = request.type === 'cookies_import';
+  if (!result) {
+    return {
+      ok: false,
+      message: isImport
+        ? 'Connection lost; the import may be partial.'
+        : 'Connection lost; cookies may not have been cleared.',
+    };
+  }
+  if ('error' in result) {
+    const checkSite = isImport && !NOTHING_APPLIED_CODES.has(result.error.code);
+    return {
+      ok: false,
+      message: checkSite
+        ? `${result.error.message} Check the site before importing again.`
+        : result.error.message,
+    };
+  }
+  if (request.type === 'cookies_clear') {
+    return { ok: true, message: 'Cleared all browser cookies.' };
+  }
+  const { stored, dropped } = 'stored' in result ? result : { stored: 0, dropped: [] };
+  return importOutcome(request.cookies, stored, dropped);
 }
