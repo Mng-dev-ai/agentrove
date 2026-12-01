@@ -1,8 +1,6 @@
 import { useCallback } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/hooks/queries/queryKeys';
 import type { Message } from '@/types/chat.types';
-import type { PaginatedMessages } from '@/types/api.types';
 import { insertMessagesInCache } from '@/hooks/stream/cachePatch';
 
 interface UseMessageCacheParams {
@@ -23,30 +21,7 @@ export function useMessageCache({ chatId, queryClient }: UseMessageCacheParams) 
     [chatId, queryClient],
   );
 
-  const removeMessagesFromCache = useCallback(
-    (messageIds: string[]) => {
-      if (!chatId || messageIds.length === 0) return;
-
-      const idsToRemove = new Set(messageIds);
-      queryClient.setQueryData(
-        queryKeys.messages(chatId),
-        (oldData: { pages: PaginatedMessages[]; pageParams: unknown[] } | undefined) => {
-          if (!oldData?.pages) return oldData;
-          return {
-            ...oldData,
-            pages: oldData.pages.map((page) => ({
-              ...page,
-              items: page.items.filter((msg) => !idsToRemove.has(msg.id)),
-            })),
-          };
-        },
-      );
-    },
-    [chatId, queryClient],
-  );
-
   return {
     addMessageToCache,
-    removeMessagesFromCache,
   };
 }
