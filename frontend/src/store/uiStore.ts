@@ -158,8 +158,6 @@ type UIStoreState = ThemeState &
     setCodeFontSize: (size: number) => void;
     transcriptWidth: TranscriptWidth;
     setTranscriptWidth: (width: TranscriptWidth) => void;
-    pendingChatMessage: { chatId: string; message: string } | null;
-    setPendingChatMessage: (payload: { chatId: string; message: string } | null) => void;
     // Selection chips for a chat's input; serialized into the prompt at send.
     composerSelectionsByChat: Record<string, ComposerSelection[]>;
     addComposerSelection: (chatId: string, selection: ComposerSelection) => void;
@@ -455,9 +453,6 @@ export const useUIStore = create<UIStoreState>()(
       setCreateBranchDialogOpen: (open) => set({ createBranchDialogOpen: open }),
       createCommitDialogOpen: false,
       setCreateCommitDialogOpen: (open) => set({ createCommitDialogOpen: open }),
-
-      pendingChatMessage: null,
-      setPendingChatMessage: (payload) => set({ pendingChatMessage: payload }),
 
       composerSelectionsByChat: {},
       addComposerSelection: (chatId, selection) =>
