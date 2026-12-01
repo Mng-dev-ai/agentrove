@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from app.db.base_class import Base
 from app.db.session import SessionLocal, engine
 from app.main import create_application
 from app.models.db_models.user import User, UserSettings
+from app.models.db_models.workspace import Workspace
 from app.services import push as push_module
 from app.services.browser import registry as browser_registry_module
 from app.services.browser.process import ChromiumInstaller
@@ -37,10 +39,20 @@ from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils import cache as cache_module
-from tests.helpers import EndpointCache
+from tests.fake_acp_agent import TITLE_PROMPT_PREFIX
+from tests.helpers import EndpointCache, create_authenticated_workspace
 
 TEST_DIR = tests.bootstrap.TEST_DIR
 FAKE_BROWSER_SCRIPT = Path(__file__).resolve().parent / "fake_browser_worker.py"
+FAKE_AGENT_SCRIPT = Path(__file__).resolve().parent / "fake_acp_agent.py"
+BINARY_NAMES = [
+    "agy-acp-server",
+    "claude-agent-acp",
+    "codex-acp",
+    "copilot",
+    "grok",
+    "opencode",
+]
 
 
 @dataclass
@@ -331,3 +343,86 @@ async def fake_browser(
     monkeypatch.setattr(browser_registry, "_installer", ChromiumInstaller())
     yield fake
     await browser_registry.terminate_all()
+
+
+@pytest.fixture(scope="session")
+def acp_bin_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # PATH wrappers so AcpSession._spawn_host resolves to the fake agent.
+    bin_dir = tmp_path_factory.mktemp("acp-fake-bin")
+    launcher = (
+        f"#!{sys.executable}\n"
+        "import runpy\n"
+        f"runpy.run_path({str(FAKE_AGENT_SCRIPT)!r}, run_name='__main__')\n"
+    )
+    for name in BINARY_NAMES:
+        target = bin_dir / name
+        target.write_text(launcher)
+        target.chmod(0o755)
+    return bin_dir
+
+
+class FakeAgentHandle:
+    def __init__(self, log_path: Path) -> None:
+        self.log_path = log_path
+
+    def events(self) -> list[dict[str, Any]]:
+        if not self.log_path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self.log_path.read_text().splitlines()
+            if line.strip()
+        ]
+
+    def events_of(self, event: str) -> list[dict[str, Any]]:
+        return [e for e in self.events() if e.get("event") == event]
+
+    def main_turn_prompts(self) -> list[dict[str, Any]]:
+        # Filter background title-gen prompts out of the fake agent log.
+        return [
+            e
+            for e in self.events_of("prompt")
+            if not e["text"].startswith(TITLE_PROMPT_PREFIX)
+        ]
+
+
+@pytest.fixture
+def pin_ambient_settings() -> Iterator[None]:
+    # Pin web-mode baseline — shell/.env may export real desktop settings.
+    settings = get_settings()
+    original = settings.DESKTOP_MODE
+    settings.DESKTOP_MODE = False
+    try:
+        yield
+    finally:
+        settings.DESKTOP_MODE = original
+
+
+@pytest.fixture
+def fake_agent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    acp_bin_dir: Path,
+    pin_ambient_settings: None,
+) -> FakeAgentHandle:
+    log_path = tmp_path / "fake-acp.jsonl"
+    monkeypatch.setenv("FAKE_ACP_LOG", str(log_path))
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "normal")
+    monkeypatch.setenv(
+        "PATH", str(acp_bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    )
+    return FakeAgentHandle(log_path=log_path)
+
+
+@pytest_asyncio.fixture
+async def auth_workspace(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> tuple[dict[str, str], Workspace]:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    # Spawn cwd must exist (agent + best-effort git checkpoint probe).
+    Path(workspace.workspace_path).mkdir(parents=True, exist_ok=True)
+    return headers, workspace
