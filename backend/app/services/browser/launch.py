@@ -12,10 +12,6 @@ from app.core.config import get_settings
 from app.services.browser.control import BrowserError
 from app.services.exceptions import SandboxException
 from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
-from app.services.sandbox_providers.docker_provider import (
-    DOCKER_SANDBOX_CONTAINER_PREFIX,
-    LocalDockerProvider,
-)
 
 settings = get_settings()
 
@@ -50,22 +46,9 @@ def _browser_user() -> pwd.struct_passwd | None:
         ) from None
 
 
-def spawn_command(provider: SandboxProviderType, sandbox_id: str) -> list[str]:
+def spawn_command(provider: SandboxProviderType) -> list[str]:
     if provider == SandboxProviderType.DOCKER:
-        return [
-            "docker",
-            "exec",
-            "-i",
-            "-u",
-            "user",
-            "-e",
-            f"NODE_PATH={DOCKER_RUNTIME_DIR}/node_modules",
-            "-e",
-            f"PLAYWRIGHT_BROWSERS_PATH={DOCKER_RUNTIME_DIR}/ms-playwright",
-            f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{sandbox_id}",
-            "node",
-            DOCKER_WORKER_PATH,
-        ]
+        return ["node", DOCKER_WORKER_PATH]
     prefix = ["gosu", BROWSER_USER] if _browser_user() is not None else []
     node = shutil.which("node")
     if node is None:
@@ -79,11 +62,16 @@ def install_command(worker_command: list[str], installer: str) -> list[str]:
     return [*worker_command[:-1], installer, *INSTALL_ARGS]
 
 
-def worker_env() -> dict[str, str] | None:
+def worker_env(provider: SandboxProviderType) -> dict[str, str]:
+    if provider == SandboxProviderType.DOCKER:
+        return {
+            "NODE_PATH": f"{DOCKER_RUNTIME_DIR}/node_modules",
+            "PLAYWRIGHT_BROWSERS_PATH": f"{DOCKER_RUNTIME_DIR}/ms-playwright",
+        }
     if not settings.DESKTOP_MODE:
-        return None
+        return {}
     browsers = Path(settings.STORAGE_PATH) / "caches" / "ms-playwright"
-    return {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(browsers)}
+    return {"PLAYWRIGHT_BROWSERS_PATH": str(browsers)}
 
 
 def profile_path(sandbox_id: str) -> Path:
@@ -130,21 +118,19 @@ def clear_stale_lock(profile: Path) -> None:
             (profile / name).unlink()
 
 
-async def prepare_launch(provider: SandboxProviderType, sandbox_id: str) -> str:
+async def prepare_launch(
+    sandbox_provider: SandboxProvider, provider: SandboxProviderType, sandbox_id: str
+) -> str:
     if provider == SandboxProviderType.HOST:
         profile = profile_dir(sandbox_id)
         clear_stale_lock(profile)
         return str(profile)
-    docker = SandboxProvider.create_provider(provider)
-    assert isinstance(docker, LocalDockerProvider)
     try:
-        await docker.write_tmp_file(
+        await sandbox_provider.write_tmp_file(
             sandbox_id, DOCKER_WORKER_NAME, WORKER_SCRIPT.read_bytes()
         )
     except SandboxException as error:
         raise BrowserError("browser_unavailable", str(error)) from None
-    finally:
-        await docker.cleanup()
     return DOCKER_PROFILE_DIR
 
 

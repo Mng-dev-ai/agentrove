@@ -156,14 +156,16 @@ class SandboxProvider:
         sandbox_id: str,
         command: list[str],
         *,
-        cwd: str,
+        cwd: str | None,
         sandbox_env: dict[str, str],
         runtime_env: dict[str, str],
         user_id: str,
         limit: int,
+        as_agent: bool,
     ) -> asyncio.subprocess.Process:
         # Long-lived stdio process leading its own group; sandbox_env values may
         # hold virtual sandbox paths, runtime_env values are already resolved.
+        # as_agent adds the agent's login shell (Docker) or agent HOME (host).
         raise NotImplementedError
 
     async def write_file(
@@ -176,6 +178,9 @@ class SandboxProvider:
 
     async def write_temp_file(self, sandbox_id: str, content: str) -> str:
         # Temp path outside the workspace (Codex model_instructions_file must not pollute the project).
+        raise NotImplementedError
+
+    async def write_tmp_file(self, sandbox_id: str, name: str, content: bytes) -> None:
         raise NotImplementedError
 
     async def read_file(

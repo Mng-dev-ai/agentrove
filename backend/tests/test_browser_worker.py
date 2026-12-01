@@ -19,7 +19,7 @@ import pytest
 from app.services.browser import launch
 from app.services.browser.control import BrowserError
 from app.services.browser.process import BrowserWorker
-from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
 
 NODE = shutil.which("node")
 PLAYWRIGHT_AVAILABLE = (
@@ -169,8 +169,10 @@ async def real_worker(
     profile = launch.profile_dir("real-worker")
     events: list[dict[str, Any]] = []
     worker = await BrowserWorker.spawn(
-        launch.spawn_command(SandboxProviderType.HOST, "real-worker"),
-        env=None,
+        SandboxProvider.create_provider(SandboxProviderType.HOST, str(storage)),
+        "real-worker",
+        launch.spawn_command(SandboxProviderType.HOST),
+        env={},
         runtime_missing_message=launch.RUNTIME_MISSING_MESSAGES[
             SandboxProviderType.HOST
         ],

@@ -237,9 +237,9 @@ async def browser_websocket(websocket: WebSocket, sandbox_id: str) -> None:
     authenticated = await _authenticate(websocket, sandbox_id)
     if authenticated is None:
         return
-    _user, device_session, provider_type, _workspace_path = authenticated
+    _user, device_session, provider_type, workspace_path = authenticated
 
-    sandbox = browser_registry.sandbox(sandbox_id, provider_type)
+    sandbox = browser_registry.sandbox(sandbox_id, provider_type, workspace_path)
     viewer = BrowserViewer(websocket)
     sandbox.attach(viewer)
     serve = asyncio.create_task(

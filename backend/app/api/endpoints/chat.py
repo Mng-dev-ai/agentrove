@@ -802,7 +802,9 @@ async def browser_action(
         )
     try:
         sandbox = browser_registry.sandbox(
-            chat.sandbox_id, SandboxProviderType(chat.sandbox_provider)
+            chat.sandbox_id,
+            SandboxProviderType(chat.sandbox_provider),
+            chat.workspace.workspace_path,
         )
         result = await sandbox.agent_action(chat.title, request)
     except BrowserError as error:

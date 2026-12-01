@@ -229,6 +229,7 @@ async def test_spawn_process_pipes_stdio_in_its_own_process_group(
         runtime_env={},
         user_id="contract-user",
         limit=2**16,
+        as_agent=True,
     )
     try:
         assert os.getpgid(process.pid) == process.pid
@@ -253,6 +254,7 @@ async def test_host_spawn_process_rewrites_only_sandbox_env_in_web_mode(
         runtime_env={"RUNTIME_VAR": f"{SANDBOX_HOME_DIR}/.config"},
         user_id="web-user",
         limit=2**16,
+        as_agent=True,
     )
     stdout, _ = await process.communicate()
 
@@ -262,3 +264,22 @@ async def test_host_spawn_process_rewrites_only_sandbox_env_in_web_mode(
         f"{SANDBOX_HOME_DIR}/.config",
         home,
     ]
+
+
+async def test_host_spawn_process_keeps_backend_home_when_not_an_agent(
+    tmp_path: Path, pin_ambient_settings: None
+) -> None:
+    provider = LocalHostProvider(str(tmp_path))
+    process = await provider.spawn_process(
+        "sandbox-1",
+        ["sh", "-c", 'printf "%s\\n" "$RUNTIME_VAR" "$HOME"'],
+        cwd=None,
+        sandbox_env={},
+        runtime_env={"RUNTIME_VAR": "runtime"},
+        user_id="web-user",
+        limit=2**16,
+        as_agent=False,
+    )
+    stdout, _ = await process.communicate()
+
+    assert stdout.decode().splitlines() == ["runtime", os.environ["HOME"]]

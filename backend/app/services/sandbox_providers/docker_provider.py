@@ -479,24 +479,24 @@ class LocalDockerProvider(SandboxProvider):
         sandbox_id: str,
         command: list[str],
         *,
-        cwd: str,
+        cwd: str | None,
         sandbox_env: dict[str, str],
         runtime_env: dict[str, str],
         user_id: str,
         limit: int,
+        as_agent: bool,
     ) -> asyncio.subprocess.Process:
-        cmd: list[str] = ["docker", "exec", "-i", "-u", "user", "-w", cwd]
+        cmd: list[str] = ["docker", "exec", "-i", "-u", "user"]
+        if cwd is not None:
+            cmd.extend(["-w", cwd])
         for key, value in {**sandbox_env, **runtime_env}.items():
             cmd.extend(["-e", f"{key}={value}"])
-        # Run through bash login shell so .bashrc env vars are available
-        cmd.extend(
-            [
-                f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{sandbox_id}",
-                "bash",
-                "-lc",
-                "exec " + shlex.join(command),
-            ]
-        )
+        cmd.append(f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{sandbox_id}")
+        if as_agent:
+            # Run through bash login shell so .bashrc env vars are available
+            cmd.extend(["bash", "-lc", "exec " + shlex.join(command)])
+        else:
+            cmd.extend(command)
         # New process group so close() can killpg without hitting the backend's
         # own group (the docker CLI has no host-side descendants, but teardown
         # signals the group unconditionally).

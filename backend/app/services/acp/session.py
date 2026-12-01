@@ -456,6 +456,7 @@ class AcpSession:
                 runtime_env=launch.env,
                 user_id=spawn_config.user_id,
                 limit=STDIO_BUFFER_LIMIT,
+                as_agent=True,
             )
         except FileNotFoundError as exc:
             # Only the agent binary itself; a missing docker CLI or cwd passes.
