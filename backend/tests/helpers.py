@@ -18,6 +18,7 @@ from app.models.db_models.push import PushDelivery
 from app.models.db_models.refresh_token import RefreshToken
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
+from app.services.fork import ForkService
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils.cache import CachePubSub, CacheStore, MemoryStore
 from app.services.sandbox_providers.base import SandboxProvider
@@ -39,6 +40,9 @@ DEVICE_TOKEN = "abc123"
 # Long enough for a racing task to finish its lock-free reads and block on the
 # write lock a test is holding.
 RACE_WINDOW_SECONDS = 0.2
+# Minimal-but-valid-enough bytes for upload endpoints that only branch on
+# content_type, not on parsing the file itself.
+PNG_BYTES = bytes.fromhex("89504e470d0a1a0a0000000d49484452")
 
 
 class FakeSandboxProvider(SandboxProvider):
@@ -479,3 +483,81 @@ async def pair_device(
         "/api/v1/auth/pair",
         json={"secret": pairing.json()["secret"], "device_name": device_name},
     )
+
+
+async def wait_for_channel_activity(
+    client: AsyncClient,
+    headers: dict[str, str],
+    channel_id: str,
+    predicate: Any,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + 10
+    while True:
+        response = await client.get(
+            f"/api/v1/channels/{channel_id}/member-activity", headers=headers
+        )
+        assert response.status_code == 200, response.text
+        if predicate(response.json()):
+            return dict(response.json())
+        assert time.monotonic() < deadline, response.json()
+        await asyncio.sleep(0.05)
+
+
+async def wait_for_latest_assistant(
+    client: AsyncClient, headers: dict[str, str], chat_id: str
+) -> dict[str, Any]:
+    messages = await client.get(
+        f"/api/v1/chat/chats/{chat_id}/messages",
+        headers=headers,
+        params={"limit": 50},
+    )
+    assistant = max(
+        (m for m in messages.json()["items"] if m["role"] == "assistant"),
+        key=lambda m: m["created_at"],
+    )
+    return await wait_for_message(
+        client, headers, chat_id=chat_id, message_id=assistant["id"]
+    )
+
+
+async def run_chat_turn(
+    client: AsyncClient,
+    headers: dict[str, str],
+    chat_id: str,
+    prompt: str,
+    *,
+    model_id: str = "sonnet",
+) -> dict[str, Any]:
+    response = await send_message(
+        client, headers, chat_id=chat_id, model_id=model_id, prompt=prompt
+    )
+    assert response.status_code == 200, response.text
+    return await wait_for_message(
+        client, headers, chat_id=chat_id, message_id=response.json()["message_id"]
+    )
+
+
+async def fork_chat(
+    client: AsyncClient, headers: dict[str, str], chat_id: str, **body: Any
+) -> Response:
+    response = await client.post(
+        f"/api/v1/chat/chats/{chat_id}/fork", json=body, headers=headers
+    )
+    # The native fork runs behind the response; let it finish before asserting.
+    await asyncio.gather(*ForkService._inflight.values(), return_exceptions=True)
+    return response
+
+
+async def advertised_names(
+    client: AsyncClient,
+    headers: dict[str, str],
+    workspace_id: UUID | str,
+    kind: str = "claude",
+) -> list[str]:
+    response = await client.get(
+        f"/api/v1/workspaces/{workspace_id}/resources", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return [
+        command["value"] for command in response.json()["builtin_slash_commands"][kind]
+    ]
