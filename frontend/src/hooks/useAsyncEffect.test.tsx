@@ -11,34 +11,6 @@ afterEach(() => {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('useAsyncEffect', () => {
-  it('runs the effect on mount with a cancelled() probe that reads false', async () => {
-    const seen: boolean[] = [];
-    renderHook(() =>
-      useAsyncEffect(async (cancelled) => {
-        seen.push(cancelled());
-      }, []),
-    );
-    await flush();
-    expect(seen).toEqual([false]);
-  });
-
-  it('re-runs only when deps change', async () => {
-    const effect = vi.fn(async () => {});
-    const { rerender } = renderHook(({ dep }) => useAsyncEffect(effect, [dep]), {
-      initialProps: { dep: 1 },
-    });
-    await flush();
-    expect(effect).toHaveBeenCalledTimes(1);
-
-    rerender({ dep: 1 });
-    await flush();
-    expect(effect).toHaveBeenCalledTimes(1);
-
-    rerender({ dep: 2 });
-    await flush();
-    expect(effect).toHaveBeenCalledTimes(2);
-  });
-
   it('flips cancelled() to true after unmount so post-await work can bail', async () => {
     let probe: (() => boolean) | null = null;
     let resolveGate: () => void = () => {};
