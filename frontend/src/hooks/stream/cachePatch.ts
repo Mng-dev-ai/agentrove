@@ -5,7 +5,7 @@ import type { ChatEvent, Message } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import { createTurnMessages, insertMessagesById } from '@/hooks/stream/messageUpdates';
 
-// Explicit chatId (unlike useMessageCache) — needed when off-screen streams flush.
+// Explicit chatId (unlike addMessageToCache) — needed when off-screen streams flush.
 export function updateMessageInCacheForChat(
   queryClient: QueryClient,
   chatId: string,

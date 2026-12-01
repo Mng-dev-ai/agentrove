@@ -145,17 +145,7 @@ const createQueueStore = <AddArgs extends unknown[]>(api: QueueApi<AddArgs>) =>
       const currentQueue = get().queues.get(chatId) || [];
       const message = currentQueue.find((m) => m.id === messageId);
 
-      set((state) => {
-        const nextQueues = new Map(state.queues);
-        const queue = nextQueues.get(chatId) || [];
-        const filtered = queue.filter((msg) => msg.id !== messageId);
-        if (filtered.length === 0) {
-          nextQueues.delete(chatId);
-        } else {
-          nextQueues.set(chatId, filtered);
-        }
-        return { queues: nextQueues };
-      });
+      get().removeLocalOnly(chatId, messageId);
 
       if (message?.synced) {
         try {
