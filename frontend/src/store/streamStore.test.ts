@@ -20,7 +20,6 @@ beforeEach(() => {
     activeStreams: new Map(),
     streamIdByChatMessage: new Map(),
     activeStreamMetadata: [],
-    lastToolTitleByChatId: new Map(),
     completedChatIds: new Set(),
   });
 });
@@ -67,24 +66,20 @@ describe('removeStream', () => {
   it('shuts down the stream and drops it from every index', () => {
     const stream = makeStream('s1', 'c1', 'm1');
     state().addStream(stream);
-    state().setLastToolTitle('c1', 'Reading');
     state().removeStream('s1');
 
     expect(state().getStream('s1')).toBeUndefined();
     expect(state().getStreamByChatAndMessage('c1', 'm1')).toBeUndefined();
     expect(state().activeStreamMetadata).toEqual([]);
-    expect(state().lastToolTitleByChatId.has('c1')).toBe(false);
     expect(stream.isActive).toBe(false);
     expect(stream.callbacks).toBeUndefined();
   });
 
-  it('keeps chat metadata and tool title while another active stream remains for the chat', () => {
+  it('keeps chat metadata while another active stream remains for the chat', () => {
     state().addStream(makeStream('s1', 'c1', 'm1'));
     state().addStream(makeStream('s2', 'c1', 'm2'));
-    state().setLastToolTitle('c1', 'Reading');
     state().removeStream('s2');
     expect(state().activeStreamMetadata).toHaveLength(1);
-    expect(state().lastToolTitleByChatId.get('c1')).toBe('Reading');
   });
 
   it('drops chat metadata when the only remaining sibling stream is inactive', () => {
@@ -131,12 +126,11 @@ describe('updateStreamCallbacks', () => {
 });
 
 describe('updateStreamMessageId', () => {
-  it('re-keys the stream, restarts the clock, and drops the previous turn tool title', () => {
+  it('re-keys the stream, and restarts the clock', () => {
     vi.useFakeTimers();
     const now = new Date('2020-01-01T00:00:05Z').getTime();
     vi.setSystemTime(now);
     state().addStream(makeStream('s1', 'c1', 'old'));
-    state().setLastToolTitle('c1', 'Reading');
 
     state().updateStreamMessageId('c1', 'old', 'new');
 
@@ -148,7 +142,6 @@ describe('updateStreamMessageId', () => {
     expect(state().activeStreamMetadata).toEqual([
       { chatId: 'c1', messageId: 'new', startTime: now },
     ]);
-    expect(state().lastToolTitleByChatId.has('c1')).toBe(false);
   });
 
   it('is a no-op when the old message id is not tracked', () => {
@@ -164,8 +157,6 @@ describe('removeStreamMetadata', () => {
     state().addStream(makeStream('s1', 'c1', 'm1'));
     state().addStream(makeStream('s2', 'c1', 'm2'));
     state().addStream(other);
-    state().setLastToolTitle('c1', 'Reading');
-    state().setLastToolTitle('c2', 'Writing');
 
     state().removeStreamMetadata('c1');
 
@@ -173,8 +164,6 @@ describe('removeStreamMetadata', () => {
     expect(state().getStream('s2')).toBeUndefined();
     expect(state().getStream('s3')).toBe(other);
     expect(state().activeStreamMetadata.map((m) => m.chatId)).toEqual(['c2']);
-    expect(state().lastToolTitleByChatId.has('c1')).toBe(false);
-    expect(state().lastToolTitleByChatId.get('c2')).toBe('Writing');
   });
 });
 
