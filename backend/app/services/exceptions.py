@@ -20,147 +20,80 @@ class ErrorCode(str, Enum):
 
 
 class ServiceException(Exception):
+    default_error_code = ErrorCode.UNKNOWN_ERROR
+    default_status_code = 500
+
     def __init__(
         self,
         message: str,
-        error_code: ErrorCode = ErrorCode.UNKNOWN_ERROR,
+        error_code: ErrorCode | None = None,
         details: dict[str, str] | None = None,
-        status_code: int = 500,
+        status_code: int | None = None,
     ):
         super().__init__(message)
         self.message = message
-        self.error_code = error_code
+        self.error_code = self.default_error_code if error_code is None else error_code
         self.details: dict[str, str] = details or {}
-        self.status_code = status_code
+        self.status_code = (
+            self.default_status_code if status_code is None else status_code
+        )
 
 
 class ChatException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.CHAT_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.CHAT_NOT_FOUND
+    default_status_code = 400
 
 
 class MessageException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.MESSAGE_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.MESSAGE_NOT_FOUND
+    default_status_code = 400
 
 
 class UserException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.USER_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.USER_NOT_FOUND
+    default_status_code = 400
 
 
 class SandboxException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.SANDBOX_OPERATION_FAILED,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.SANDBOX_OPERATION_FAILED
+    default_status_code = 400
 
 
 class StorageException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.STORAGE_FILE_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.STORAGE_FILE_NOT_FOUND
+    default_status_code = 400
 
 
 class AgentException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.AI_SERVICE_ERROR,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.AI_SERVICE_ERROR
+    default_status_code = 400
 
 
 class AuthException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.AUTH_INVALID_TOKEN,
-        details: dict[str, str] | None = None,
-        status_code: int = 401,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.AUTH_INVALID_TOKEN
+    default_status_code = 401
 
 
 class GitHubException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.GITHUB_API_FAILED,
-        details: dict[str, str] | None = None,
-        status_code: int = 502,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.GITHUB_API_FAILED
+    default_status_code = 502
 
 
 class AttachmentException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.STORAGE_FILE_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.STORAGE_FILE_NOT_FOUND
+    default_status_code = 400
 
 
 class WorkspaceException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.WORKSPACE_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.WORKSPACE_NOT_FOUND
+    default_status_code = 400
 
 
 class AutomationException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.AUTOMATION_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.AUTOMATION_NOT_FOUND
+    default_status_code = 400
 
 
 class ChannelException(ServiceException):
-    def __init__(
-        self,
-        message: str,
-        error_code: ErrorCode = ErrorCode.CHANNEL_NOT_FOUND,
-        details: dict[str, str] | None = None,
-        status_code: int = 400,
-    ):
-        super().__init__(message, error_code, details, status_code)
+    default_error_code = ErrorCode.CHANNEL_NOT_FOUND
+    default_status_code = 400
