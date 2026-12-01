@@ -685,6 +685,7 @@ async def test_an_invalid_cookie_import_is_answered_and_never_applied(
 ) -> None:
     browser_socket, task = await open_viewer(setup)
     browser_socket.push({"type": "navigate", "url": ""})
+    browser_socket.push({"type": []})
     browser_socket.push(cookies_import("r1", {**COOKIE, **field}))
     await wait_until(lambda: browser_socket.messages("cookies_result"))
     await close_viewer(browser_socket, task)

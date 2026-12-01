@@ -297,7 +297,11 @@ def _reject_cookie_request(viewer: BrowserViewer, text: str) -> None:
         request: Any = json.loads(text)
     except (ValueError, RecursionError):
         return
-    if not isinstance(request, dict) or request.get("type") not in COOKIE_MESSAGE_TYPES:
+    if (
+        not isinstance(request, dict)
+        or not isinstance(request.get("type"), str)
+        or request["type"] not in COOKIE_MESSAGE_TYPES
+    ):
         return
     request_id = request.get("id")
     if not isinstance(request_id, str) or not re.fullmatch(
