@@ -67,16 +67,6 @@
   // 2.5rem bar + the iOS top inset (0 on desktop/web)
   height: calc(var(--space-10) + var(--safe-area-top));
   flex-shrink: 0;
-
-  &--tabs {
-    .left {
-      min-width: 0;
-    }
-
-    .band {
-      min-width: auto;
-    }
-  }
 }
 
 .left {
