@@ -1,6 +1,4 @@
-// Mirrors backend WS_CLOSE_* codes in app/constants.py
-export const WS_CLOSE_AUTH_FAILED = 4001;
-export const WS_CLOSE_SANDBOX_NOT_FOUND = 4004;
+import { WS_CLOSE_AUTH_FAILED, WS_CLOSE_SANDBOX_NOT_FOUND } from '@/config/constants';
 
 export const INITIAL_BROWSER_STATE: BrowserState = { phase: 'connecting' };
 

@@ -1,0 +1,124 @@
+{
+  "client": [
+    { "type": "view", "width": 1280, "height": 800, "visible": true },
+    { "type": "frame_ack" },
+    {
+      "type": "mouse",
+      "action": "down",
+      "x": 640,
+      "y": 400,
+      "button": "left",
+      "clickCount": 3,
+      "modifiers": 0
+    },
+    { "type": "wheel", "x": 640, "y": 400, "dx": 0, "dy": 48, "modifiers": 0 },
+    {
+      "type": "key",
+      "action": "down",
+      "key": "a",
+      "code": "KeyA",
+      "text": "a",
+      "keyCode": 65,
+      "modifiers": 0
+    },
+    { "type": "text", "text": "hello" },
+    { "type": "navigate", "url": "http://localhost:3000/" },
+    { "type": "back" },
+    { "type": "forward" },
+    { "type": "reload" },
+    { "type": "tab_select", "tab": "t1" },
+    { "type": "tab_close", "tab": "t2" },
+    { "type": "tab_new" },
+    { "type": "dialog", "accept": true, "text": "yes" },
+    { "type": "take_control" },
+    { "type": "release" },
+    { "type": "reset" },
+    {
+      "type": "cookies_import",
+      "id": "import-1",
+      "cookies": [
+        {
+          "name": "session",
+          "value": "abc",
+          "domain": ".example.com",
+          "path": "/",
+          "expires": 1893456000,
+          "httpOnly": true,
+          "secure": true,
+          "sameSite": "Lax"
+        }
+      ]
+    },
+    { "type": "cookies_clear", "id": "clear-1" }
+  ],
+  "server": [
+    {
+      "type": "state",
+      "status": "ready",
+      "install_progress": null,
+      "tabs": [
+        { "id": "t1", "url": "http://localhost:3000/", "title": "App", "active": true },
+        { "id": "t2", "url": "about:blank", "title": "", "active": false }
+      ],
+      "url": "http://localhost:3000/",
+      "loading": false,
+      "viewport": { "width": 1280, "height": 800 },
+      "control": "agent",
+      "agent_chat": { "title": "Fix login" },
+      "dialog": { "kind": "prompt", "message": "Name?", "default": "Ada" },
+      "error": null,
+      "cookie_import": true
+    },
+    {
+      "type": "state",
+      "status": "installing",
+      "install_progress": 42,
+      "tabs": [],
+      "url": "",
+      "loading": false,
+      "viewport": { "width": 1280, "height": 800 },
+      "control": "idle",
+      "agent_chat": null,
+      "dialog": null,
+      "error": null,
+      "cookie_import": true
+    },
+    {
+      "type": "state",
+      "status": "unavailable",
+      "install_progress": null,
+      "tabs": [],
+      "url": "",
+      "loading": false,
+      "viewport": { "width": 1280, "height": 800 },
+      "control": "user",
+      "agent_chat": null,
+      "dialog": null,
+      "error": { "code": "browser_unavailable", "message": "The browser worker didn't start." },
+      "cookie_import": true
+    },
+    { "type": "error", "code": "invalid_url", "message": "Only http(s) URLs can be opened." },
+    { "type": "ping" },
+    {
+      "type": "cookies_result",
+      "id": null,
+      "error": { "code": "too_large", "message": "The import is larger than 2 MiB." }
+    },
+    {
+      "type": "cookies_result",
+      "id": "import-1",
+      "error": {
+        "code": "interrupted",
+        "message": "The operation was interrupted; the import may be partial."
+      }
+    },
+    { "type": "cookies_result", "id": "import-1", "stored": 1, "dropped": [] },
+    { "type": "cookies_result", "id": "clear-1" }
+  ],
+  "closeCodes": {
+    "WS_CLOSE_AUTH_FAILED": 4001,
+    "WS_CLOSE_SANDBOX_NOT_FOUND": 4004,
+    "WS_CLOSE_INVALID_CWD": 4005,
+    "WS_CLOSE_SLOW_VIEWER": 4008
+  }
+}

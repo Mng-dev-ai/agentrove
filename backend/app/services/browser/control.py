@@ -2,7 +2,9 @@ import asyncio
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
+
+from app.models.schemas.browser import BrowserControlState, BrowserErrorBody
 
 if TYPE_CHECKING:
     # registry imports this module.
@@ -13,8 +15,6 @@ HUMAN_HAS_CONTROL_MESSAGE = (
     "Release, then retry."
 )
 
-BrowserControlState = Literal["idle", "agent", "user"]
-
 
 class BrowserError(Exception):
     def __init__(self, code: str, message: str) -> None:
@@ -22,8 +22,8 @@ class BrowserError(Exception):
         self.code = code
         self.message = message
 
-    def body(self) -> dict[str, str]:
-        return {"code": self.code, "message": self.message}
+    def body(self) -> BrowserErrorBody:
+        return BrowserErrorBody(code=self.code, message=self.message)
 
 
 def _new_future() -> asyncio.Future[dict[str, Any]]:

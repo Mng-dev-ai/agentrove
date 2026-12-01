@@ -8,20 +8,26 @@ from collections import deque
 from collections.abc import Coroutine
 from contextlib import suppress
 from functools import partial
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import WebSocket
 
-from app.constants import (
-    WS_CLOSE_SLOW_VIEWER,
-    WS_MSG_COOKIES_RESULT,
-    WS_MSG_ERROR,
-    WS_MSG_STATE,
-)
+from app.constants import WS_CLOSE_SLOW_VIEWER
 from app.core.config import get_settings
 from app.models.schemas.browser import (
     BrowserActionRequest,
+    BrowserAgentChat,
     BrowserClientMessage,
+    BrowserCookiesClearedMessage,
+    BrowserCookiesFailedMessage,
+    BrowserCookiesImportedMessage,
+    BrowserErrorBody,
+    BrowserErrorMessage,
+    BrowserPage,
+    BrowserServerMessage,
+    BrowserStateMessage,
+    BrowserStatus,
+    BrowserViewport,
     ClickAction,
     ConsoleAction,
     ControlMessage,
@@ -66,6 +72,10 @@ from app.services.browser.launch import (
 from app.services.browser.process import BrowserWorker, ChromiumInstaller
 from app.services.sandbox_providers import SandboxProviderType
 
+CookiesSuccess = (
+    type[BrowserCookiesImportedMessage] | type[BrowserCookiesClearedMessage]
+)
+
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
@@ -77,21 +87,15 @@ WAIT_LOAD_TIMEOUT_MS = 15000
 MUTATION_TIMEOUT_SECONDS = 35.0
 SCREENCAST_TIMEOUT_SECONDS = 5.0
 CANCEL_TIMEOUT_SECONDS = 2.0
-DEFAULT_VIEWPORT = {"width": 1280, "height": 800}
-EMPTY_PAGE: dict[str, Any] = {
-    "tabs": [],
-    "url": "",
-    "loading": False,
-    "viewport": DEFAULT_VIEWPORT,
-    "dialog": None,
-}
+DEFAULT_VIEWPORT = BrowserViewport(width=1280, height=800)
+EMPTY_PAGE = BrowserPage(
+    tabs=[], url="", loading=False, viewport=DEFAULT_VIEWPORT, dialog=None
+)
 
-INTERRUPTED_ERROR = {
-    "code": "interrupted",
-    "message": "The operation was interrupted; the import may be partial.",
-}
-
-BrowserStatus = Literal["installing", "starting", "ready", "stopped", "unavailable"]
+INTERRUPTED_ERROR = BrowserErrorBody(
+    code="interrupted",
+    message="The operation was interrupted; the import may be partial.",
+)
 
 
 class BrowserViewer:
@@ -105,17 +109,13 @@ class BrowserViewer:
         self._state: str | None = None
         self._wake = asyncio.Event()
 
-    def send_json(self, message: dict[str, Any]) -> None:
-        self._texts.append(json.dumps(message))
+    # model_dump_json raises on a lone surrogate in page text; json.dumps escapes it.
+    def send(self, message: BrowserServerMessage) -> None:
+        self._texts.append(json.dumps(message.model_dump()))
         self._wake.set()
 
-    def send_cookies_result(
-        self, request_id: str | None, result: dict[str, Any]
-    ) -> None:
-        self.send_json({"type": WS_MSG_COOKIES_RESULT, "id": request_id, **result})
-
-    def send_state(self, message: dict[str, Any]) -> None:
-        self._state = json.dumps(message)
+    def send_state(self, message: BrowserStateMessage) -> None:
+        self._state = json.dumps(message.model_dump())
         self._wake.set()
 
     def offer_frame(self, data: bytes) -> None:
@@ -177,8 +177,8 @@ class BrowserSandbox:
         self.error: BrowserError | None = None
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
-        self.page = dict(EMPTY_PAGE)
-        self.wanted_viewport = dict(DEFAULT_VIEWPORT)
+        self.page = EMPTY_PAGE
+        self.wanted_viewport = DEFAULT_VIEWPORT
         self.last_activity = time.monotonic()
         self._screencast = False
         self._closed = False
@@ -194,22 +194,20 @@ class BrowserSandbox:
     def touch(self) -> None:
         self.last_activity = time.monotonic()
 
-    def state_message(self) -> dict[str, Any]:
+    def state_message(self) -> BrowserStateMessage:
         agent = self.control.agent
-        return {
-            "type": WS_MSG_STATE,
-            "status": self.status,
-            "install_progress": self.install_progress,
-            "tabs": self.page["tabs"],
-            "url": self.page["url"],
-            "loading": self.page["loading"],
-            "viewport": self.page["viewport"],
-            "control": self.control.state,
-            "agent_chat": {"title": agent} if agent is not None else None,
-            "dialog": self.page["dialog"],
-            "error": self.error.body() if self.error else None,
-            "cookie_import": True,
-        }
+        return BrowserStateMessage(
+            status=self.status,
+            install_progress=self.install_progress,
+            tabs=self.page.tabs,
+            url=self.page.url,
+            loading=self.page.loading,
+            viewport=self.page.viewport,
+            control=self.control.state,
+            agent_chat=BrowserAgentChat(title=agent) if agent is not None else None,
+            dialog=self.page.dialog,
+            error=self.error.body() if self.error else None,
+        )
 
     def broadcast_state(self) -> None:
         message = self.state_message()
@@ -242,13 +240,15 @@ class BrowserSandbox:
             viewer.waiting, viewer.sent_at = None, None
             await self._sync_screencast()
             return
-        self.wanted_viewport = {"width": width, "height": height}
+        self.wanted_viewport = BrowserViewport(width=width, height=height)
         if self.worker is None:
             self._spawn(self._start_quietly(viewer))
             return
-        if self.wanted_viewport != self.page["viewport"]:
+        if self.wanted_viewport != self.page.viewport:
             await self.user_input(
-                viewer, {"op": "viewport", **self.wanted_viewport}, passive=True
+                viewer,
+                {"op": "viewport", **self.wanted_viewport.model_dump()},
+                passive=True,
             )
         if shown:
             if self.latest_frame is not None:
@@ -263,7 +263,7 @@ class BrowserSandbox:
         try:
             await self._handle_message(viewer, message)
         except BrowserError as error:
-            viewer.send_json({"type": WS_MSG_ERROR, **error.body()})
+            viewer.send(BrowserErrorMessage(code=error.code, message=error.message))
 
     async def _handle_message(
         self, viewer: BrowserViewer, message: BrowserClientMessage
@@ -312,9 +312,15 @@ class BrowserSandbox:
                             cookie.model_dump(exclude_none=True) for cookie in cookies
                         ],
                     },
+                    BrowserCookiesImportedMessage,
                 )
             case CookiesClearMessage(id=request_id):
-                await self.cookies_op(viewer, request_id, {"op": "cookies_clear"})
+                await self.cookies_op(
+                    viewer,
+                    request_id,
+                    {"op": "cookies_clear"},
+                    BrowserCookiesClearedMessage,
+                )
 
     async def user_input(
         self, viewer: BrowserViewer, op: dict[str, Any], *, passive: bool = False
@@ -331,36 +337,45 @@ class BrowserSandbox:
             return
         error = future.exception()
         if isinstance(error, BrowserError):
-            viewer.send_json({"type": WS_MSG_ERROR, **error.body()})
+            viewer.send(BrowserErrorMessage(code=error.code, message=error.message))
 
     async def cookies_op(
-        self, viewer: BrowserViewer, request_id: str, op: dict[str, Any]
+        self,
+        viewer: BrowserViewer,
+        request_id: str,
+        op: dict[str, Any],
+        success: CookiesSuccess,
     ) -> None:
         self.touch()
         mutation = await self.control.submit_user(op)
         mutation.future.add_done_callback(
-            partial(self._cookies_result, viewer, request_id)
+            partial(self._cookies_result, viewer, request_id, success)
         )
 
     @staticmethod
     def _cookies_result(
         viewer: BrowserViewer,
         request_id: str,
+        success: CookiesSuccess,
         future: "asyncio.Future[dict[str, Any]]",
     ) -> None:
         if future.cancelled():
-            viewer.send_cookies_result(request_id, {"error": INTERRUPTED_ERROR})
+            viewer.send(
+                BrowserCookiesFailedMessage(id=request_id, error=INTERRUPTED_ERROR)
+            )
         elif isinstance(error := future.exception(), BrowserError):
-            viewer.send_cookies_result(request_id, {"error": error.body()})
+            viewer.send(BrowserCookiesFailedMessage(id=request_id, error=error.body()))
         else:
-            viewer.send_cookies_result(request_id, future.result())
+            viewer.send(success.model_validate({"id": request_id, **future.result()}))
 
     async def _start_quietly(self, viewer: BrowserViewer) -> None:
         with suppress(BrowserError):
             await self.ensure_worker()
-            if viewer.visible and self.wanted_viewport != self.page["viewport"]:
+            if viewer.visible and self.wanted_viewport != self.page.viewport:
                 await self.user_input(
-                    viewer, {"op": "viewport", **self.wanted_viewport}, passive=True
+                    viewer,
+                    {"op": "viewport", **self.wanted_viewport.model_dump()},
+                    passive=True,
                 )
 
     async def _attach_screenshot(self, viewer: BrowserViewer) -> None:
@@ -419,7 +434,7 @@ class BrowserSandbox:
                 {
                     "op": "start",
                     "profile_dir": profile,
-                    "viewport": self.wanted_viewport,
+                    "viewport": self.wanted_viewport.model_dump(),
                     "chromium_sandbox": self.provider == SandboxProviderType.HOST,
                     # Only the desktop app's host Chromium runs where a sound device is.
                     "sound": settings.DESKTOP_MODE
@@ -465,7 +480,7 @@ class BrowserSandbox:
                     viewer.offer_frame(self.latest_frame)
                 return
             case "state":
-                self.page = {key: event[key] for key in EMPTY_PAGE}
+                self.page = BrowserPage.model_validate(event)
         self.broadcast_state()
 
     def _on_exit(self, worker: BrowserWorker) -> None:
@@ -479,7 +494,7 @@ class BrowserSandbox:
     def _reset_page_state(self) -> None:
         self._screencast = False
         self.latest_frame = None
-        self.page = {**EMPTY_PAGE, "viewport": self.page["viewport"]}
+        self.page = EMPTY_PAGE.model_copy(update={"viewport": self.page.viewport})
 
     async def _sync_screencast(self) -> None:
         wanted = any(viewer.visible for viewer in self.viewers)
