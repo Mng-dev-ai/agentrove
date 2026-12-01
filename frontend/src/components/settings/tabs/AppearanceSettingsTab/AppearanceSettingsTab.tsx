@@ -99,7 +99,6 @@ function ThemePicker({
       dropdownAlign="right"
       searchable
       searchPlaceholder="Filter..."
-      searchVariant="underline"
     />
   );
 }

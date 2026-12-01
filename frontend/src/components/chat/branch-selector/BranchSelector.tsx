@@ -61,7 +61,6 @@ export const BranchSelector = memo(function BranchSelector({
       dropdownAlign={dropdownAlign}
       searchable={branchesData.branches.length >= 6}
       searchPlaceholder="Search branches..."
-      searchVariant="underline"
       itemClassName={styles['item-mono']}
     />
   );
