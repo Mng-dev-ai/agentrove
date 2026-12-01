@@ -8,7 +8,7 @@ import { CommandMenu } from '@/components/ui/command-menu/CommandMenu';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { useCommandMenu } from '@/hooks/useCommandMenu';
 import { useChatQuery } from '@/hooks/queries/useChatQueries';
-import { evictThread } from '@/hooks/queries/threadCache';
+import { evictThread } from '@/hooks/queries/chatListCache';
 import { useChannelQuery, useMachinesChannels } from '@/hooks/queries/useChannelQueries';
 import { useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';

@@ -26,7 +26,7 @@ import {
   WorkspaceSurface,
   WorkspaceTile,
 } from '@/components/layout/WorkspaceSurface/WorkspaceSurface';
-import { evictThread } from '@/hooks/queries/threadCache';
+import { evictThread } from '@/hooks/queries/chatListCache';
 import { isNotFoundError } from '@/pages/HomePage/rootTarget';
 import { SubThreadDialog } from './SubThreadDialog';
 

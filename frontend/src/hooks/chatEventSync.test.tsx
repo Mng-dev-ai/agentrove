@@ -80,7 +80,6 @@ const ORIGINS = [
     chatsKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID) as QueryKey,
     workspacesKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) as QueryKey,
     channelsKey: queryKeys.channels(LOCAL_MACHINE_ID) as QueryKey,
-    renameRefetchesChats: false,
   },
   {
     name: 'remote',
@@ -94,7 +93,6 @@ const ORIGINS = [
     chatsKey: queryKeys.machine.chats(MACHINE_ID) as QueryKey,
     workspacesKey: queryKeys.machine.workspaces(MACHINE_ID) as QueryKey,
     channelsKey: queryKeys.channels(MACHINE_ID) as QueryKey,
-    renameRefetchesChats: true,
   },
 ];
 
@@ -198,6 +196,8 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
   it('renames a chat in place and refetches sub-thread lists holding it', async () => {
     origin.own(chatId);
     seedLists(origin);
+    const pageKey = queryKeys.machine.chatsPage(origin.machineId, 1);
+    queryClient.setQueryData(pageKey, { items: [makeChat(chatId)] });
     queryClient.setQueryData(queryKeys.chat(chatId), makeChat(chatId));
     queryClient.setQueryData(queryKeys.subThreads('parent'), [makeChat(chatId)]);
     const source = await mount(origin);
@@ -206,7 +206,9 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
 
     expect(queryClient.getQueryData<Chat>(queryKeys.chat(chatId))?.title).toBe('new title');
     expect(isInvalidated(queryKeys.subThreads('parent'))).toBe(true);
-    expect(isInvalidated(origin.chatsKey)).toBe(origin.renameRefetchesChats);
+    expect(queryClient.getQueryData<{ items: Chat[] }>(pageKey)?.items[0].title).toBe('new title');
+    expect(isInvalidated(origin.chatsKey)).toBe(false);
+    expect(isInvalidated(pageKey)).toBe(false);
     expect(useUIStore.getState().chatTabs).toEqual([]);
   });
 

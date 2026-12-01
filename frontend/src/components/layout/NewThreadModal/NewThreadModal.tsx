@@ -53,7 +53,7 @@ import { machineName, machineStatus, useTargetMachineId } from '@/store/machineS
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { PENDING_NEW_CHAT_KEY } from '@/types/ui.types';
 import { chatService } from '@/services/chatService';
-import { queryKeys } from '@/hooks/queries/queryKeys';
+import { invalidateMachineChatLists } from '@/hooks/queries/chatListCache';
 import { useChatSettings } from '@/hooks/useChatSettings';
 import { useCreateChatMutation } from '@/hooks/queries/useChatQueries';
 import {
@@ -230,13 +230,12 @@ function NewThreadDialog() {
 
   const createChatThread = async (prompt: string, modelId: string, workspaceId: string) => {
     const title = threadTitle(prompt) || 'New Chat';
+    const newChat = await createChat.mutateAsync({
+      machineId: targetMachineId,
+      data: { title, model_id: modelId, workspace_id: workspaceId },
+    });
     if (isRemote) {
       const chatSettings = useChatSettingsStore.getState();
-      const newChat = await chatService.createChat(targetMachineId, {
-        title,
-        model_id: modelId,
-        workspace_id: workspaceId,
-      });
       // Same toolbar default coercion as useMessageActions (remote matches local).
       await chatService.startCompletion({
         prompt,
@@ -262,10 +261,7 @@ function NewThreadDialog() {
       });
       clearDraft();
       // Invalidate so sidebar lists re-sort by last_chat_at.
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.machine.chats(targetMachineId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(targetMachineId) }),
-      ]).catch((err) => console.error('Failed to refresh sidebar after new chat', err));
+      void invalidateMachineChatLists(queryClient, targetMachineId);
       useModelStore.getState().selectModel(newChat.id, modelId);
       useChatSettingsStore.getState().initChatFromDefaults(newChat.id);
       close();
@@ -274,11 +270,6 @@ function NewThreadDialog() {
       return;
     }
 
-    const newChat = await createChat.mutateAsync({
-      title,
-      model_id: modelId,
-      workspace_id: workspaceId,
-    });
     useModelStore.getState().selectModel(newChat.id, modelId);
     useChatSettingsStore.getState().initChatFromDefaults(newChat.id);
     useNewThreadStore.getState().clearDraft();
