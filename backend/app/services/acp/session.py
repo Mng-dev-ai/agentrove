@@ -158,9 +158,7 @@ class AcpSession:
     ) -> None:
         self._handler.prepare_for_prompt()
 
-        prompt_blocks = self._build_prompt_blocks(
-            content, attachments, self._agent_kind
-        )
+        prompt_blocks = self._build_prompt_blocks(content, attachments)
         try:
             await self._conn.prompt(
                 prompt=prompt_blocks,
@@ -178,9 +176,7 @@ class AcpSession:
         content: str,
         attachments: list[dict[str, Any]] | None = None,
     ) -> Literal["injected", "promptRequired"]:
-        prompt_blocks = self._build_prompt_blocks(
-            content, attachments, self._agent_kind
-        )
+        prompt_blocks = self._build_prompt_blocks(content, attachments)
         result = await self._conn.ext_method(
             "session/steering",
             {
@@ -208,7 +204,6 @@ class AcpSession:
         self,
         content: str,
         attachments: list[dict[str, Any]] | None,
-        agent_kind: AgentKind,
     ) -> list[TextContentBlock | ImageContentBlock | EmbeddedResourceContentBlock]:
         prompt_blocks: list[
             TextContentBlock | ImageContentBlock | EmbeddedResourceContentBlock
@@ -217,13 +212,15 @@ class AcpSession:
         ]
         if attachments:
             attachment_note = self._build_attachment_note(
-                attachments, agent_kind, self._workspace_root
+                attachments, self._agent_kind, self._workspace_root
             )
             if attachment_note:
                 prompt_blocks.append(
                     TextContentBlock(type="text", text=attachment_note)
                 )
-            prompt_blocks.extend(self._build_attachment_blocks(attachments, agent_kind))
+            prompt_blocks.extend(
+                self._build_attachment_blocks(attachments, self._agent_kind)
+            )
         return prompt_blocks
 
     @staticmethod
