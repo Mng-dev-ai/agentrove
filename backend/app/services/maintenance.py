@@ -104,11 +104,7 @@ class MaintenanceService:
             if job.wake is not None:
                 job.wake.clear()
             try:
-                result = await job.run()
-                if result.get("error"):
-                    logger.error(
-                        "Maintenance job %s failed: %s", job.name, result["error"]
-                    )
+                await job.run()
             except Exception:
                 logger.exception("Maintenance job %s crashed", job.name)
             # Interval sleep; wake immediately on shutdown or the job's signal.

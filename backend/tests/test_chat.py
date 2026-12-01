@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
-from app.core.deps import get_agent_service, get_queue_service
+from app.core.deps import get_agent_service
 from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
@@ -72,14 +72,6 @@ INACTIVE_STATUS = {
 }
 
 pytestmark = pytest.mark.anyio
-
-
-class QueueServiceOverride:
-    def __init__(self) -> None:
-        self.store = MemoryStore()
-
-    async def __call__(self) -> AsyncIterator[QueueService]:
-        yield QueueService(self.store)
 
 
 class AgentServiceOverride:
@@ -1451,13 +1443,11 @@ async def test_context_usage_for_chat_without_assistant_message(
 
 
 async def test_queue_message_lifecycle(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -1527,20 +1517,18 @@ async def test_queue_message_lifecycle(
 
 
 async def test_queued_message_never_expires(
-    app: FastAPI,
+    endpoint_cache: EndpointCache,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    queue_override = QueueServiceOverride()
-    app.dependency_overrides[get_queue_service] = queue_override
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
     chat = await create_chat_row(db_session, user, workspace)
     queue_url = f"/api/v1/chat/chats/{chat.id}/queue"
-    store = queue_override.store
+    store = endpoint_cache.store
     queue = QueueService(store)
     key = queue._queue_key(str(chat.id))
 
@@ -1570,14 +1558,12 @@ async def test_queued_message_never_expires(
 
 
 async def test_queue_message_endpoint_validates_base_branch_before_queueing(
-    app: FastAPI,
+    endpoint_cache: EndpointCache,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    queue_override = QueueServiceOverride()
-    app.dependency_overrides[get_queue_service] = queue_override
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -1596,7 +1582,7 @@ async def test_queue_message_endpoint_validates_base_branch_before_queueing(
     )
 
     assert invalid_response.status_code == 422
-    assert await QueueService(queue_override.store).get_queue(str(chat.id)) == []
+    assert await QueueService(endpoint_cache.store).get_queue(str(chat.id)) == []
 
     blank_response = await client.post(
         endpoint,
@@ -1605,18 +1591,16 @@ async def test_queue_message_endpoint_validates_base_branch_before_queueing(
     )
 
     assert blank_response.status_code == 201
-    queued = await QueueService(queue_override.store).get_queue(str(chat.id))
+    queued = await QueueService(endpoint_cache.store).get_queue(str(chat.id))
     assert queued[0].base_branch is None
 
 
 async def test_queue_access_is_limited_to_chat_owner(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     owner_headers, owner, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -1669,13 +1653,11 @@ async def test_queue_access_is_limited_to_chat_owner(
 
 
 async def test_send_now_during_reserved_start_cancels_current_turn(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -1707,14 +1689,12 @@ async def test_send_now_during_reserved_start_cancels_current_turn(
 
 
 async def test_idle_send_now_start_failure_keeps_message_queued(
-    app: FastAPI,
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app.dependency_overrides[get_queue_service] = QueueServiceOverride()
     monkeypatch.setattr(runtime_module, "cache_connection", RaisingCacheConnection())
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
