@@ -64,7 +64,7 @@ class SessionRegistry:
         chat_id: str,
         config: AcpSessionConfig,
         workspace_id: UUID,
-    ) -> tuple[ChatSession, bool]:
+    ) -> ChatSession:
         session = self._sessions.get(chat_id)
         fingerprint = self._compute_fingerprint(config)
 
@@ -82,8 +82,7 @@ class SessionRegistry:
             await self._close_session(session)
             session = None
 
-        created = session is None
-        if created:
+        if session is None:
             self._mcp_sessions[config.mcp_session_id] = None
             try:
                 acp_session = await AcpSession.create(config)
@@ -100,9 +99,8 @@ class SessionRegistry:
             self._sessions[chat_id] = session
             self._mcp_sessions[config.mcp_session_id] = session
 
-        assert session is not None
         session.last_used_at = time.monotonic()
-        return session, created
+        return session
 
     @staticmethod
     def _wire_slash_commands(

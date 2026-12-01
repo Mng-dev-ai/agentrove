@@ -155,11 +155,12 @@ class AcpSession:
         self,
         content: str,
         attachments: list[dict[str, Any]] | None = None,
-        agent_kind: AgentKind = AgentKind.CLAUDE,
     ) -> None:
         self._handler.prepare_for_prompt()
 
-        prompt_blocks = self._build_prompt_blocks(content, attachments, agent_kind)
+        prompt_blocks = self._build_prompt_blocks(
+            content, attachments, self._agent_kind
+        )
         try:
             await self._conn.prompt(
                 prompt=prompt_blocks,

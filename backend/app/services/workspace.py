@@ -18,7 +18,7 @@ from app.models.db_models.automation import Automation
 from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
-from app.models.schemas.pagination import PaginatedResponse, PaginationParams
+from app.models.schemas.pagination import PaginatedResponse
 from app.models.schemas.workspace import (
     Workspace as WorkspaceSchema,
     WorkspaceCreate,
@@ -145,7 +145,7 @@ class WorkspaceService(BaseDbService[Workspace]):
             raise
 
     async def get_user_workspaces(
-        self, user: User, pagination: PaginationParams | None = None
+        self, user: User
     ) -> PaginatedResponse[WorkspaceSchema]:
         # Annotates each workspace with chat_count and last_chat_at so the UI
         # can sort by recency in a single round trip.
@@ -174,14 +174,6 @@ class WorkspaceService(BaseDbService[Workspace]):
                 )
             )
 
-            if pagination:
-                count_query = select(func.count(Workspace.id)).filter(*owned)
-                total = (await db.execute(count_query)).scalar() or 0
-                offset = (pagination.page - 1) * pagination.per_page
-                query = query.offset(offset).limit(pagination.per_page)
-            else:
-                total = None
-
             result = await db.execute(query)
             rows = result.all()
             workspace_schemas = []
@@ -202,15 +194,12 @@ class WorkspaceService(BaseDbService[Workspace]):
                 ws.last_chat_at = last_chat_at
                 workspace_schemas.append(ws)
 
-            if total is None:
-                total = len(workspace_schemas)
-
-            page = pagination.page if pagination else 1
-            per_page = pagination.per_page if pagination else total or 1
+            total = len(workspace_schemas)
+            per_page = total or 1
 
             return PaginatedResponse[WorkspaceSchema](
                 items=workspace_schemas,
-                page=page,
+                page=1,
                 per_page=per_page,
                 total=total,
                 pages=math.ceil(total / per_page),

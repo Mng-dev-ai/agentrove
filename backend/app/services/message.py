@@ -19,7 +19,7 @@ from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.schemas.chat import Message as MessageSchema
 from app.models.schemas.pagination import CursorPaginatedResponse
 from app.models.types import MessageAttachmentDict
-from app.services.db import BaseDbService, SessionFactoryType
+from app.services.db import BaseDbService
 from app.services.exceptions import ErrorCode, MessageException
 from app.services.streaming.types import (
     SNAPSHOT_EVENT_KINDS,
@@ -35,9 +35,6 @@ EVENT_REPLAY_PAGE_SIZE = 500
 
 class MessageService(BaseDbService[Message]):
     TERMINAL_SIGNAL_KINDS = ("complete", "cancelled", "error", "queue_processing")
-
-    def __init__(self, session_factory: SessionFactoryType | None = None) -> None:
-        super().__init__(session_factory)
 
     @staticmethod
     def serialize_attachments(
@@ -66,7 +63,6 @@ class MessageService(BaseDbService[Message]):
         role: MessageRole,
         attachments: list[MessageAttachmentDict] | None = None,
         model_id: str | None = None,
-        session_id: str | None = None,
         stream_status: MessageStreamStatus | None = None,
         app_notice: str | None = None,
         message_id: UUID | None = None,
@@ -94,7 +90,6 @@ class MessageService(BaseDbService[Message]):
                 "active_stream_id": None,
                 "role": role,
                 "model_id": model_id,
-                "session_id": session_id,
             }
             if message_id is not None:
                 message_kwargs["id"] = message_id

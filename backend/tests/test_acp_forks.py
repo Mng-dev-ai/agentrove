@@ -316,7 +316,7 @@ async def test_fork_never_outlives_the_worktree_of_a_source_deleted_meanwhile(
     source.last_model_id = "sonnet"
     source.worktree_cwd = await GitService(
         SandboxService(LocalHostProvider(str(repo)))
-    ).create_worktree(str(workspace.sandbox_id), "", str(source.id))
+    ).create_worktree(str(workspace.sandbox_id), str(source.id))
     db_session.add(
         Message(
             chat_id=source.id,
@@ -377,7 +377,7 @@ async def test_fork_leaving_an_inherited_worktree_removes_it_once_unreferenced(
     source = await create_chat_row(db_session, user, workspace, title="Source")
     fork = await create_chat_row(db_session, user, workspace, title="Fork")
     inherited_cwd = await GitService(SandboxService(provider)).create_worktree(
-        str(workspace.sandbox_id), "", str(source.id)
+        str(workspace.sandbox_id), str(source.id)
     )
     source.worktree_cwd = fork.worktree_cwd = inherited_cwd
     fork.forked_from_chat_id = source.id

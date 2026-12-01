@@ -136,7 +136,6 @@ class FakeAcpSession:
         self,
         content: str,
         attachments: list[dict[str, Any]] | None = None,
-        agent_kind: Any = None,
     ) -> None:
         assert self.handler is not None
         self.prompt_calls.append(content)
@@ -1914,7 +1913,7 @@ async def test_sub_thread_worktree_turn_branches_off_the_inherited_worktree(
     )
     parent = await create_chat_row(db_session, user, workspace, title="Lead")
     parent.worktree_cwd = await GitService(SandboxService(provider)).create_worktree(
-        str(workspace.sandbox_id), "", str(parent.id)
+        str(workspace.sandbox_id), str(parent.id)
     )
     await db_session.commit()
     subprocess.run(

@@ -146,7 +146,6 @@ class AgentService:
             base_branch = head.output
         worktree_cwd = await git_service.create_worktree(
             sandbox_id,
-            "",
             str(chat.id),
             base_ref=base_branch,
             user_id=str(chat.user_id),
@@ -252,9 +251,7 @@ class AgentService:
 
         handler = session.handler
         prompt_task = asyncio.create_task(
-            session.send_prompt(
-                user_content, attachments=attachments, agent_kind=agent_kind
-            )
+            session.send_prompt(user_content, attachments=attachments)
         )
 
         try:

@@ -817,8 +817,7 @@ class ChatStreamRuntime:
         message_service: MessageService,
         session_factory: SessionFactoryType,
         session_id_override: str | None = None,
-        before_handoff: Callable[[Message, Message, UUID | None], Awaitable[None]]
-        | None = None,
+        before_handoff: Callable[[Message, Message, UUID | None], Awaitable[None]],
     ) -> None:
         if queued_msg["model_id"] not in MODELS:
             raise AgentException(
@@ -860,8 +859,7 @@ class ChatStreamRuntime:
                 )
                 await db.commit()
             # The client repoints on this event — nothing fallible may follow it.
-            if before_handoff is not None:
-                await before_handoff(user_message, assistant_message, checkpoint_id)
+            await before_handoff(user_message, assistant_message, checkpoint_id)
             cls.start_background_chat(request)
 
     @staticmethod
@@ -1356,7 +1354,7 @@ class ChatStreamRuntime:
                         )
 
                 try:
-                    session, _ = await session_registry.get_or_create(
+                    session = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
                         workspace_id=runtime.chat.workspace_id,
@@ -1386,7 +1384,7 @@ class ChatStreamRuntime:
                         resume=False,
                     )
                     config = replace(config, resume_session_id=None)
-                    session, _ = await session_registry.get_or_create(
+                    session = await session_registry.get_or_create(
                         chat_id=runtime.chat_id,
                         config=config,
                         workspace_id=runtime.chat.workspace_id,

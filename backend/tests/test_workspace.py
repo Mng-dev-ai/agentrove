@@ -604,7 +604,7 @@ async def test_delete_local_workspace_removes_chat_worktrees_but_keeps_repo(
     await db_session.flush()
     git_service = GitService(SandboxService(LocalHostProvider(str(repo))))
     chat.worktree_cwd = await git_service.create_worktree(
-        workspace["sandbox_id"], "", str(chat.id)
+        workspace["sandbox_id"], str(chat.id)
     )
     await db_session.commit()
     assert (repo / chat.worktree_cwd).is_dir()
