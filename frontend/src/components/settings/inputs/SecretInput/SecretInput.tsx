@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Link } from '@/components/ui/primitives/Link/Link';
-import type { HelperTextLink, HelperTextCode } from '@/types/settings.types';
+import type { HelperTextLink } from '@/types/settings.types';
 import styles from './SecretInput.module.scss';
 
 export interface SecretInputProps {
@@ -13,37 +13,28 @@ export interface SecretInputProps {
   onChange: (newValue: string) => void;
   onBlur?: () => void;
   onToggleVisibility: () => void;
-  helperText?: HelperTextLink | HelperTextCode;
+  helperText?: HelperTextLink;
   containerClassName?: string;
   inputClassName?: string;
 }
 
-const renderHelperText = (helperText?: HelperTextLink | HelperTextCode) => {
+const renderHelperText = (helperText?: HelperTextLink) => {
   if (!helperText) return null;
 
-  if ('code' in helperText) {
-    return (
-      <p className={styles.helper}>
-        {helperText.prefix} <code className={styles.code}>{helperText.code}</code>{' '}
-        {helperText.suffix}
-      </p>
-    );
-  } else {
-    return (
-      <p className={styles.helper}>
-        {helperText.prefix}{' '}
-        <Link
-          href={helperText.href}
-          variant="unstyled"
-          target="_blank"
-          rel="noopener noreferrer"
-          className={styles.link}
-        >
-          {helperText.anchorText}
-        </Link>
-      </p>
-    );
-  }
+  return (
+    <p className={styles.helper}>
+      {helperText.prefix}{' '}
+      <Link
+        href={helperText.href}
+        variant="unstyled"
+        target="_blank"
+        rel="noopener noreferrer"
+        className={styles.link}
+      >
+        {helperText.anchorText}
+      </Link>
+    </p>
+  );
 };
 
 export function SecretInput({
