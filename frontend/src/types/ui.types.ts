@@ -127,6 +127,10 @@ export interface SplitViewState {
   editorByChat: Record<string, EditorPaneState>;
   // Which chat owns live openTabs/visibleLayout (save-on-switch).
   currentWorkspaceChatId: string | null;
+  // Chat or channel whose page is mounted now; unlike currentWorkspaceChatId, null off those pages.
+  mountedSurfaceId: string | null;
+  // Owners (chat or channel ids) whose agent browser request was handled this visit.
+  handledPaneRequests: string[];
 }
 
 export interface SplitViewActions {
@@ -151,6 +155,8 @@ export interface SplitViewActions {
   focusTile: (tileId: TileId) => void;
   // Drop deleted chats' workspace/editor/terminal state so localStorage doesn't grow forever.
   cleanupChats: (isForgotten: (chatId: string) => boolean) => void;
+  setMountedSurface: (id: string | null) => void;
+  revealBrowserForAgent: (chatId: string, channelId: string | null) => void;
 }
 
 export interface UIState {

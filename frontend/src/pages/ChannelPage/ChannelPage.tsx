@@ -92,8 +92,13 @@ export function ChannelPage() {
     const ui = useUIStore.getState();
     ui.closeSplitChat();
     ui.loadWorkspace(channelId);
+    ui.setMountedSurface(channelId);
     ui.setLastThread({ kind: 'channel', id: channelId });
-    return () => useUIStore.getState().stashWorkspace();
+    return () => {
+      const ui = useUIStore.getState();
+      ui.stashWorkspace();
+      ui.setMountedSurface(null);
+    };
   }, [channelId]);
 
   const workspaces = useWorkspacesList();

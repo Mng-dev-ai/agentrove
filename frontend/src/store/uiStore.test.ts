@@ -29,6 +29,8 @@ beforeEach(() => {
     layoutsByChat: {},
     editorByChat: {},
     currentWorkspaceChatId: null,
+    mountedSurfaceId: null,
+    handledPaneRequests: [],
     chatTabs: [],
     pendingFileOpen: null,
     fileOpenNonce: 0,
@@ -528,5 +530,157 @@ describe('removeTab', () => {
 
     expect(state().splitChatIds).toEqual(['c3']);
     expect(state().openTabs).toEqual(['agent:primary', 'agent:split-1']);
+  });
+});
+
+describe('revealBrowserForAgent', () => {
+  it('puts the browser beside the primary agent once, keeping focus', () => {
+    state().setMountedSurface('A');
+    useUIStore.setState({
+      openTabs: ['agent:primary', 'editor'],
+      visibleLayout: [['agent:primary', 'editor']],
+      focusedTile: 'editor',
+    });
+
+    state().revealBrowserForAgent('A', null);
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'browser', 'editor']]);
+    expect(state().openTabs).toEqual(['agent:primary', 'editor', 'browser']);
+    expect(state().focusedTile).toBe('editor');
+    expect(state().activeAgentTile).toBe('agent:primary');
+  });
+
+  it('reveals in the primary row of a 2×2 grid', () => {
+    state().setMountedSurface('A');
+    ['B', 'C', 'D'].forEach((id) => state().openChatInSplit(id));
+
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([
+      ['agent:primary', 'browser', 'agent:split-1'],
+      ['agent:split-2', 'agent:split-3'],
+    ]);
+  });
+
+  it("puts a split chat's browser beside its own pane", () => {
+    state().setMountedSurface('A');
+    state().openChatInSplit('B');
+    state().focusTile('agent:primary');
+    useUIStore.setState({ visibleLayout: [['agent:primary', 'agent:split-1', 'editor']] });
+
+    state().revealBrowserForAgent('B', null);
+
+    expect(state().visibleLayout).toEqual([
+      ['agent:primary', 'agent:split-1', 'browser:split-1', 'editor'],
+    ]);
+    expect(state().focusedTile).toBe('agent:primary');
+    expect(state().activeAgentTile).toBe('agent:primary');
+  });
+
+  it('reveals for a member of the mounted channel', () => {
+    state().setMountedSurface('C');
+
+    state().revealBrowserForAgent('M', 'C');
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'browser']]);
+  });
+
+  it('leaves a browser closed after it was found visible', () => {
+    state().setMountedSurface('A');
+    useUIStore.setState({
+      openTabs: ['agent:primary', 'browser'],
+      visibleLayout: [['agent:primary', 'browser']],
+    });
+
+    state().revealBrowserForAgent('A', null);
+    state().removeTab('browser');
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+  });
+
+  it('leaves a revealed browser closed for every member of the channel', () => {
+    state().setMountedSurface('C');
+
+    state().revealBrowserForAgent('M', 'C');
+    state().removeTab('browser');
+    state().revealBrowserForAgent('M', 'C');
+    state().revealBrowserForAgent('N', 'C');
+
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+  });
+
+  it('reveals again after a remount or after the split chat is re-added', () => {
+    state().setMountedSurface('A');
+    state().revealBrowserForAgent('A', null);
+    state().removeTab('browser');
+    state().setMountedSurface(null);
+    state().setMountedSurface('A');
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'browser']]);
+
+    state().openChatInSplit('B');
+    state().revealBrowserForAgent('B', null);
+    state().removeTab('browser:split-1');
+    state().closeSplitChat('B');
+    state().openChatInSplit('B');
+    state().revealBrowserForAgent('B', null);
+
+    expect(state().visibleLayout.flat()).toContain('browser:split-1');
+  });
+
+  it('drops requests it cannot show and queues none', () => {
+    useUIStore.setState({ currentWorkspaceChatId: 'A' });
+    state().setMountedSurface(null);
+    state().revealBrowserForAgent('A', null);
+    state().setMountedSurface('X');
+    state().revealBrowserForAgent('A', null);
+    state().revealBrowserForAgent('M', 'C');
+    state().setMountedSurface('A');
+
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+
+    useUIStore.setState({ openTabs: ['agent:primary', 'editor'] });
+    state().activateTab('editor');
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([['editor']]);
+    expect(state().openTabs).toEqual(['agent:primary', 'editor']);
+
+    state().activateTab('agent:primary');
+    state().openChatInSplit('B');
+    state().setMountedSurface(null);
+    state().revealBrowserForAgent('B', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'agent:split-1']]);
+
+    state().setMountedSurface('A');
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
+    state().revealBrowserForAgent('A', null);
+    state().revealBrowserForAgent('B', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'agent:split-1']]);
+  });
+
+  it('shows a background browser tab without duplicating it', () => {
+    state().setMountedSurface('A');
+    useUIStore.setState({ openTabs: ['agent:primary', 'browser'] });
+
+    state().revealBrowserForAgent('A', null);
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'browser']]);
+    expect(state().openTabs).toEqual(['agent:primary', 'browser']);
+  });
+
+  it('never persists the mounted surface or handled requests', () => {
+    state().setMountedSurface('A');
+    state().revealBrowserForAgent('A', null);
+
+    const persisted = JSON.parse(localStorage.getItem('ui-storage') ?? '{}').state;
+    expect(persisted.visibleLayout).toEqual([['agent:primary', 'browser']]);
+    expect(persisted).not.toHaveProperty('mountedSurfaceId');
+    expect(persisted).not.toHaveProperty('handledPaneRequests');
   });
 });

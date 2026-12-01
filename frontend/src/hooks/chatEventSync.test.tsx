@@ -24,7 +24,11 @@ vi.mock('@/services/chatService', () => ({
 import { useChatEvents } from './useChatEvents';
 import { useRemoteMachineSync } from './useRemoteMachineSync';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { assignChatsToMachine } from '@/store/machineOrigin';
+import {
+  assignChannelsToMachine,
+  assignChatsToMachine,
+  forgetChannelOrigin,
+} from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
@@ -43,6 +47,7 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
   channel_created: false,
   channel_renamed: false,
   slash_commands_updated: false,
+  pane_requested: false,
 };
 
 class FakeEventSource {
@@ -125,6 +130,16 @@ function makeChat(id: string, overrides: Partial<Chat> = {}): Chat {
   };
 }
 
+function paneRequested(id: string, channelId: string | null = null): string {
+  const event: ChatEvent = {
+    kind: 'pane_requested',
+    chat_id: id,
+    channel_id: channelId,
+    view: 'browser',
+  };
+  return JSON.stringify(event);
+}
+
 function streamStarted(id: string): string {
   const event: ChatEvent = {
     kind: 'stream_started',
@@ -166,7 +181,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   queryClient = new QueryClient();
   chatId = `chat-${++chatCount}`;
-  useUIStore.setState({ chatTabs: [] });
+  useUIStore.setState({
+    chatTabs: [],
+    openTabs: ['agent:primary'],
+    visibleLayout: [['agent:primary']],
+    splitChatIds: [],
+    mountedSurfaceId: null,
+    handledPaneRequests: [],
+  });
   useStreamStore.setState({ activeStreamMetadata: [] });
   useMachineStore.setState({
     machines: [MACHINE_ID, OTHER_MACHINE_ID].map((id) => ({
@@ -297,6 +319,17 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(otherMachineKey)).toBe(false);
   });
 
+  it('reveals the browser beside a mounted chat it owns', async () => {
+    origin.own(chatId);
+    useUIStore.getState().setMountedSurface(chatId);
+    const source = await mount(origin);
+
+    source.emit(paneRequested(chatId));
+
+    expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary', 'browser']]);
+    expect(useUIStore.getState().chatTabs).toEqual([]);
+  });
+
   it('logs and ignores malformed JSON', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const source = await mount(origin);
@@ -337,6 +370,37 @@ describe('chat events from a remote origin', () => {
     await waitFor(() => expect(isInvalidated(remote.chatsKey)).toBe(true));
     await waitFor(() => expect(machineStreams).toHaveBeenCalledTimes(2));
     expect(trackedStreams()).toEqual([]);
+  });
+
+  it('drops a pane request for a chat another machine owns', async () => {
+    assignChatsToMachine(OTHER_MACHINE_ID, [chatId]);
+    useUIStore.getState().setMountedSurface(chatId);
+    const source = await mount(remote);
+
+    source.emit(paneRequested(chatId));
+
+    expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary']]);
+  });
+
+  it("claims a channel member's pane request by the channel's machine", async () => {
+    const channelId = `channel-${chatCount}`;
+    assignChannelsToMachine(MACHINE_ID, [{ id: channelId, members: [] }]);
+    const ui = useUIStore.getState();
+    ui.setMountedSurface(channelId);
+    const source = await mount(remote);
+
+    source.emit(paneRequested(chatId, channelId));
+
+    expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary', 'browser']]);
+
+    forgetChannelOrigin(channelId);
+    assignChannelsToMachine(OTHER_MACHINE_ID, [{ id: channelId, members: [] }]);
+    ui.removeTab('browser');
+    ui.setMountedSurface(null);
+    ui.setMountedSurface(channelId);
+    source.emit(paneRequested(chatId, channelId));
+
+    expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary']]);
   });
 });
 
@@ -398,6 +462,9 @@ describe('backend chat event fixture', () => {
         expect(
           isInvalidated(queryKeys.machine.workspaceResources(LOCAL_MACHINE_ID, event.workspace_id)),
         ).toBe(true);
+        break;
+      case 'pane_requested':
+        expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary']]);
         break;
     }
   });
