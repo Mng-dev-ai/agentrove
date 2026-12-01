@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { logger } from '@/utils/logger';
 import { useStreamStore } from '@/store/streamStore';
 import { syncChatStatus } from '@/services/chatStatusSync';
@@ -8,7 +8,6 @@ import { pruneIfStillOrphan } from '@/utils/activeStreams';
 
 interface UseGlobalStreamOptions {
   enabled?: boolean;
-  onPruneComplete?: () => void;
 }
 
 const STREAM_PRUNE_INTERVAL_MS = 5000;
@@ -23,9 +22,7 @@ function isChatBlocked(chatId: string): boolean {
 // Interval reconcile: background sub-threads register metadata without an EventSource,
 // so removeStream never fires for them — prune settled orphans so indicators clear.
 export function useGlobalStream(options?: UseGlobalStreamOptions) {
-  const hasPrunedRef = useRef(false);
   const enabled = options?.enabled ?? true;
-  const onPruneComplete = options?.onPruneComplete;
 
   useEffect(() => {
     if (!enabled) return;
@@ -62,11 +59,6 @@ export function useGlobalStream(options?: UseGlobalStreamOptions) {
       });
 
       await Promise.allSettled(prunePromises);
-
-      if (!hasPrunedRef.current) {
-        hasPrunedRef.current = true;
-        onPruneComplete?.();
-      }
     };
 
     const initialTimeout = setTimeout(pruneStaleStreams, 500);
@@ -77,5 +69,5 @@ export function useGlobalStream(options?: UseGlobalStreamOptions) {
       clearTimeout(initialTimeout);
       clearInterval(intervalId);
     };
-  }, [enabled, onPruneComplete]);
+  }, [enabled]);
 }
