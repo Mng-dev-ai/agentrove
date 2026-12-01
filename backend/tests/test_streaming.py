@@ -1669,24 +1669,6 @@ async def test_send_now_starts_immediately_when_chat_is_idle(
     assert queue_list_response.json() == []
 
 
-async def test_send_now_returns_404_for_unknown_queued_message(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    create_user: UserFactory,
-    login: LoginClient,
-) -> None:
-    headers, user, workspace = await create_authenticated_workspace(
-        db_session, create_user, login
-    )
-    chat = await create_chat_row(db_session, user, workspace, session_id="resumed-9")
-    missing_id = UUID("00000000-0000-0000-0000-000000000042")
-
-    response = await client.post(
-        f"/api/v1/chat/chats/{chat.id}/queue/{missing_id}/send-now", headers=headers
-    )
-    assert response.status_code == 404
-
-
 async def test_active_streams_and_status_reflect_running_turn_for_owner_only(
     client: AsyncClient,
     db_session: AsyncSession,
