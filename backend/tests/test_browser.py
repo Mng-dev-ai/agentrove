@@ -33,10 +33,14 @@ from app.models.db_models.workspace import Workspace
 from app.services.browser import launch
 from app.services.browser import registry as registry_module
 from app.services.browser.control import BrowserError
+from app.services.browser.process import BrowserWorker
 from app.services.browser.registry import BrowserSandbox, browser_registry
 from app.services.exceptions import SandboxException
-from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.docker_provider import LocalDockerProvider
+from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
+from app.services.sandbox_providers.docker_provider import (
+    DOCKER_SANDBOX_CONTAINER_PREFIX,
+    LocalDockerProvider,
+)
 
 from tests.conftest import FakeBrowserWorker, LoginClient, UserFactory
 from tests.helpers import create_authenticated_workspace, create_chat_row
@@ -92,7 +96,9 @@ class BrowserChat:
     @property
     def sandbox(self) -> BrowserSandbox:
         return browser_registry.sandbox(
-            self.workspace.sandbox_id, SandboxProviderType.HOST
+            self.workspace.sandbox_id,
+            SandboxProviderType.HOST,
+            self.workspace.workspace_path,
         )
 
 
@@ -566,9 +572,11 @@ async def test_take_control_during_a_reset_survives_it(
 
 
 async def test_a_terminating_sandbox_never_starts_another_worker(
-    fake_browser: FakeBrowserWorker,
+    fake_browser: FakeBrowserWorker, tmp_path: Path
 ) -> None:
-    sandbox = browser_registry.sandbox("sandbox-closing", SandboxProviderType.HOST)
+    sandbox = browser_registry.sandbox(
+        "sandbox-closing", SandboxProviderType.HOST, str(tmp_path)
+    )
     await sandbox.ensure_worker()
 
     terminating = asyncio.create_task(
@@ -904,7 +912,9 @@ async def test_desktop_start_installs_missing_chromium_once(
 ) -> None:
     monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
     monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
-    other = browser_registry.sandbox("sandbox-other", SandboxProviderType.HOST)
+    other = browser_registry.sandbox(
+        "sandbox-other", SandboxProviderType.HOST, str(tmp_path)
+    )
     browser_socket, task = await open_viewer(setup)
 
     view_visible(browser_socket)
@@ -963,12 +973,16 @@ async def test_shutdown_stops_an_install_and_refuses_new_ones(
 ) -> None:
     monkeypatch.setattr(registry_module.settings, "DESKTOP_MODE", True)
     monkeypatch.setenv("FAKE_BROWSER_CHROMIUM", str(tmp_path / "chromium"))
-    installing = browser_registry.sandbox("sandbox-a", SandboxProviderType.HOST)
+    installing = browser_registry.sandbox(
+        "sandbox-a", SandboxProviderType.HOST, str(tmp_path)
+    )
     start = asyncio.create_task(installing.ensure_worker())
     await wait_until(lambda: any("installer" in e for e in fake_browser.entries()))
 
     await asyncio.wait_for(browser_registry.terminate_all(), 5)
-    later = browser_registry.sandbox("sandbox-b", SandboxProviderType.HOST)
+    later = browser_registry.sandbox(
+        "sandbox-b", SandboxProviderType.HOST, str(tmp_path)
+    )
     with pytest.raises(BrowserError):
         await asyncio.wait_for(later.ensure_worker(), 5)
     await asyncio.gather(start, return_exceptions=True)
@@ -1005,21 +1019,61 @@ def test_spawn_drops_to_appuser_only_as_root(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(launch.shutil, "which", lambda name: "/usr/bin/node")
     monkeypatch.setattr(launch.pwd, "getpwnam", lambda name: object())
     monkeypatch.setattr(launch.os, "geteuid", lambda: 0)
-    as_root = launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
+    as_root = launch.spawn_command(SandboxProviderType.HOST)
 
     def no_user(name: str) -> None:
         raise KeyError(name)
 
     monkeypatch.setattr(launch.pwd, "getpwnam", no_user)
     with pytest.raises(BrowserError) as root_without_user:
-        launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
+        launch.spawn_command(SandboxProviderType.HOST)
     monkeypatch.setattr(launch.os, "geteuid", lambda: 1000)
-    as_user = launch.spawn_command(SandboxProviderType.HOST, "sandbox-x")
+    as_user = launch.spawn_command(SandboxProviderType.HOST)
 
     worker = str(launch.WORKER_SCRIPT)
     assert as_root == ["gosu", "appuser", "/usr/bin/node", worker]
     assert root_without_user.value.code == "browser_unavailable"
     assert as_user == ["/usr/bin/node", worker]
+
+
+async def test_docker_worker_execs_node_without_workdir_or_login_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    argv: list[str] = []
+
+    async def no_docker_cli(*args: str, **kwargs: Any) -> NoReturn:
+        argv.extend(args)
+        raise FileNotFoundError(2, "No such file or directory", "docker")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_docker_cli)
+    provider = SandboxProvider.create_provider(SandboxProviderType.DOCKER)
+    with pytest.raises(BrowserError) as error:
+        await BrowserWorker.spawn(
+            provider,
+            "sandbox-x",
+            launch.spawn_command(SandboxProviderType.DOCKER),
+            env=launch.worker_env(SandboxProviderType.DOCKER),
+            runtime_missing_message="",
+            on_event=lambda _worker, _event: None,
+            on_exit=lambda _worker: None,
+        )
+    await provider.cleanup()
+
+    assert argv == [
+        "docker",
+        "exec",
+        "-i",
+        "-u",
+        "user",
+        "-e",
+        "NODE_PATH=/opt/agentrove-browser/node_modules",
+        "-e",
+        "PLAYWRIGHT_BROWSERS_PATH=/opt/agentrove-browser/ms-playwright",
+        f"{DOCKER_SANDBOX_CONTAINER_PREFIX}sandbox-x",
+        "node",
+        "/tmp/agentrove-browser-worker.cjs",
+    ]
+    assert error.value.message == "docker isn't available to start the browser."
 
 
 def lock_profile(path: Path, target: str) -> Path:

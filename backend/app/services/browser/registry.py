@@ -70,7 +70,7 @@ from app.services.browser.launch import (
     worker_env,
 )
 from app.services.browser.process import BrowserWorker, ChromiumInstaller
-from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
 
 CookiesSuccess = (
     type[BrowserCookiesImportedMessage] | type[BrowserCookiesClearedMessage]
@@ -165,10 +165,12 @@ class BrowserSandbox:
         self,
         sandbox_id: str,
         provider: SandboxProviderType,
+        workspace_path: str,
         installer: ChromiumInstaller,
     ) -> None:
         self.sandbox_id = sandbox_id
         self.provider = provider
+        self.workspace_path = workspace_path
         self.installer = installer
         self.control = BrowserControl(self, on_change=self.broadcast_state)
         self.worker: BrowserWorker | None = None
@@ -413,41 +415,61 @@ class BrowserSandbox:
             return self.worker
 
     async def _launch(self) -> BrowserWorker:
-        command = spawn_command(self.provider, self.sandbox_id)
-        try:
-            profile = await prepare_launch(self.provider, self.sandbox_id)
-        except OSError as error:
-            raise BrowserError(
-                "browser_unavailable", f"The browser profile isn't usable: {error}"
-            ) from None
-        worker = await BrowserWorker.spawn(
-            command,
-            env=worker_env(),
-            runtime_missing_message=RUNTIME_MISSING_MESSAGES[self.provider],
-            on_event=self._on_event,
-            on_exit=self._on_exit,
+        command = spawn_command(self.provider)
+        env = worker_env(self.provider)
+        sandbox_provider = SandboxProvider.create_provider(
+            self.provider, self.workspace_path
         )
         try:
-            if worker.chromium_installer is not None:
-                await self._install_chromium(command, worker.chromium_installer)
-            await worker.request(
-                {
-                    "op": "start",
-                    "profile_dir": profile,
-                    "viewport": self.wanted_viewport.model_dump(),
-                    "chromium_sandbox": self.provider == SandboxProviderType.HOST,
-                    # Only the desktop app's host Chromium runs where a sound device is.
-                    "sound": settings.DESKTOP_MODE
-                    and self.provider == SandboxProviderType.HOST,
-                },
-                timeout=START_TIMEOUT_SECONDS,
+            try:
+                profile = await prepare_launch(
+                    sandbox_provider, self.provider, self.sandbox_id
+                )
+            except OSError as error:
+                raise BrowserError(
+                    "browser_unavailable", f"The browser profile isn't usable: {error}"
+                ) from None
+            worker = await BrowserWorker.spawn(
+                sandbox_provider,
+                self.sandbox_id,
+                command,
+                env=env,
+                runtime_missing_message=RUNTIME_MISSING_MESSAGES[self.provider],
+                on_event=self._on_event,
+                on_exit=self._on_exit,
             )
-        except BaseException:
-            await worker.close()
-            raise
-        return worker
+            try:
+                if worker.chromium_installer is not None:
+                    await self._install_chromium(
+                        sandbox_provider, command, env, worker.chromium_installer
+                    )
+                await worker.request(
+                    {
+                        "op": "start",
+                        "profile_dir": profile,
+                        "viewport": self.wanted_viewport.model_dump(),
+                        "chromium_sandbox": self.provider == SandboxProviderType.HOST,
+                        # Only the desktop app's host Chromium runs where a sound
+                        # device is.
+                        "sound": settings.DESKTOP_MODE
+                        and self.provider == SandboxProviderType.HOST,
+                    },
+                    timeout=START_TIMEOUT_SECONDS,
+                )
+            except BaseException:
+                await worker.close()
+                raise
+            return worker
+        finally:
+            await sandbox_provider.cleanup()
 
-    async def _install_chromium(self, command: list[str], installer: str) -> None:
+    async def _install_chromium(
+        self,
+        sandbox_provider: SandboxProvider,
+        command: list[str],
+        env: dict[str, str],
+        installer: str,
+    ) -> None:
         if not settings.DESKTOP_MODE or self.provider != SandboxProviderType.HOST:
             raise BrowserError(
                 "browser_unavailable", RUNTIME_MISSING_MESSAGES[self.provider]
@@ -456,8 +478,10 @@ class BrowserSandbox:
         self.broadcast_state()
         try:
             await self.installer.install(
+                sandbox_provider,
+                self.sandbox_id,
                 install_command(command, installer),
-                worker_env(),
+                env,
                 self._on_install_progress,
             )
         finally:
@@ -612,11 +636,13 @@ class BrowserRegistry:
         self._sandboxes: dict[str, BrowserSandbox] = {}
         self._installer = ChromiumInstaller()
 
-    def sandbox(self, sandbox_id: str, provider: SandboxProviderType) -> BrowserSandbox:
+    def sandbox(
+        self, sandbox_id: str, provider: SandboxProviderType, workspace_path: str
+    ) -> BrowserSandbox:
         sandbox = self._sandboxes.get(sandbox_id)
         if sandbox is None:
             sandbox = self._sandboxes[sandbox_id] = BrowserSandbox(
-                sandbox_id, provider, self._installer
+                sandbox_id, provider, workspace_path, self._installer
             )
         return sandbox
 

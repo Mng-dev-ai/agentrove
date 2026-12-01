@@ -34,6 +34,7 @@ from app.services.email import email_service
 from app.services.push import PushService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
+from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
@@ -326,7 +327,7 @@ def apns(monkeypatch: pytest.MonkeyPatch) -> FakeApns:
     return fake
 
 
-def spawn_fake_browser(provider: SandboxProviderType, sandbox_id: str) -> list[str]:
+def spawn_fake_browser(provider: SandboxProviderType) -> list[str]:
     return [sys.executable, str(FAKE_BROWSER_SCRIPT)]
 
 
@@ -339,6 +340,10 @@ async def fake_browser(
     monkeypatch.setenv("FAKE_BROWSER_GATE", str(fake.gate_path))
     monkeypatch.setattr(browser_registry_module, "spawn_command", spawn_fake_browser)
     monkeypatch.setattr(LocalDockerProvider, "write_tmp_file", fake.write_tmp_file)
+    # Docker workspaces' fake worker runs on the host too.
+    monkeypatch.setattr(
+        LocalDockerProvider, "spawn_process", LocalHostProvider.spawn_process
+    )
     # terminate_all closes the installer for good, as at backend shutdown.
     monkeypatch.setattr(browser_registry, "_installer", ChromiumInstaller())
     yield fake

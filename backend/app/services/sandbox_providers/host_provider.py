@@ -123,15 +123,16 @@ class LocalHostProvider(SandboxProvider):
         sandbox_id: str,
         command: list[str],
         *,
-        cwd: str,
+        cwd: str | None,
         sandbox_env: dict[str, str],
         runtime_env: dict[str, str],
         user_id: str,
         limit: int,
+        as_agent: bool,
     ) -> asyncio.subprocess.Process:
         # Inherit host env (auth, proxy, TLS, PATH).
         env = dict(os.environ)
-        if sandbox_id and not settings.DESKTOP_MODE:
+        if as_agent and sandbox_id and not settings.DESKTOP_MODE:
             # Web mode: HOME is the per-user agent home, shared by every
             # workspace of the user, so CLI logins/MCP/skills are configured
             # once — not once per workspace.
@@ -143,7 +144,8 @@ class LocalHostProvider(SandboxProvider):
                 env[key] = val.replace(SANDBOX_HOME_DIR, home)
             env["HOME"] = home
         else:
-            # Desktop mode keeps the real host env/HOME so existing auth resolves.
+            # Desktop mode and non-agent processes keep the real host env/HOME,
+            # so existing auth resolves.
             env.update(sandbox_env)
         # Runtime env carries runtime-resolved values (e.g. Codex's CODEX_CONFIG
         # with an absolute instructions path), so it skips the sandbox-path rewrite.
