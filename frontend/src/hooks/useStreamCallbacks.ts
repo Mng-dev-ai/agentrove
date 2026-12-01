@@ -7,6 +7,7 @@ import { notifyStreamComplete } from '@/utils/notifications';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatMachineId } from '@/store/machineOrigin';
 import { markChatViewed } from '@/hooks/queries/useChatQueries';
+import { invalidateMachineChatLists } from '@/hooks/queries/chatListCache';
 import {
   invalidateGitState,
   invalidateWorktreeGitStateIfIdle,
@@ -21,7 +22,6 @@ import type {
   PermissionRequest,
 } from '@/types/chat.types';
 import type { QueueProcessingData, StreamEnvelope, StreamState } from '@/types/stream.types';
-import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { useMessageCache } from '@/hooks/useMessageCache';
 import { streamService } from '@/services/streamService';
 import type { StreamOptions } from '@/services/streamService';
@@ -463,7 +463,7 @@ export function useStreamCallbacks({
 
       // Off-screen completions would leave search stale for up to staleTime.
       queryClient.invalidateQueries({
-        queryKey: queryKeys.machine.chatsSearchAll(LOCAL_MACHINE_ID),
+        queryKey: queryKeys.machine.chatsSearchAll(chatMachineId(targetChatId)),
       });
 
       // Server mutates title/updated_at/context during the turn — refresh even if off-screen.
@@ -524,12 +524,7 @@ export function useStreamCallbacks({
 
       if (chatId) {
         if (currentChat?.parent_chat_id) {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-          });
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID),
-          });
+          void invalidateMachineChatLists(queryClient, chatMachineId(chatId));
         }
         // Aggregation is a post-stream background task — wait before refetch.
         timerIdsRef.current.push(

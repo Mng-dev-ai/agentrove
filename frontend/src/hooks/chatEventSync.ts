@@ -1,8 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  applyCreatedChat,
+  invalidateMachineChatLists,
   invalidateSubThreadListsContaining,
   patchChatInCache,
-} from '@/hooks/queries/useChatQueries';
+} from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
@@ -11,7 +13,7 @@ import { useUIStore } from '@/store/uiStore';
 import { resyncActiveStreams } from '@/utils/activeStreams';
 import { subscribeChatEventsFeed } from '@/utils/chatEventsFeed';
 import { logger } from '@/utils/logger';
-import type { Chat, ChatEvent } from '@/types/chat.types';
+import type { ChatEvent } from '@/types/chat.types';
 import type { ActiveStreamSnapshot } from '@/types/stream.types';
 
 // What a backend (local, or one paired machine) contributes to chat-event handling;
@@ -23,10 +25,6 @@ export interface ChatEventOrigin {
   getActiveStreams: () => Promise<ActiveStreamSnapshot[]>;
   // False drops the event. May first record the event's chat as belonging to this origin.
   claim: (event: ChatEvent) => boolean;
-  applyCreatedChat: (chat: Chat) => void;
-  invalidateChatLists: () => void;
-  // Lists patchChatInCache cannot rename in place.
-  invalidateRenamedChatLists: () => void;
 }
 
 function applyChatEvent(
@@ -66,7 +64,9 @@ function applyChatEvent(
   }
 
   if (parsed.kind === 'chat_created') {
-    origin.applyCreatedChat(parsed.chat);
+    void applyCreatedChat(queryClient, parsed.chat).catch((error) =>
+      logger.error('Chat cache update failed', origin.logContext, error),
+    );
     useUIStore.getState().openChatTab(parsed.chat.id);
     return;
   }
@@ -78,7 +78,6 @@ function applyChatEvent(
       title: parsed.title,
     }));
     invalidateSubThreadListsContaining(queryClient, parsed.chat_id);
-    origin.invalidateRenamedChatLists();
     return;
   }
 
@@ -86,7 +85,7 @@ function applyChatEvent(
     // Out-of-band turns on existing chats skip chat_created — open the tab here.
     useUIStore.getState().openChatTab(parsed.chat_id);
     // Server bumps updated_at — refetch so chats outside loaded pages surface.
-    origin.invalidateChatLists();
+    void invalidateMachineChatLists(queryClient, origin.machineId);
     void queryClient.invalidateQueries({ queryKey: queryKeys.chat(parsed.chat_id) });
     if (parsed.parent_chat_id) {
       void queryClient.invalidateQueries({
@@ -114,7 +113,7 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
     onChatEvent: (event) => applyChatEvent(queryClient, origin, event),
     // Missed events while feed was down — refetch lists/caches and re-register streams.
     onResync: () => {
-      origin.invalidateChatLists();
+      void invalidateMachineChatLists(queryClient, origin.machineId);
       void queryClient.invalidateQueries({ queryKey: queryKeys.chatAll });
       resyncActiveStreams(origin.getActiveStreams, () => cancelled, origin.logContext);
     },

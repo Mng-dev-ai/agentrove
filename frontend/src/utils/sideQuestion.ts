@@ -1,5 +1,5 @@
 import { queryClient } from '@/lib/queryClient';
-import { applyCreatedChat } from '@/hooks/queries/useChatQueries';
+import { applyCreatedChat } from '@/hooks/queries/chatListCache';
 import { chatService } from '@/services/chatService';
 import { ServiceError } from '@/services/base/ServiceError';
 import type { PermissionMode } from '@/store/chatSettingsStore';

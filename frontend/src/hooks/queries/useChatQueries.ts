@@ -1,19 +1,12 @@
 import {
   infiniteQueryOptions,
   keepPreviousData,
-  replaceEqualDeep,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type {
-  UseMutationOptions,
-  UseQueryOptions,
-  InfiniteData,
-  Query,
-  QueryClient,
-} from '@tanstack/react-query';
+import type { UseMutationOptions, UseQueryOptions, QueryClient } from '@tanstack/react-query';
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { retryTransientOnce } from '@/hooks/queries/listLoad';
@@ -24,30 +17,21 @@ import { forgetChat, forgetChatsForMachine } from '@/store/forgetChat';
 import type { ComposerSelection } from '@/store/uiStore';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
-import type { PaginatedChats } from '@/types/api.types';
 import { logger } from '@/utils/logger';
 import { createMutation } from './createMutation';
 import { queryKeys } from './queryKeys';
-import { evictThread } from './threadCache';
+import {
+  GLOBAL_WORKSPACE_SENTINEL,
+  applyCreatedChat,
+  evictThread,
+  invalidateMachineChatLists,
+  patchChatInCache,
+} from './chatListCache';
 
 const CHATS_PER_PAGE = 25;
 const RECENT_CHATS_PER_PAGE = 100;
-const GLOBAL_WORKSPACE_SENTINEL = 'all';
 
 export const MESSAGE_PAGE_SIZE = 20;
-
-// Global infinite chats: key[5]=GLOBAL_WORKSPACE_SENTINEL, key[6]=null (unpinned).
-function isGlobalChatsQuery(query: Query): boolean {
-  const key = query.queryKey;
-  return key.length >= 7 && key[5] === GLOBAL_WORKSPACE_SENTINEL && key[6] === null;
-}
-
-function invalidateMachineChats(queryClient: QueryClient, chatId: string) {
-  const machineId = chatMachineId(chatId);
-  if (machineId !== LOCAL_MACHINE_ID) {
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.chats(machineId) });
-  }
-}
 
 export const infiniteChatsQueryKey = (options?: {
   perPage?: number;
@@ -217,103 +201,6 @@ export const useRateLimitsQuery = (chatId: string) => {
   });
 };
 
-// Shared by create-chat mutation + chat_created SSE. Dedup by id — both paths fire
-// for local creates; second-pass invalidations are intentional (don't suppress).
-export function invalidateSubThreadListsContaining(queryClient: QueryClient, chatId: string): void {
-  const lists = queryClient.getQueriesData<Chat[]>({
-    queryKey: queryKeys.chatAll,
-    predicate: (query) => query.queryKey[2] === 'sub-threads',
-  });
-  for (const [queryKey, subThreads] of lists) {
-    if (subThreads?.some((chat) => chat.id === chatId)) {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    }
-  }
-}
-
-export async function applyCreatedChat(queryClient: QueryClient, newChat: Chat): Promise<void> {
-  queryClient.setQueryData(queryKeys.chat(newChat.id), newChat);
-  queryClient.invalidateQueries({ queryKey: queryKeys.machine.chatsRecent(LOCAL_MACHINE_ID) });
-
-  if (newChat.parent_chat_id) {
-    // Sub-thread create bumps parent updated_at (workspace ordering).
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.subThreads(newChat.parent_chat_id) }),
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-      }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) }),
-    ]);
-    return;
-  }
-
-  invalidateSubThreadListsContaining(queryClient, newChat.id);
-
-  queryClient.setQueriesData<InfiniteData<PaginatedChats>>(
-    {
-      queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-      predicate: isGlobalChatsQuery,
-    },
-    (oldData) => {
-      if (!oldData) return oldData;
-      if (oldData.pages.some((page) => page.items.some((chat) => chat.id === newChat.id))) {
-        return oldData;
-      }
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page, index) =>
-          index === 0 ? { ...page, items: [newChat, ...page.items], total: page.total + 1 } : page,
-        ),
-      };
-    },
-  );
-
-  queryClient.invalidateQueries({
-    queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-    predicate: (query) => !isGlobalChatsQuery(query),
-  });
-
-  queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) });
-}
-
-function patchQueryData<T>(query: Query<T> | undefined, update: (data: T) => T): void {
-  if (!query?.state.data) return;
-  const prev = query.state.data;
-  const next = replaceEqualDeep(prev, update(prev));
-  if (next !== prev) query.setState({ data: next });
-}
-
-// Patch single-chat query + every infinite chats list + recent-chats mention list together.
-export function patchChatInCache(
-  queryClient: QueryClient,
-  chatId: string,
-  patch: (chat: Chat) => Chat,
-) {
-  const cache = queryClient.getQueryCache();
-  patchQueryData(cache.find<Chat>({ queryKey: queryKeys.chat(chatId), exact: true }), patch);
-  for (const [queryKey] of queryClient.getQueriesData<InfiniteData<PaginatedChats>>({
-    queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-  })) {
-    patchQueryData(cache.find<InfiniteData<PaginatedChats>>({ queryKey, exact: true }), (data) => ({
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        items: page.items.map((chat) => (chat.id === chatId ? patch(chat) : chat)),
-      })),
-    }));
-  }
-  patchQueryData(
-    cache.find<PaginatedChats>({
-      queryKey: queryKeys.machine.chatsRecent(LOCAL_MACHINE_ID),
-      exact: true,
-    }),
-    (data) => ({
-      ...data,
-      items: data.items.map((chat) => (chat.id === chatId ? patch(chat) : chat)),
-    }),
-  );
-}
-
 // Optimistic unread clear + server stamp; fire-and-forget (failed stamp resurfaces on refetch).
 export async function markChatViewed(queryClient: QueryClient, chatId: string): Promise<void> {
   patchChatInCache(queryClient, chatId, (chat) =>
@@ -326,13 +213,20 @@ export async function markChatViewed(queryClient: QueryClient, chatId: string): 
     logger.error('Failed to mark chat viewed', 'markChatViewed', error);
     return;
   }
-  // Remote rows live in separate queries the patch above can't reach — refetch
-  // them only after the machine stamp landed, or the refetch would restore the dot.
-  invalidateMachineChats(queryClient, chatId);
+  // Remote pages poll: one fetched before the stamp landed restores the dot over the
+  // patch, so refetch them only after it landed.
+  const machineId = chatMachineId(chatId);
+  if (machineId !== LOCAL_MACHINE_ID) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.machine.chats(machineId) });
+  }
 }
 
-export const useCreateChatMutation = createMutation<Chat, Error, CreateChatRequest>(
-  (data) => chatService.createChat(LOCAL_MACHINE_ID, data),
+export const useCreateChatMutation = createMutation<
+  Chat,
+  Error,
+  { machineId: string; data: CreateChatRequest }
+>(
+  ({ machineId, data }) => chatService.createChat(machineId, data),
   (queryClient, newChat) => applyCreatedChat(queryClient, newChat),
 );
 
@@ -362,45 +256,13 @@ export const useUpdateChatMutation = createMutation<
   (queryClient, updatedChat) => {
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
 
-    queryClient.setQueriesData<InfiniteData<PaginatedChats>>(
-      { queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID) },
-      (oldData) => {
-        if (!oldData) return oldData;
-        return {
-          ...oldData,
-          pages: oldData.pages.map((page) => ({
-            ...page,
-            items: page.items.map((chat) =>
-              chat.id === updatedChat.id
-                ? { ...updatedChat, sub_thread_count: chat.sub_thread_count }
-                : chat,
-            ),
-          })),
-        };
-      },
-    );
-
     // Patch + invalidate, not either alone: the patch renames cached entries instantly,
     // the refetch fixes membership — updated_at bumps can pull in an uncached chat.
-    queryClient.setQueryData<PaginatedChats>(
-      queryKeys.machine.chatsRecent(LOCAL_MACHINE_ID),
-      (oldData) => {
-        if (!oldData) return oldData;
-        return {
-          ...oldData,
-          items: oldData.items.map((chat) =>
-            chat.id === updatedChat.id
-              ? { ...updatedChat, sub_thread_count: chat.sub_thread_count }
-              : chat,
-          ),
-        };
-      },
-    );
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.chatsRecent(LOCAL_MACHINE_ID) });
-
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) });
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.chatsSearchAll(LOCAL_MACHINE_ID) });
-    invalidateMachineChats(queryClient, updatedChat.id);
+    patchChatInCache(queryClient, updatedChat.id, (chat) => ({
+      ...updatedChat,
+      sub_thread_count: chat.sub_thread_count,
+    }));
+    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
 
     if (updatedChat.parent_chat_id) {
       queryClient.invalidateQueries({
@@ -416,11 +278,7 @@ export const usePinChatMutation = createMutation<Chat, Error, { chatId: string; 
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
 
     // Pin changes sort (pinned_at/updated_at) and may move chats into/out of cached pages.
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-    });
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) });
-    invalidateMachineChats(queryClient, updatedChat.id);
+    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
   },
 );
 
@@ -475,14 +333,8 @@ export const useDeleteChatMutation = createMutation<string[], Error, string>(
     queryClient.removeQueries({ queryKey: queryKeys.messages(chatId) });
     queryClient.removeQueries({ queryKey: queryKeys.contextUsage(chatId) });
     queryClient.removeQueries({ queryKey: queryKeys.subThreads(chatId) });
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-    });
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.chatsRecent(LOCAL_MACHINE_ID) });
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) });
-    queryClient.invalidateQueries({ queryKey: queryKeys.machine.chatsSearchAll(LOCAL_MACHINE_ID) });
     // After the last chatMachineId reader: forgetting drops the chat's origin.
-    invalidateMachineChats(queryClient, chatId);
+    void invalidateMachineChatLists(queryClient, chatMachineId(chatId));
     forgetChat(chatId);
   },
 );
@@ -550,18 +402,7 @@ export const useCreateSubThreadMutation = (parentChatId: string) => {
   return useMutation({
     mutationFn: (data: CreateChatRequest) =>
       chatService.createChat(chatMachineId(parentChatId), data),
-    onSuccess: async (newChat) => {
-      queryClient.setQueryData(queryKeys.chat(newChat.id), newChat);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.subThreads(parentChatId) }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-        }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) }),
-      ]);
-      // Remote parent isn't in local infinite query — refresh so sub_thread_count unlocks expand.
-      invalidateMachineChats(queryClient, parentChatId);
-    },
+    onSuccess: (newChat) => applyCreatedChat(queryClient, newChat),
   });
 };
 

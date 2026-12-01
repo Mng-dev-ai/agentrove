@@ -10,7 +10,7 @@ import {
 } from '@tanstack/react-query';
 import { channelService } from '@/services/channelService';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { evictThread } from '@/hooks/queries/threadCache';
+import { evictThread } from '@/hooks/queries/chatListCache';
 import { createMutation } from '@/hooks/queries/createMutation';
 import { listLoadState, retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useChannelStore } from '@/store/channelStore';

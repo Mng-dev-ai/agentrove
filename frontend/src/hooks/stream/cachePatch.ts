@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { patchChatInCache } from '@/hooks/queries/useChatQueries';
+import { patchChatInCache } from '@/hooks/queries/chatListCache';
 import type { ChatEvent, Message } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import { createTurnMessages, insertMessagesById } from '@/hooks/stream/messageUpdates';
