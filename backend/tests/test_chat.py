@@ -44,6 +44,24 @@ from tests.helpers import (
 
 TEST_MODEL_ID = "opencode:google-vertex/claude-sonnet-4-6@default"
 
+TURN_FORM_ROUTES = {
+    "/api/v1/chat/chat": {"prompt", "chat_id", "user_message_id"},
+    "/api/v1/chat/chats/{chat_id}/queue": {"content", "send_now"},
+}
+
+TURN_SETTINGS_FIELDS = {
+    "model_id",
+    "permission_mode",
+    "thinking_mode",
+    "worktree",
+    "base_branch",
+    "fast_mode",
+    "selected_persona_name",
+    "report_to_parent",
+    "inherit_turn_settings",
+    "attached_files",
+}
+
 INACTIVE_STATUS = {
     "has_active_task": False,
     "message_id": None,
@@ -1979,3 +1997,24 @@ async def test_search_messages_reports_truncation_from_chat_cap_and_per_chat_lim
     tail_body = tail_response.json()
     assert tail_body["truncated"] is True
     assert len(tail_body["results"]) == 1
+
+
+async def test_send_and_queue_share_turn_settings_form_fields(app: FastAPI) -> None:
+    spec = app.openapi()
+    shared_fields = []
+    for path, route_fields in TURN_FORM_ROUTES.items():
+        body = spec["paths"][path]["post"]["requestBody"]
+        ref = body["content"]["multipart/form-data"]["schema"]["$ref"]
+        schema = spec["components"]["schemas"][ref.rsplit("/", 1)[1]]
+        assert route_fields <= schema["properties"].keys()
+        shared_fields.append(
+            {
+                name: (prop, name in schema.get("required", []))
+                for name, prop in schema["properties"].items()
+                if name not in route_fields
+            }
+        )
+
+    send_fields, queue_fields = shared_fields
+    assert send_fields.keys() == TURN_SETTINGS_FIELDS
+    assert send_fields == queue_fields
