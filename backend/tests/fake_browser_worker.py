@@ -91,6 +91,8 @@ class FakeBrowser:
             self.aborted.setdefault(request["target"], asyncio.Event()).set()
         if op == "act":
             return await self.act(request)
+        if op == "cookies_add":
+            return await self.add_cookies(request)
         if op == "snapshot":
             return {**self.page_state(), "snapshot": "- button [ref=e1]"}
         if op == "screenshot":
@@ -120,6 +122,17 @@ class FakeBrowser:
             if not await self.hold(request["id"], request["kind"]):
                 raise ActError("cancelled", "The action was cancelled.")
         return {}
+
+    async def add_cookies(self, request: dict[str, Any]) -> dict[str, Any]:
+        names = [cookie["name"] for cookie in request["cookies"]]
+        if "fail" in names:
+            raise ActError(
+                "cookies_failed",
+                "The browser could not apply the cookies; the import may be partial.",
+            )
+        if "hold" in names and not await self.hold(request["id"], "cookies_add"):
+            raise ActError("cancelled", "The action was cancelled.")
+        return {"stored": len(names), "dropped": []}
 
     async def run(self, request: dict[str, Any]) -> None:
         try:

@@ -103,6 +103,7 @@ WS_MSG_DETACH: Final[str] = "detach"
 WS_MSG_REFRESH: Final[str] = "refresh"
 WS_MSG_STATE: Final[str] = "state"
 WS_MSG_ERROR: Final[str] = "error"
+WS_MSG_COOKIES_RESULT: Final[str] = "cookies_result"
 
 WS_CLOSE_AUTH_FAILED: Final[int] = 4001
 WS_CLOSE_SANDBOX_NOT_FOUND: Final[int] = 4004

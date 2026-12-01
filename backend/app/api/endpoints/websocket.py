@@ -2,6 +2,8 @@ import asyncio
 import errno
 import json
 import logging
+import re
+from typing import Any
 
 from fastapi import APIRouter, WebSocket
 from pydantic import TypeAdapter, ValidationError
@@ -26,7 +28,7 @@ from app.core.security import (
     wait_for_websocket_auth,
 )
 from app.models.db_models.user import User
-from app.models.schemas.browser import BrowserClientMessage
+from app.models.schemas.browser import REQUEST_ID_PATTERN, BrowserClientMessage
 from app.services.browser.registry import (
     BrowserSandbox,
     BrowserViewer,
@@ -45,6 +47,13 @@ WS_RECEIVE_TIMEOUT_SECONDS = 30.0
 BROWSER_CLIENT_MESSAGE: TypeAdapter[BrowserClientMessage] = TypeAdapter(
     BrowserClientMessage
 )
+MAX_BROWSER_MESSAGE_BYTES = 2 * 1024 * 1024
+COOKIE_MESSAGE_TYPES = frozenset({"cookies_import", "cookies_clear"})
+TOO_LARGE_ERROR = {"code": "too_large", "message": "The import is larger than 2 MiB."}
+INVALID_COOKIES_ERROR = {
+    "code": "invalid_request",
+    "message": "The import was rejected as invalid. Nothing was applied.",
+}
 
 
 async def _authenticate(
@@ -272,8 +281,31 @@ async def serve_browser(
         text = message.get("text")
         if not isinstance(text, str):
             continue
+        if len(text.encode()) > MAX_BROWSER_MESSAGE_BYTES:
+            viewer.send_cookies_result(None, {"error": TOO_LARGE_ERROR})
+            continue
         try:
             parsed = BROWSER_CLIENT_MESSAGE.validate_json(text)
         except ValidationError:
+            _reject_cookie_request(viewer, text)
             continue
         await sandbox.handle_message(viewer, parsed)
+
+
+def _reject_cookie_request(viewer: BrowserViewer, text: str) -> None:
+    try:
+        request: Any = json.loads(text)
+    except (ValueError, RecursionError):
+        return
+    if (
+        not isinstance(request, dict)
+        or not isinstance(request.get("type"), str)
+        or request["type"] not in COOKIE_MESSAGE_TYPES
+    ):
+        return
+    request_id = request.get("id")
+    if not isinstance(request_id, str) or not re.fullmatch(
+        REQUEST_ID_PATTERN, request_id
+    ):
+        request_id = None
+    viewer.send_cookies_result(request_id, {"error": INVALID_COOKIES_ERROR})
