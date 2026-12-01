@@ -2,7 +2,6 @@ import { memo, useState, useCallback } from 'react';
 import { logger } from '@/utils/logger';
 import { CodeView } from '../code-view/CodeView';
 import type { FileStructure } from '@/types/file-system.types';
-import { useResolvedTheme } from '@/hooks/useResolvedTheme';
 import { sandboxService } from '@/services/sandboxService';
 import { saveBlob } from '@/utils/file';
 import styles from './Editor.module.scss';
@@ -36,7 +35,6 @@ export const Editor = memo(function Editor({
   isRefreshing = false,
   chatId,
 }: EditorProps) {
-  const theme = useResolvedTheme();
   const [isDownloading, setIsDownloading] = useState(false);
 
   const handleDownload = useCallback(async () => {
@@ -64,7 +62,6 @@ export const Editor = memo(function Editor({
         onFileSelect={onFileSelect}
         openFiles={openFiles}
         onCloseFile={onCloseFile}
-        theme={theme}
         sandboxId={sandboxId}
         cwd={worktreeCwd}
         onDownload={handleDownload}
