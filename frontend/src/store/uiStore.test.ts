@@ -684,3 +684,33 @@ describe('revealBrowserForAgent', () => {
     expect(persisted).not.toHaveProperty('handledPaneRequests');
   });
 });
+
+describe('persistence', () => {
+  it('writes version 1 with exactly the partialized keys in order', () => {
+    state().setDiffStyle('split');
+
+    const stored = JSON.parse(localStorage.getItem('ui-storage') ?? 'null');
+    expect(stored.version).toBe(1);
+    expect(Object.keys(stored.state)).toEqual([
+      'theme',
+      'lightTheme',
+      'darkTheme',
+      'sidebarOpen',
+      'sidebarWidth',
+      'sessionPanelOpen',
+      'diffStyle',
+      'codeFontSize',
+      'transcriptWidth',
+      'sidebarFilters',
+      'collapsedSidebarSections',
+      'lastThread',
+      'splitChatIds',
+      'splitSessionPanelChatIds',
+      'openTabs',
+      'visibleLayout',
+      'currentWorkspaceChatId',
+      'editorByChat',
+      'chatTabs',
+    ]);
+  });
+});
