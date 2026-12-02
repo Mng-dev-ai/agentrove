@@ -10,15 +10,13 @@ import type { CookiesRequest, ImportCookie } from './browserInput';
 import {
   count,
   groupByDomain,
+  MAX_COOKIES,
+  MAX_MESSAGE_BYTES,
   parseCookieExport,
   type CookieDomain,
   type SkipReason,
 } from './cookieImport';
 import styles from './CookieImportDialog.module.scss';
-
-// Mirrors the backend's MAX_COOKIES and MAX_BROWSER_MESSAGE_BYTES.
-const MAX_COOKIES = 1000;
-const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
 
 const SKIP_LABELS: Record<SkipReason, string> = {
   expired: 'expired',
@@ -119,9 +117,11 @@ export function CookieImportDialog({ onClose, pending, onSubmit }: CookieImportD
   const importSelected = () => {
     const request: CookiesRequest = { type: 'cookies_import', id: crypto.randomUUID(), cookies };
     if (cookies.length > MAX_COOKIES) {
-      setError('Select at most 1,000 cookies.');
+      setError(`Select at most ${MAX_COOKIES.toLocaleString('en-US')} cookies.`);
     } else if (new TextEncoder().encode(JSON.stringify(request)).length > MAX_MESSAGE_BYTES) {
-      setError('The selected cookies are larger than 2 MiB. Select fewer domains.');
+      setError(
+        `The selected cookies are larger than ${MAX_MESSAGE_BYTES / 1024 / 1024} MiB. Select fewer domains.`,
+      );
     } else {
       void submit(request);
     }
