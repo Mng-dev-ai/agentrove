@@ -55,6 +55,10 @@ jobs:
           jq --arg v "$VERSION" '.version = $v' tauri.conf.json > tmp.json && mv tmp.json tauri.conf.json
           sed -i '' "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
 
+      # tauri-action builds and publishes in one step, so a broken sidecar must fail before it.
+      - name: Smoke-test desktop sidecar
+        uses: ./.github/actions/sidecar-smoke
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v0
         with:
@@ -85,8 +89,4 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           xcrun stapler validate "$APP"
           spctl --assess --type execute --verbose=2 "$APP"
-          SIDECAR="$APP/Contents/Resources/_up_/backend-sidecar"
-          "$SIDECAR/python/bin/python3" -c 'import ssl, pydantic_core, uvloop, watchfiles, sqlalchemy'
-          "$SIDECAR/node/bin/node" -e 'if (new Function("return 42")() !== 42) process.exit(1)'
-          "$SIDECAR/bin/claude" --version
-          test $(find "$SIDECAR" -type f -name 'claude*' -size +100M | wc -l) -eq 1
+          .github/actions/sidecar-smoke/smoke.sh "$APP/Contents/Resources/_up_/backend-sidecar"
