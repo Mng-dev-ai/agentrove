@@ -48,7 +48,7 @@ Facts and rules for changing this repo. Search with `.worktrees/`, `node_modules
 
 ## Checks CI runs
 
-Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/`, `scripts/`, `desktop/requirements*`, `desktop/run_build.mjs`, `desktop/entry.py`, the shared fixtures `frontend/src/test/*.json` or the workflow change). From `backend/`:
+Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/`, `scripts/`, `desktop/requirements*`, `desktop/run_build.mjs`, `desktop/entry.py`, `.github/actions/sidecar-smoke/desktop-pins-changed.sh`, the shared fixtures `frontend/src/test/*.json` or the workflow change). From `backend/`:
 
 - Lint tools only, no project deps: `pip install ruff==0.15.0 mypy types-redis deptry pip-audit`. A venv with project deps gives dozens of unrelated mypy errors; use a throwaway venv with just these.
 - `ruff check . ../mcp-server ../desktop/entry.py`, `ruff format --check . ../mcp-server ../desktop/entry.py`, `mypy app/`, `mypy --config-file pyproject.toml ../mcp-server ../desktop/entry.py`, `deptry . --requirements-files requirements.txt`. `pip-audit -r requirements.lock` is non-blocking.

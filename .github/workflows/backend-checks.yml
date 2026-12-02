@@ -11,6 +11,7 @@ on:
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
       - 'desktop/entry.py'
+      - '.github/actions/sidecar-smoke/desktop-pins-changed.sh'
       - 'frontend/src/test/*.json'
       - '.github/workflows/backend-checks.yml'
   pull_request:
@@ -23,6 +24,7 @@ on:
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
       - 'desktop/entry.py'
+      - '.github/actions/sidecar-smoke/desktop-pins-changed.sh'
       - 'frontend/src/test/*.json'
       - '.github/workflows/backend-checks.yml'
 
