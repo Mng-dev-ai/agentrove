@@ -57,6 +57,17 @@ export interface CookieDomain {
   cookies: ImportCookie[];
 }
 
+export type ImportRequest = Extract<CookiesRequest, { type: 'cookies_import' }>;
+
+// What the dialog asks the pane for: one wire request, or a clear followed by an import.
+export type CookiesAction =
+  | CookiesRequest
+  | {
+      type: 'cookies_replace';
+      clear: Extract<CookiesRequest, { type: 'cookies_clear' }>;
+      import: ImportRequest;
+    };
+
 export interface CookiesOutcome {
   ok: boolean;
   message: string;

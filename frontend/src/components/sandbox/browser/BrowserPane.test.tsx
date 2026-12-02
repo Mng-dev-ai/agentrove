@@ -368,7 +368,7 @@ describe('BrowserPane', () => {
       'one.example this host only · 1',
     ]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use another export' }));
     pasteCookies(['one.example', 'a'], ['two.example', 'b']);
     expect(checked()).toEqual([]);
   });
@@ -401,6 +401,64 @@ describe('BrowserPane', () => {
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith('Connection lost; the import may be partial.'),
     );
+  });
+
+  it('keeps hidden selections while Select all acts on the searched rows only', async () => {
+    const ws = await connect({ cookie_import: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    pasteCookies(
+      ['alpha.example', 'sid'],
+      ['beta.example', 'token'],
+      ['gamma.example', 'token2'],
+      ['delta.example', 'other'],
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'alpha.example this host only · 1' }));
+
+    fireEvent.change(screen.getByLabelText('Search cookies'), { target: { value: ' TOKEN ' } });
+    expect(screen.queryByText('alpha.example')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 3 cookies' }));
+
+    const sent = sentImport(ws) as unknown as { cookies: { name: string }[] };
+    expect(sent.cookies.map((cookie) => cookie.name).sort()).toEqual(['sid', 'token', 'token2']);
+  });
+
+  it('replaces cookies by clearing first and importing only after the clear succeeds', async () => {
+    const ws = await connect({ cookie_import: true });
+    const types = () => ws.sentMessages().map((sent) => (sent as { type: string }).type);
+    const replace = () => {
+      pasteCookies(['one.example', 'a']);
+      fireEvent.click(screen.getByRole('radio', { name: 'Replace all' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Replace with 1 cookie' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Replace cookies' }));
+      const clears = ws
+        .sentMessages()
+        .filter((sent) => (sent as { type: string }).type === 'cookies_clear');
+      return (clears[clears.length - 1] as { id: string }).id;
+    };
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    const clearId = replace();
+    expect(types()).not.toContain('cookies_import');
+    act(() => ws.message({ type: 'cookies_result', id: clearId }));
+    await waitFor(() => expect(sentImport(ws)).toBeTruthy());
+    act(() =>
+      ws.message({ type: 'cookies_result', id: sentImport(ws).id, stored: 1, dropped: [] }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    ws.send.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Import cookies' }));
+    const failedId = replace();
+    act(() =>
+      ws.message({
+        type: 'cookies_result',
+        id: failedId,
+        error: { code: 'browser_unavailable', message: 'The browser is not running.' },
+      }),
+    );
+    expect(await screen.findByText('The browser is not running.')).toBeTruthy();
+    expect(types()).not.toContain('cookies_import');
   });
 
   it('does not forward a keydown that an app shortcut already handled', async () => {
