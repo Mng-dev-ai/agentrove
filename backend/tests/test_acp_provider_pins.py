@@ -16,6 +16,9 @@ DOCKERFILES = ("backend/Dockerfile", "sandbox/docker/Dockerfile")
 DESKTOP_BUILD = "desktop/run_build.mjs"
 PLAYWRIGHT_PIN = REPO_ROOT / "scripts" / "playwright.env"
 BROWSER_SMOKE = ".github/actions/docker-smoke/smoke-browser.cjs"
+DESKTOP_PINS_CHANGED = (
+    REPO_ROOT / ".github/actions/sidecar-smoke/desktop-pins-changed.sh"
+)
 # Manifest key -> the text every consumer writes directly before that version.
 PIN_PREFIXES = {
     "CLAUDE_CODE_VERSION": "@anthropic-ai/claude-code@",
@@ -131,3 +134,28 @@ def test_bump_script_fails_when_the_manifest_lacks_a_key(tmp_path: Path) -> None
     assert result.returncode != 0
     assert "has no GROK_VERSION pin" in result.stderr
     assert manifest.read_text() == without_grok
+
+
+@pytest.mark.parametrize("key", PIN_PREFIXES)
+def test_desktop_pin_detection_reports_exactly_the_desktop_keys(
+    tmp_path: Path, key: str
+) -> None:
+    manifest = tmp_path / "scripts" / MANIFEST.name
+    manifest.parent.mkdir()
+    shutil.copy(MANIFEST, manifest)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    manifest.write_text(
+        re.sub(rf"(?m)^{key}=.*$", f"{key}=0.0.0-bumped", manifest.read_text())
+    )
+
+    result = subprocess.run(
+        ["bash", DESKTOP_PINS_CHANGED],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+    assert result.stdout == f"{str(key in DESKTOP_KEYS).lower()}\n"
