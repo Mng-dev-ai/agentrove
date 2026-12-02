@@ -155,6 +155,8 @@ async def serve_terminal(
                 return True
             continue
 
+        if message.get("type") == "websocket.disconnect":
+            return True
         if not await device_session.is_active():
             return False
 
