@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useQuery, useQueries, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueries, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { chatService } from '@/services/chatService';
 import { instanceService } from '@/services/instanceService';
 import { queryKeys } from '@/hooks/queries/queryKeys';
@@ -14,7 +14,12 @@ import {
   useMachineStore,
   useOnlineRemoteMachineIds,
 } from '@/store/machineStore';
-import { LOCAL_MACHINE_ID, type UploadLimits } from '@/types/machine.types';
+import {
+  LOCAL_MACHINE_ID,
+  type InstanceInfo,
+  type MachineCapability,
+  type UploadLimits,
+} from '@/types/machine.types';
 import { DEFAULT_UPLOAD_LIMITS, uploadLimitsFromInstance } from '@/utils/fileTypes';
 import type { Workspace } from '@/types/workspace.types';
 import type { UserSettings } from '@/types/user.types';
@@ -90,17 +95,48 @@ export const useMachinesSettingsList = <K extends SettingsListKey>(key: K, empty
   return { machineOptions, machineName, machineId, filter, items, load };
 };
 
+const instanceQuery = (machineId: string) => ({
+  queryKey: queryKeys.machine.instance(machineId),
+  queryFn: () => instanceService.getInstance(machineId),
+  staleTime: 30_000,
+});
+
 export const useUploadLimits = (machineId: string): UploadLimits => {
   const online = useMachineOnline(machineId);
   const { data } = useQuery({
-    queryKey: queryKeys.machine.instance(machineId),
-    queryFn: () => instanceService.getInstance(machineId),
+    ...instanceQuery(machineId),
     select: uploadLimitsFromInstance,
     enabled: online,
-    staleTime: 30_000,
   });
   return data ?? DEFAULT_UPLOAD_LIMITS;
 };
+
+// undefined: unknown, including older machines whose /instance has no capabilities.
+const hasCapability = (instance: InstanceInfo | undefined, capability: MachineCapability) =>
+  instance?.capabilities?.includes(capability);
+
+export const useMachineCapability = (
+  machineId: string,
+  capability: MachineCapability,
+): boolean | undefined => {
+  const online = useMachineOnline(machineId);
+  const { data } = useQuery({
+    ...instanceQuery(machineId),
+    select: (instance: InstanceInfo) => hasCapability(instance, capability),
+    enabled: online,
+  });
+  return data;
+};
+
+export const cachedMachineCapability = (
+  queryClient: QueryClient,
+  machineId: string,
+  capability: MachineCapability,
+): boolean | undefined =>
+  hasCapability(
+    queryClient.getQueryData<InstanceInfo>(queryKeys.machine.instance(machineId)),
+    capability,
+  );
 
 export const useMachineActiveStreamsQuery = (machineId: string, enabled: boolean) => {
   const online = useMachineOnline(machineId);

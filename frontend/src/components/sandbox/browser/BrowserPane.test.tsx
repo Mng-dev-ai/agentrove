@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instanceService } from '@/services/instanceService';
+import type { InstanceInfo } from '@/types/machine.types';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
 
@@ -17,6 +20,8 @@ const SERVER_STATE: BrowserServerState = {
   dialog: null,
   error: null,
 };
+
+const UPDATE_MESSAGE = 'Browser not available on this machine. Update Agentrove there.';
 
 const LATER = Math.floor(Date.now() / 1000) + 86_400;
 
@@ -91,8 +96,17 @@ class FakeWebSocket {
   }
 }
 
+function renderPane(instance: InstanceInfo = { instance_id: 'instance-1' }) {
+  vi.spyOn(instanceService, 'getInstance').mockResolvedValue(instance);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserPane sandboxId="sandbox-1" isVisible />
+    </QueryClientProvider>,
+  );
+}
+
 async function connect(state: Partial<BrowserServerState> = {}): Promise<FakeWebSocket> {
-  render(<BrowserPane sandboxId="sandbox-1" isVisible />);
+  renderPane();
   await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
   const ws = FakeWebSocket.instances[0]!;
   act(() => {
@@ -137,6 +151,7 @@ describe('BrowserPane', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('takes control from the agent and releases it once the state says user', async () => {
@@ -176,6 +191,33 @@ describe('BrowserPane', () => {
     expect(screen.getByText('Browser disconnected')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  });
+
+  it('asks to update a machine without capabilities whose socket closes before any state', async () => {
+    renderPane({ instance_id: 'instance-1' });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    await act(async () => {});
+    act(() => FakeWebSocket.instances[0]!.serverClose(1006));
+
+    expect(screen.getByText(UPDATE_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('reports a pre-state close on a browser-capable machine as a disconnect', async () => {
+    renderPane({ instance_id: 'instance-1', capabilities: ['workspace_browser'] });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    act(() => FakeWebSocket.instances[0]!.serverClose(1006));
+
+    expect(await screen.findByText('Browser disconnected')).toBeTruthy();
+    expect(screen.queryByText(UPDATE_MESSAGE)).toBeNull();
+  });
+
+  it('shows an unsupported machine with no socket left open', async () => {
+    renderPane({ instance_id: 'instance-1', capabilities: ['channel_member_turn'] });
+
+    expect(await screen.findByText(UPDATE_MESSAGE)).toBeTruthy();
+    expect(FakeWebSocket.instances.every((ws) => ws.readyState === 3)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('shows the first-use download, then its failure with a Retry that sends the view', async () => {
