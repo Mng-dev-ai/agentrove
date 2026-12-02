@@ -386,18 +386,10 @@ class APIClient {
     });
 
     if (response.status === 401 && !isRetry) {
-      if (this.auth.canRefresh()) {
-        try {
-          await this.refreshTokenIfNeeded(token);
-          return this.getBlob(endpoint, signal, true);
-        } catch (error) {
-          if (shouldInvalidateSession(error)) {
-            this.auth.onSessionExpired();
-            throw new Error('Session expired');
-          }
-          throw error;
-        }
+      if (await this.recoverFromUnauthorized(token)) {
+        return this.getBlob(endpoint, signal, true);
       }
+      throw new Error('Session expired');
     }
 
     if (!response.ok) {

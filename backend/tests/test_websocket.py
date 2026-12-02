@@ -10,7 +10,6 @@ import pytest_asyncio
 from fastapi import WebSocket
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.websockets import WebSocketDisconnect
 
 from app.api.endpoints import websocket as websocket_endpoint
 from app.constants import (
@@ -68,14 +67,19 @@ class LiveFakeWebSocket:
         self._close_error = close_error
         # A NAT/network-dead peer: sends fail, but no disconnect frame arrives.
         self.dead = False
+        self._disconnected = False
 
     async def accept(self) -> None:
         self.accepted = True
 
     async def receive(self) -> dict[str, Any]:
+        if self._disconnected:
+            raise RuntimeError(
+                'Cannot call "receive" once a disconnect message has been received.'
+            )
         frame = await self._frames.get()
-        if "__disconnect__" in frame:
-            raise WebSocketDisconnect()
+        if frame.get("type") == "websocket.disconnect":
+            self._disconnected = True
         return frame
 
     async def send_text(self, payload: str) -> None:
@@ -99,7 +103,7 @@ class LiveFakeWebSocket:
         self._frames.put_nowait(frame)
 
     def push_disconnect(self) -> None:
-        self._frames.put_nowait({"__disconnect__": True})
+        self._frames.put_nowait({"type": "websocket.disconnect", "code": 1000})
 
     def drained(self) -> bool:
         return self._frames.empty()
@@ -719,7 +723,7 @@ async def test_terminal_websocket_ignores_malformed_frames_and_handles_disconnec
     login: LoginClient,
     pty_provider: FakePtySandboxProvider,
 ) -> None:
-    # Bad control frames skipped; WebSocketDisconnect + failing close handled.
+    # Bad control frames skipped; disconnect frame + failing close handled.
     headers, _user, workspace = await create_authenticated_workspace(
         db_session,
         create_user,
@@ -785,7 +789,7 @@ async def test_terminal_websocket_pty_exit_drops_session_and_reconnect_starts_fr
     await wait_until(lambda: websocket.close_code is not None)
 
     # The endpoint loop is still parked on receive() — the fake close doesn't
-    # raise WebSocketDisconnect like a real socket would. Unpark it.
+    # deliver the disconnect frame a real socket would. Unpark it.
     websocket.push_disconnect()
     await asyncio.wait_for(task, timeout=5.0)
 

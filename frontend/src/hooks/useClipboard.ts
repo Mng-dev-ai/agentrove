@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { MessageAttachment } from '@/types/chat.types';
 import { rememberCopiedAttachments } from '@/utils/copiedAttachments';
 import { logger } from '@/utils/logger';
-import { extractAssistantText } from '@/utils/stream';
+import { PROMPT_SUGGESTIONS_RE } from '@/utils/stream';
 
 interface UseClipboardParams {
   chatId: string | undefined;
@@ -25,7 +25,7 @@ export function useClipboard({ chatId }: UseClipboardParams): UseClipboardResult
   const handleCopy = useCallback(
     async (content: string, id: string, attachments?: MessageAttachment[]) => {
       try {
-        const textToCopy = extractAssistantText(content) || content;
+        const textToCopy = content.replace(PROMPT_SUGGESTIONS_RE, '').trimEnd() || content;
         await navigator.clipboard.writeText(textToCopy);
         rememberCopiedAttachments(textToCopy, attachments ?? [], chatId);
         setCopiedMessageId(id);

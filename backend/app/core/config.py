@@ -182,16 +182,6 @@ class Settings(BaseSettings):
 
     HOST_SANDBOX_BASE_DIR: str | None = None
 
-    @field_validator("HOST_SANDBOX_BASE_DIR", mode="before")
-    @classmethod
-    def set_host_sandbox_base_dir(
-        cls, v: str | None, info: ValidationInfo
-    ) -> str | None:
-        if v:
-            return v
-        storage_path = info.data.get("STORAGE_PATH", DEFAULT_STORAGE_PATH)
-        return f"{storage_path.rstrip('/')}/host-sandboxes"
-
     def get_host_sandbox_base_dir(self) -> str:
         if self.HOST_SANDBOX_BASE_DIR:
             return self.HOST_SANDBOX_BASE_DIR

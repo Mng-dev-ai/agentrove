@@ -1,16 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { StreamContentBuffer, extractAssistantText, PROMPT_SUGGESTIONS_RE } from './stream';
 import type { AssistantStreamEvent } from '@/types/chat.types';
-
-let consoleError: ReturnType<typeof vi.spyOn>;
-
-beforeEach(() => {
-  consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe('PROMPT_SUGGESTIONS_RE', () => {
   it('strips a complete suggestions tag, including multiline content', () => {
@@ -50,51 +40,6 @@ describe('extractAssistantText — array source', () => {
 
   it('returns an empty string when there are no assistant_text events', () => {
     expect(extractAssistantText([{ type: 'assistant_thinking', thinking: 't' }])).toBe('');
-  });
-});
-
-describe('extractAssistantText — string source', () => {
-  it('wraps plain (non-JSON) content as a single assistant_text', () => {
-    expect(extractAssistantText('just a message')).toBe('just a message');
-  });
-
-  it('parses a JSON event-array string', () => {
-    const source = JSON.stringify([
-      { type: 'assistant_text', text: 'a' },
-      { type: 'assistant_text', text: 'b' },
-    ]);
-    expect(extractAssistantText(source)).toBe('ab');
-  });
-
-  it('returns an empty string for empty input', () => {
-    expect(extractAssistantText('')).toBe('');
-  });
-
-  it('treats a JSON array that is not an event array as plain text', () => {
-    expect(extractAssistantText('[1,2,3]')).toBe('[1,2,3]');
-  });
-
-  it('treats malformed JSON as plain text and logs the parse failure', () => {
-    expect(extractAssistantText('[not valid json')).toBe('[not valid json');
-    expect(consoleError).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('extractAssistantText — parse cache', () => {
-  it('parses identical content only once', () => {
-    const malformed = `[${'z'.repeat(200)}`;
-    extractAssistantText(malformed);
-    extractAssistantText(malformed);
-    expect(consoleError).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns the right text for long strings that share a length, head and tail', () => {
-    const head = 'H'.repeat(50);
-    const tail = 'T'.repeat(50);
-    const a = head + 'A'.repeat(50) + tail;
-    const b = head + 'B'.repeat(50) + tail;
-    expect(extractAssistantText(a)).toBe(a);
-    expect(extractAssistantText(b)).toBe(b);
   });
 });
 

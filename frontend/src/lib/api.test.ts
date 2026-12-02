@@ -147,6 +147,13 @@ describe('APIClient 401 handling', () => {
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
   });
 
+  it('tears down the session on a blob 401 with no refresh token', async () => {
+    fetchMock.mockResolvedValueOnce(json({ message: 'unauth' }, 401));
+
+    await expect(apiClient.getBlob('/file')).rejects.toThrow('Session expired');
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
   it('tears down the session when the refresh itself returns 401', async () => {
     await signIn('access', 'refresh-tok');
     fetchMock
