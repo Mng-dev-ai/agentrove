@@ -1,0 +1,22 @@
+name: Desktop sidecar smoke test
+description: Builds the macOS desktop sidecar twice (fresh, then stamp-cached as the release bundles it) and smoke-tests a dereferenced copy, as Tauri bundles it. Callers check out the repo and set up Node.
+
+runs:
+  using: composite
+  steps:
+    - name: Build sidecar
+      shell: bash
+      run: node desktop/run_build.mjs
+
+    - name: Rebuild sidecar from its stamps
+      shell: bash
+      run: node desktop/run_build.mjs
+
+    - name: Smoke-test a dereferenced copy
+      shell: bash
+      run: |
+        copy="$RUNNER_TEMP/backend-sidecar"
+        rm -rf "$copy"
+        cp -RL frontend/backend-sidecar "$copy"
+        "$GITHUB_ACTION_PATH/smoke.sh" "$copy"
+        rm -rf "$copy"

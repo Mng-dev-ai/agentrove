@@ -1,0 +1,60 @@
+name: Desktop Sidecar Smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'scripts/playwright.env'
+      - 'scripts/acp-providers.env'
+      - 'backend/requirements-core.txt'
+      - '.github/actions/sidecar-smoke/**'
+      - '.github/workflows/desktop-sidecar-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect sidecar changes
+    # The bump workflow already smoked this tree before opening its PR.
+    if: github.head_ref != 'bot/bump-acp-providers'
+    runs-on: ubuntu-latest
+    outputs:
+      sidecar: ${{ steps.changes.outputs.sidecar }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # The manifest also pins CLIs the sidecar does not bundle; only its desktop pins need a macOS build.
+      - name: Detect sidecar changes
+        id: changes
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- desktop scripts/playwright.env backend/requirements-core.txt .github/actions/sidecar-smoke .github/workflows/desktop-sidecar-smoke.yml; then
+            sidecar=$(.github/actions/sidecar-smoke/desktop-pins-changed.sh HEAD^1 HEAD)
+          else
+            sidecar=true
+          fi
+          echo "sidecar=$sidecar" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: Build and Smoke-test Sidecar
+    needs: changes
+    if: needs.changes.outputs.sidecar == 'true'
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: ./.github/actions/sidecar-smoke

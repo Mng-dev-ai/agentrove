@@ -48,7 +48,7 @@ Facts and rules for changing this repo. Search with `.worktrees/`, `node_modules
 
 ## Checks CI runs
 
-Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/`, `scripts/`, `desktop/requirements*`, `desktop/run_build.mjs`, `desktop/entry.py`, the shared fixtures `frontend/src/test/*.json` or the workflow change). From `backend/`:
+Backend (`.github/workflows/backend-checks.yml`, Python 3.12, runs when `backend/`, `mcp-server/`, `sandbox/`, `scripts/`, `desktop/requirements*`, `desktop/run_build.mjs`, `desktop/entry.py`, `.github/actions/sidecar-smoke/desktop-pins-changed.sh`, the shared fixtures `frontend/src/test/*.json` or the workflow change). From `backend/`:
 
 - Lint tools only, no project deps: `pip install ruff==0.15.0 mypy types-redis deptry pip-audit`. A venv with project deps gives dozens of unrelated mypy errors; use a throwaway venv with just these.
 - `ruff check . ../mcp-server ../desktop/entry.py`, `ruff format --check . ../mcp-server ../desktop/entry.py`, `mypy app/`, `mypy --config-file pyproject.toml ../mcp-server ../desktop/entry.py`, `deptry . --requirements-files requirements.txt`. `pip-audit -r requirements.lock` is non-blocking.
@@ -67,11 +67,13 @@ Frontend (`.github/workflows/frontend-checks.yml`, Node 20, runs when `frontend/
 
 Desktop (`.github/workflows/desktop-checks.yml`, macos-latest, runs when `frontend/src-tauri/`, `rust-toolchain.toml` or the workflow change): creates empty `frontend/dist` and `frontend/backend-sidecar` (tauri-build needs `frontendDist` and bundle resources at compile time; `beforeBuildCommand` is never run), then `cargo test --locked` in `frontend/src-tauri`. Its rust-cache key (`desktop-pr-check-…`) is separate from the release cache and saved only from `main`.
 
+Desktop Sidecar Smoke (`.github/workflows/desktop-sidecar-smoke.yml`, runs when `desktop/`, `scripts/playwright.env`, `scripts/acp-providers.env`, `backend/requirements-core.txt`, `.github/actions/sidecar-smoke/` or the workflow change): an ubuntu job skips the macOS job when `scripts/acp-providers.env` is the only such file changed and none of its three desktop pins changed (`.github/actions/sidecar-smoke/desktop-pins-changed.sh`, the only place besides `run_build.mjs` naming them). The macOS job runs `.github/actions/sidecar-smoke/`: `node desktop/run_build.mjs` twice (fresh, then stamp-cached), then `smoke.sh` on a `cp -RL` copy, as Tauri bundles it: bundled Python imports, `node`, `npm`, `npx`, `rg` and `bin/claude --version`, exactly one `claude*` file over 100M, an ACP `initialize` answered by `bin/claude-agent-acp` and `bin/codex-acp`, and `agentrove-backend` answering `/api/v1/readyz` on temp data with a temp `HOME`. The job is skipped on `bot/bump-acp-providers`: the daily bump workflow's `bump` job (bump, catalog, Docker Smoke) uploads the bumped manifest and catalog as one artifact, its macOS `sidecar-smoke` job runs the same action on that artifact when a desktop pin changed, and `open-pr` commits the artifact only after that job passed or was skipped.
+
 PR checks do not run while the PR conflicts with `main`.
 
 ## Desktop / release
 
-- `.github/workflows/desktop-release.yml` runs on `v*` tags and `workflow_dispatch` on macOS; `validate_only=true` builds, signs and notarizes without publishing.
+- `.github/workflows/desktop-release.yml` runs on `v*` tags and `workflow_dispatch` on macOS; `validate_only=true` builds, signs and notarizes without publishing. Every run smokes the sidecar (`.github/actions/sidecar-smoke/`) before `tauri-action`, which builds and publishes in one step; validate-only also runs `smoke.sh` on the sidecar inside the notarized `.app`.
 - The Desktop PR check compiles the Tauri Rust (`frontend/src-tauri`, toolchain in `rust-toolchain.toml`) in the dev profile and runs its tests. The validate-only run remains the proof for the release build, bundling, signing and notarization: `gh workflow run desktop-release.yml --ref <branch> -f validate_only=true`.
 - `desktop/run_build.mjs` pins the bundled Python, Node and ripgrep versions, reads the claude-agent-acp, Claude Code and codex-acp pins from `scripts/acp-providers.env` and the Playwright pin from `scripts/playwright.env`, and supports macOS arm64/x64 only. Tauri bundles `frontend/backend-sidecar/` as a resource.
 - Tauri's resource copy turns symlinks and hardlinks into full files. After changing what `run_build.mjs` installs, list the release tarball (`tar -tzv`) for duplicated large binaries.
