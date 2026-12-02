@@ -1,11 +1,13 @@
 import type { CookiesRequest, ImportCookie } from './browserInput';
 import type { CookiesResultMessage } from './browserReducer';
 
-// The backend's ImportCookie limits (backend/app/models/schemas/browser.py).
-const LAST_COOKIE_EXPIRY = 253402300799;
-const MAX_COOKIE_BYTES = 4096;
-const MAX_DOMAIN_LENGTH = 253;
-const MAX_PATH_LENGTH = 1024;
+// The backend's limits; frontend/src/test/cookieImport.json pins both sides.
+export const MAX_COOKIES = 1000;
+export const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+export const LAST_COOKIE_EXPIRY = 253402300799;
+export const MAX_COOKIE_BYTES = 4096;
+export const MAX_DOMAIN_LENGTH = 253;
+export const MAX_PATH_LENGTH = 1024;
 const DOMAIN_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 // The backend's JSON decoder rejects the whole frame on an unpaired surrogate.
 const LONE_SURROGATE = /\p{Cs}/u;
@@ -38,7 +40,7 @@ const SAME_SITE = new Map<string, ImportCookie['sameSite']>([
 const HTTP_ONLY_PREFIX = '#HttpOnly_';
 
 // The server already said nothing was applied for these.
-const NOTHING_APPLIED_CODES = new Set(['invalid_request', 'too_large']);
+export const NOTHING_APPLIED_CODES = new Set(['invalid_request', 'too_large']);
 
 const UNSUPPORTED_EXPORT = "This isn't a supported cookie export.";
 const STORAGE_STATE =

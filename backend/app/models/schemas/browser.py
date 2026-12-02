@@ -14,6 +14,7 @@ REQUEST_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 COOKIE_DOMAIN_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 MAX_COOKIE_DOMAIN_LENGTH = 253
 MAX_COOKIE_BYTES = 4096
+MAX_COOKIE_PATH_LENGTH = 1024
 MAX_COOKIES = 1000
 LAST_COOKIE_EXPIRY = 253402300799
 BROWSER_CONTROL_ACTIONS: frozenset[str] = frozenset(
@@ -212,7 +213,9 @@ class ImportCookie(BaseModel):
     name: Annotated[CookieText, Field(min_length=1)]
     value: CookieText
     domain: Annotated[str, AfterValidator(check_cookie_domain)]
-    path: Annotated[str, Field(pattern=r"^/[^\x00-\x1f\x7f]*$", max_length=1024)]
+    path: Annotated[
+        str, Field(pattern=r"^/[^\x00-\x1f\x7f]*$", max_length=MAX_COOKIE_PATH_LENGTH)
+    ]
     expires: Annotated[float, Field(gt=0, le=LAST_COOKIE_EXPIRY)] | None = None
     httpOnly: bool
     secure: bool

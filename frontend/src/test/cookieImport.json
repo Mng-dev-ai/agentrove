@@ -1,0 +1,362 @@
+{
+  "limits": {
+    "maxCookies": 1000,
+    "maxMessageBytes": 2097152,
+    "maxCookieBytes": 4096,
+    "maxDomainLength": 253,
+    "maxPathLength": 1024,
+    "lastCookieExpiry": 253402300799
+  },
+  "nothingAppliedCodes": ["invalid_request", "too_large"],
+  "cases": [
+    {
+      "name": "label of 63 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "label of 64 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "label with leading hyphen",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "-a.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "label with trailing hyphen",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "a-.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "empty label",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "a..b.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "underscore in label",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "my_host.example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "host of 253 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "host of 254 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "leading dot not counted in 253",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": ".aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "leading-dot scope",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": ".example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "name and value of 4096 bytes",
+      "cookie": {
+        "name": "s",
+        "value": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééa",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "name and value of 4097 bytes",
+      "cookie": {
+        "name": "s",
+        "value": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééaa",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "path of 1024 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "path of 1025 chars",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "path without leading slash",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "app",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "error"
+    },
+    {
+      "name": "empty name",
+      "cookie": {
+        "name": "",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "semicolon in name",
+      "cookie": {
+        "name": "s;d",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "semicolon in value",
+      "cookie": {
+        "name": "sid",
+        "value": "a;b",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "control character in name",
+      "cookie": {
+        "name": "s\u0001d",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "control character in value",
+      "cookie": {
+        "name": "sid",
+        "value": "a\tb",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "control character in path",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/a\u001fb",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "DEL in name",
+      "cookie": {
+        "name": "s\u007fd",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "DEL in value",
+      "cookie": {
+        "name": "sid",
+        "value": "a\u007fb",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "DEL in path",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/a\u007fb",
+        "httpOnly": false,
+        "secure": true
+      },
+      "backend": "reject",
+      "frontend": "skip"
+    },
+    {
+      "name": "expiry at the last expiry",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true,
+        "expires": 253402300799
+      },
+      "backend": "accept",
+      "frontend": "emit"
+    },
+    {
+      "name": "expiry past the last expiry",
+      "cookie": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true,
+        "expires": 253402300800
+      },
+      "backend": "reject",
+      "frontend": "emit",
+      "emits": {
+        "name": "sid",
+        "value": "v",
+        "domain": "example.com",
+        "path": "/",
+        "httpOnly": false,
+        "secure": true,
+        "expires": 253402300799
+      }
+    }
+  ]
+}

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { parseCookieExport } from './cookieImport';
+import cookieImportContract from '@/test/cookieImport.json';
+import type { ImportCookie } from './browserInput';
+import {
+  cookiesOutcome,
+  LAST_COOKIE_EXPIRY,
+  MAX_COOKIE_BYTES,
+  MAX_COOKIES,
+  MAX_DOMAIN_LENGTH,
+  MAX_MESSAGE_BYTES,
+  MAX_PATH_LENGTH,
+  NOTHING_APPLIED_CODES,
+  parseCookieExport,
+} from './cookieImport';
 
 const NOW = 1_800_000_000;
 const LATER = 1_900_000_000;
@@ -25,6 +37,19 @@ function jsonCookie(overrides: Record<string, unknown> = {}): Record<string, unk
 
 function parseJson(...cookies: Record<string, unknown>[]) {
   return parseCookieExport(JSON.stringify(cookies), NOW);
+}
+
+interface ContractCase {
+  name: string;
+  cookie: ImportCookie;
+  frontend: string;
+  emits?: ImportCookie;
+}
+
+const CONTRACT_CASES: ContractCase[] = cookieImportContract.cases;
+
+function exportEntry({ expires, ...cookie }: ImportCookie): Record<string, unknown> {
+  return { ...cookie, expirationDate: expires, session: false };
 }
 
 describe('parseCookieExport: cookies.txt', () => {
@@ -157,5 +182,49 @@ describe('parseCookieExport: JSON', () => {
       ok: false,
       error: 'This is a Playwright storage state. Export cookies with a browser extension instead.',
     });
+  });
+});
+
+describe('cookie import contract (cookieImport.json)', () => {
+  it('matches the shared limits and nothing-applied codes', () => {
+    expect({
+      maxCookies: MAX_COOKIES,
+      maxMessageBytes: MAX_MESSAGE_BYTES,
+      maxCookieBytes: MAX_COOKIE_BYTES,
+      maxDomainLength: MAX_DOMAIN_LENGTH,
+      maxPathLength: MAX_PATH_LENGTH,
+      lastCookieExpiry: LAST_COOKIE_EXPIRY,
+    }).toEqual(cookieImportContract.limits);
+    expect(NOTHING_APPLIED_CODES).toEqual(new Set(cookieImportContract.nothingAppliedCodes));
+  });
+
+  it('asks to check the site only when the server may have applied something', () => {
+    const request = { type: 'cookies_import' as const, id: 'r1', cookies: [] };
+    const outcome = (code: string) =>
+      cookiesOutcome(request, {
+        type: 'cookies_result',
+        id: 'r1',
+        error: { code, message: 'Server said no.' },
+      });
+    for (const code of cookieImportContract.nothingAppliedCodes) {
+      expect(outcome(code)).toEqual({ ok: false, message: 'Server said no.' });
+    }
+    expect(outcome('interrupted')).toEqual({
+      ok: false,
+      message: 'Server said no. Check the site before importing again.',
+    });
+  });
+
+  it.each(CONTRACT_CASES.map((entry) => [entry.name, entry] as const))('%s', (_, entry) => {
+    const parsed = parseJson(exportEntry(entry.cookie));
+    if (entry.frontend === 'error') {
+      expect(parsed.ok).toBe(false);
+    } else {
+      expect(parsed).toEqual({
+        ok: true,
+        cookies: entry.frontend === 'emit' ? [entry.emits ?? entry.cookie] : [],
+        skipped: expect.any(Object),
+      });
+    }
   });
 });
