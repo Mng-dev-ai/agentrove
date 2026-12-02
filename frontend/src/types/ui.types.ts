@@ -153,8 +153,6 @@ export interface SplitViewActions {
   activateTab: (tileId: TileId) => void;
   // Sets focusedTile + activeAgentTile so tab and pane clicks stay consistent.
   focusTile: (tileId: TileId) => void;
-  // Drop deleted chats' workspace/editor/terminal state so localStorage doesn't grow forever.
-  cleanupChats: (isForgotten: (chatId: string) => boolean) => void;
   setMountedSurface: (id: string | null) => void;
   revealBrowserForAgent: (chatId: string, channelId: string | null) => void;
 }

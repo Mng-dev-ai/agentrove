@@ -129,6 +129,17 @@ describe('forgetChat', () => {
     expect(chatMachineId('chat-orphan')).toBe('machine-repaired');
     expect(chatMachineId('chat-orphan-gone')).toBe(LOCAL_MACHINE_ID);
   });
+  it("drops the chat's composer selections and keeps another chat's", () => {
+    const ui = useUIStore.getState();
+    ui.addComposerSelection('chat-gone', { kind: 'chat', text: 'gone' });
+    ui.addComposerSelection('chat-kept', { kind: 'chat', text: 'kept' });
+
+    forgetChat('chat-gone');
+
+    expect(useUIStore.getState().composerSelectionsByChat).toEqual({
+      'chat-kept': [{ kind: 'chat', text: 'kept' }],
+    });
+  });
 });
 
 describe('forgetChatsForMachine', () => {
