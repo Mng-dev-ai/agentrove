@@ -16,6 +16,8 @@ import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { PaneTabStrip } from '@/components/ui/shared/PaneTabStrip/PaneTabStrip';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
+import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
+import { sandboxMachineId } from '@/store/machineOrigin';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
 import {
   isPasteChord,
@@ -46,6 +48,8 @@ const RESET_MESSAGE = 'Restart the workspace browser? Open tabs close; logins ar
 
 const STOP_MESSAGE = 'Stop the workspace browser? Open tabs close; logins are kept.';
 
+const UNSUPPORTED_MESSAGE = 'Browser not available on this machine. Update Agentrove there.';
+
 interface BrowserPaneProps {
   sandboxId: string;
   isVisible: boolean;
@@ -68,7 +72,7 @@ const CLOSED_OVERLAYS: Record<BrowserCloseReason, Overlay> = {
   },
   sandbox_not_found: { message: "This workspace's sandbox wasn't found", action: null },
   unsupported_machine: {
-    message: 'Browser not available on this machine. Update Agentrove there.',
+    message: UNSUPPORTED_MESSAGE,
     action: { label: 'Retry', run: 'reconnect' },
   },
   disconnected: {
@@ -77,9 +81,13 @@ const CLOSED_OVERLAYS: Record<BrowserCloseReason, Overlay> = {
   },
 };
 
-function overlayFor(state: BrowserState): Overlay | null {
+function overlayFor(state: BrowserState, browserSupported: boolean | undefined): Overlay | null {
+  if (browserSupported === false) return { message: UNSUPPORTED_MESSAGE, action: null };
   if (state.phase === 'connecting') return { message: 'Starting browser…', action: null };
-  if (state.phase === 'closed') return CLOSED_OVERLAYS[state.reason];
+  if (state.phase === 'closed') {
+    const supportedClose = browserSupported && state.reason === 'unsupported_machine';
+    return CLOSED_OVERLAYS[supportedClose ? 'disconnected' : state.reason];
+  }
   const { status, error, install_progress } = state.server;
   if (status === 'installing') {
     const progress = install_progress === null ? '' : ` ${install_progress}%`;
@@ -216,9 +224,11 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     [draw],
   );
 
+  const browserSupported = useMachineCapability(sandboxMachineId(sandboxId), 'workspace_browser');
   const { state, send, requestCookies, reset, reconnect } = useBrowserSocket(
     sandboxId,
     handleFrame,
+    browserSupported !== false,
   );
   const server = state.phase === 'live' ? state.server : null;
   serverRef.current = server;
@@ -394,7 +404,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     if (trimmed) send({ type: 'navigate', url: trimmed });
   };
 
-  const overlay = overlayFor(state);
+  const overlay = overlayFor(state, browserSupported);
   const status = controlStatus(state);
   const controlLabel = controlButtonLabel(state);
   const tabs = server?.tabs ?? [];

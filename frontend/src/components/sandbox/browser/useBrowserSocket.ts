@@ -16,7 +16,11 @@ interface PendingCookies {
   reject: (error: Error) => void;
 }
 
-export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Promise<void>) {
+export function useBrowserSocket(
+  sandboxId: string,
+  onFrame: (frame: Blob) => Promise<void>,
+  enabled: boolean,
+) {
   const [state, dispatch] = useReducer(browserReducer, INITIAL_BROWSER_STATE);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
@@ -26,6 +30,7 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
 
   useEffect(() => {
     dispatch({ type: 'connect' });
+    if (!enabled) return;
 
     let baseUrl: string;
     try {
@@ -120,7 +125,7 @@ export function useBrowserSocket(sandboxId: string, onFrame: (frame: Blob) => Pr
       cancelled = true;
       teardown?.();
     };
-  }, [sandboxId, connectAttempt]);
+  }, [sandboxId, connectAttempt, enabled]);
 
   const send = useCallback((message: BrowserClientMessage) => {
     const ws = wsRef.current;

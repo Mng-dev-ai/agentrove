@@ -36,10 +36,13 @@ export interface PairedDevice {
   current: boolean;
 }
 
+export type MachineCapability = 'workspace_browser' | 'channel_member_turn';
+
 export interface InstanceInfo {
   instance_id: string;
   max_upload_size?: number;
   allowed_file_types?: string[];
+  capabilities?: string[];
 }
 
 export interface UploadLimits {

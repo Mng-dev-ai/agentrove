@@ -1316,6 +1316,16 @@ async def test_pairing_secret_is_single_use(
     assert second.json()["detail"] == "Invalid or expired pairing link"
 
 
+async def test_instance_advertises_machine_capabilities(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/instance")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["capabilities"] == [
+        "workspace_browser",
+        "channel_member_turn",
+    ]
+
+
 async def test_pairing_rejects_expired_secret(
     client: AsyncClient,
     create_user: UserFactory,

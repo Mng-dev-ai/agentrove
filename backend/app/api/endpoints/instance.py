@@ -9,6 +9,8 @@ from app.services.storage import StorageService
 
 settings = get_settings()
 
+CAPABILITIES = ["workspace_browser", "channel_member_turn"]
+
 router = APIRouter()
 
 
@@ -18,4 +20,5 @@ async def get_instance(db: AsyncSession = Depends(get_db)) -> InstanceOut:
         instance_id=await get_instance_id(db),
         max_upload_size=settings.MAX_UPLOAD_SIZE,
         allowed_file_types=StorageService.allowed_file_types(),
+        capabilities=CAPABILITIES,
     )

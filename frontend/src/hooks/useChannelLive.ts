@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { markChannelViewed } from '@/hooks/queries/useChannelQueries';
 import { MESSAGE_PAGE_SIZE } from '@/hooks/queries/useChatQueries';
+import { cachedMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { resolveChannelClient } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { channelService } from '@/services/channelService';
@@ -8,6 +9,7 @@ import '@/services/streamService';
 import { streamConnection } from '@/services/streamConnection';
 import { useChannelStore } from '@/store/channelStore';
 import { useChannelTurnStore } from '@/store/channelTurnStore';
+import { channelMachineId } from '@/store/machineOrigin';
 import { useChannelQueueStore } from '@/store/messageQueueStore';
 import type { ChannelMember } from '@/types/channel.types';
 import { logger } from '@/utils/logger';
@@ -36,8 +38,13 @@ async function recoverTurns(channelId: string, generation: number, isCancelled: 
       .map((turn) => turn.memberId),
   );
   const memberIds = accepted.member_ids.filter((memberId) => !withTurn.has(memberId));
+  const hasTurnRoute =
+    cachedMachineCapability(queryClient, channelMachineId(channelId), 'channel_member_turn') !==
+    false;
   const messages = await Promise.all(
-    memberIds.map((memberId) => channelService.getMemberTurn(channelId, memberId)),
+    memberIds.map((memberId) =>
+      hasTurnRoute ? channelService.getMemberTurn(channelId, memberId) : null,
+    ),
   );
   if (isCancelled()) return;
   memberIds.forEach((memberId, index) =>
