@@ -35,7 +35,7 @@ import type {
   BrowserServerState,
   BrowserState,
 } from './browserReducer';
-import { cookiesOutcome } from './cookieImport';
+import { cookiesOutcome, type CookiesAction, type CookiesOutcome } from './cookieImport';
 import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
@@ -197,7 +197,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   const [confirmStop, setConfirmStop] = useState(false);
   const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
   const cookieDialogOpenRef = useRef(false);
-  const [cookiesPending, setCookiesPending] = useState<CookiesRequest['type'] | null>(null);
+  const [cookiesPending, setCookiesPending] = useState<CookiesAction['type'] | null>(null);
   // A hidden window (the desktop app hides to the tray) throttles the page and stops frame acks.
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible');
 
@@ -385,9 +385,23 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
     };
   }, [cookieDialogOpen]);
 
-  const submitCookies = async (request: CookiesRequest): Promise<string | null> => {
-    setCookiesPending(request.type);
-    const outcome = cookiesOutcome(request, await requestCookies(request).catch(() => null));
+  const runCookies = async (request: CookiesRequest): Promise<CookiesOutcome> =>
+    cookiesOutcome(request, await requestCookies(request).catch(() => null));
+
+  const submitCookies = async (action: CookiesAction): Promise<string | null> => {
+    setCookiesPending(action.type);
+    let outcome: CookiesOutcome;
+    if (action.type === 'cookies_replace') {
+      outcome = await runCookies(action.clear);
+      if (outcome.ok) {
+        const imported = await runCookies(action.import);
+        outcome = imported.ok
+          ? imported
+          : { ok: false, message: `Existing cookies were already cleared. ${imported.message}` };
+      }
+    } else {
+      outcome = await runCookies(action);
+    }
     setCookiesPending(null);
     if (outcome.ok) {
       toast.success(outcome.message);
