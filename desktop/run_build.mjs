@@ -255,11 +255,17 @@ function installAcpAdapters() {
 // at .bin/claude: the CLI derives its install type from its own path, which must not change.
 function slimClaudeBinaries() {
   if (existsSync(claudeCodeNativeBin)) renameSync(claudeCodeNativeBin, claudeCliBin);
+  const cli = lstatSync(claudeCliBin, { throwIfNoEntry: false });
+  if (!cli?.isFile() || !(cli.mode & 0o111)) {
+    throw new Error(`${claudeCliBin} is not an executable file; expected Claude's native binary moved there from ${claudeCodeNativeBin}`);
+  }
   rmSync(join(nodeModulesDir, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'), { force: true });
   rmSync(join(nodeModulesDir, '@anthropic-ai', `claude-agent-sdk-${platform}-${arch}`), { recursive: true, force: true });
 }
 
 function writeAcpLauncher(name, packageEntry) {
+  const entry = join(nodeModulesDir, packageEntry);
+  if (!existsSync(entry)) throw new Error(`${name} entry point not found at ${entry}`);
   const launcher = join(sidecarBinDir, name);
   mkdirSync(sidecarBinDir, { recursive: true });
   writeFileSync(
