@@ -724,6 +724,18 @@ async def create_other_workspace(
     return other
 
 
+async def add_target_chat(db_session: AsyncSession, workspace: Workspace) -> Chat:
+    chat = Chat(
+        title="Release thread",
+        user_id=workspace.user_id,
+        workspace_id=workspace.id,
+        last_model_id="sonnet",
+    )
+    db_session.add(chat)
+    await db_session.commit()
+    return chat
+
+
 async def docker_chat_authorization(
     db_session: AsyncSession, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, str]:
@@ -836,7 +848,7 @@ async def test_create_automation_tool_refuses_a_backend_without_new_channels(
     assert (await db_session.scalars(select(Automation))).all() == []
 
 
-async def test_create_automation_tool_with_run_at(
+async def test_create_automation_tool_with_run_at_and_chat_id(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     auth_workspace: tuple[dict[str, str], Workspace],
@@ -845,6 +857,7 @@ async def test_create_automation_tool_with_run_at(
     _headers, workspace = auth_workspace
     route_sandbox_client_to_app(monkeypatch, client)
     authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    target = await add_target_chat(db_session, workspace)
     async with main_module.mcp_endpoint.run():
         created = await mcp_call_tool(
             client,
@@ -853,6 +866,7 @@ async def test_create_automation_tool_with_run_at(
             name="Reminder",
             prompt="Check the release",
             run_at="2099-01-02T03:04:00+00:00",
+            chat_id=str(target.id),
         )
     workspace.sandbox_provider = "host"
     await db_session.commit()
@@ -860,9 +874,142 @@ async def test_create_automation_tool_with_run_at(
     assert not created.get("isError"), created
     summary = created["structuredContent"]["automation"]
     assert summary["cron_expression"] is None
+    assert (summary["chat_id"], summary["target_title"]) == (
+        str(target.id),
+        "Release thread",
+    )
+    assert (summary["workspace_id"], summary["model_id"]) == (
+        str(workspace.id),
+        "sonnet",
+    )
     assert datetime.fromisoformat(summary["next_run_at"]) == datetime(
         2099, 1, 2, 3, 4, tzinfo=timezone.utc
     )
+
+
+async def test_create_automation_tool_refuses_a_backend_without_targets(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    target = await add_target_chat(db_session, workspace)
+    async with main_module.mcp_endpoint.run():
+        refused = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Digest",
+            prompt="Review yesterday's changes",
+            cron_expression="0 9 * * *",
+            chat_id=str(target.id),
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert refused["isError"], refused
+    assert "does not support existing targets" in refused["content"][0]["text"]
+    assert (await db_session.scalars(select(Automation))).all() == []
+
+
+async def test_update_automation_tool_names_unapplied_target(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    target = await add_target_chat(db_session, workspace)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Digest",
+            prompt="Review yesterday's changes",
+            cron_expression="0 9 * * *",
+        )
+        refused = await mcp_call_tool(
+            client,
+            authorization,
+            "update_automation",
+            automation_id=created["structuredContent"]["automation"]["id"],
+            name="Renamed",
+            chat_id=str(target.id),
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert refused["isError"], refused
+    assert "chat_id was not applied" in refused["content"][0]["text"]
+    assert "kept its other changes" in refused["content"][0]["text"]
+    [automation] = (await db_session.scalars(select(Automation))).all()
+    assert (automation.name, automation.chat_id) == ("Renamed", None)
+
+
+async def test_automation_tools_stay_in_the_agent_workspace(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, workspace = auth_workspace
+    other = await create_other_workspace(db_session, workspace)
+    other_chat = await add_target_chat(db_session, other)
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    target = {"model_id": "sonnet", "chat_id": str(other_chat.id)}
+    async with main_module.mcp_endpoint.run():
+        outside = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Outside",
+            prompt="Run there",
+            cron_expression="0 9 * * *",
+            workspace_id=str(other.id),
+            **target,
+        )
+        across = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Across",
+            prompt="Run there",
+            cron_expression="0 9 * * *",
+            workspace_id=str(workspace.id),
+            **target,
+        )
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Home",
+            prompt="Run here",
+            cron_expression="0 9 * * *",
+        )
+        moved = await mcp_call_tool(
+            client,
+            authorization,
+            "update_automation",
+            automation_id=created["structuredContent"]["automation"]["id"],
+            workspace_id=str(other.id),
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    limited = "limited to its own workspace"
+    assert outside["isError"] and limited in outside["content"][0]["text"]
+    assert across["isError"], across
+    assert "Target chat not found" in across["content"][0]["text"]
+    assert moved["isError"] and limited in moved["content"][0]["text"]
+    [automation] = (await db_session.scalars(select(Automation))).all()
+    assert automation.workspace_id == workspace.id
 
 
 async def test_update_automation_tool_names_unapplied_run_at(
@@ -1401,7 +1548,7 @@ async def test_automation_tools_list_run_and_delete_a_channel_automation(
 
     assert listed["structuredContent"] == {"automations": [automation]}
     channel_id = run["structuredContent"]["channel_id"]
-    assert run["structuredContent"] == {"channel_id": channel_id}
+    assert run["structuredContent"] == {"channel_id": channel_id, "status": "started"}
     messages = await client.get(
         f"/api/v1/channels/{channel_id}/messages", headers=headers
     )

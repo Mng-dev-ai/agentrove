@@ -271,20 +271,35 @@ def test_automation_downgrade_drops_unrepresentable_rows(
         automations = sa.Table("automations", sa.MetaData(), autoload_with=conn)
         seeded = conn.execute(sa.select(automations)).mappings().one()
         conn.execute(automations.delete())
-        recurring = {**seeded, "id": uuid4().hex, "cron_expression": "0 9 * * *"}
+        recurring = {
+            **seeded,
+            "id": uuid4().hex,
+            "cron_expression": "0 9 * * *",
+            "chat_id": None,
+            "channel_id": None,
+        }
         conn.execute(automations.insert().values(recurring))
-        conn.execute(
-            automations.insert().values(
-                {**recurring, "id": uuid4().hex, "cron_expression": None}
+        for unrepresentable in (
+            {"cron_expression": None},
+            {"chat_id": uuid4().hex},
+            {"channel_id": uuid4().hex},
+        ):
+            conn.execute(
+                automations.insert().values(
+                    {**recurring, "id": uuid4().hex, **unrepresentable}
+                )
             )
-        )
 
     command.downgrade(config, BEFORE_ONE_TIME_AUTOMATIONS)
     with migration_engine.connect() as conn:
-        downgraded = conn.execute(sa.select(automations)).mappings().all()
+        downgraded_table = sa.Table("automations", sa.MetaData(), autoload_with=conn)
+        downgraded = conn.execute(sa.select(downgraded_table)).mappings().all()
     command.upgrade(config, "head")
     with migration_engine.connect() as conn:
         upgraded = conn.execute(sa.select(automations)).mappings().all()
 
-    assert [dict(row) for row in downgraded] == [recurring]
+    untargeted = {
+        k: v for k, v in recurring.items() if k not in ("chat_id", "channel_id")
+    }
+    assert [dict(row) for row in downgraded] == [untargeted]
     assert [dict(row) for row in upgraded] == [recurring]

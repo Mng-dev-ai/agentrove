@@ -818,6 +818,13 @@ class ChatStreamRuntime:
             raise AgentException(
                 f"Queued message has unknown model {queued_msg['model_id']}"
             )
+        # The chat is held in memory since its turn started; it may be deleted now.
+        async with session_factory() as db:
+            live = await db.scalar(
+                select(Chat.id).where(Chat.id == chat.id, Chat.deleted_at.is_(None))
+            )
+        if live is None:
+            raise AgentException("Chat deleted")
         user_settings = await UserService(
             session_factory=session_factory
         ).get_user_settings(chat.user_id, db=None)
@@ -1247,7 +1254,11 @@ class ChatStreamRuntime:
                     result = await db.execute(
                         select(Chat)
                         .options(selectinload(Chat.workspace))
-                        .filter(Chat.id == UUID(chat_id), Chat.is_visible())
+                        .filter(
+                            Chat.id == UUID(chat_id),
+                            Chat.deleted_at.is_(None),
+                            Chat.is_visible(),
+                        )
                     )
                     chat = result.scalar_one_or_none()
                     if not chat:

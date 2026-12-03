@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Self
+from typing import Literal, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -29,18 +29,13 @@ def validate_timezone_name(value: str) -> str:
     return value
 
 
-class NoExistingChannelTarget(BaseModel):
-    # Released frontends and MCP servers still send channel_id; ignoring it would
-    # silently save their channel automation as a chat automation.
-    @model_validator(mode="before")
-    @classmethod
-    def reject_channel_id(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("channel_id") is not None:
-            raise ValueError(
-                "Posting into an existing channel is no longer supported; "
-                "update AgentRove to target a new channel per run"
-            )
-        return data
+def validate_one_target(
+    chat_id: UUID | None,
+    channel_id: UUID | None,
+    channel_members: list[ChannelMemberCreate] | None,
+) -> None:
+    if sum(target is not None for target in (chat_id, channel_id, channel_members)) > 1:
+        raise ValueError("Set at most one of chat_id, channel_id and channel_members")
 
 
 class AutomationBase(BaseModel):
@@ -67,9 +62,11 @@ class AutomationBase(BaseModel):
         return validate_timezone_name(value)
 
 
-class AutomationCreate(AutomationBase, NoExistingChannelTarget):
+class AutomationCreate(AutomationBase):
     workspace_id: UUID
     channel_members: list[ChannelMemberCreate] | None = Field(None, min_length=1)
+    chat_id: UUID | None = None
+    channel_id: UUID | None = None
 
     @model_validator(mode="after")
     def check_one_schedule(self) -> Self:
@@ -77,13 +74,20 @@ class AutomationCreate(AutomationBase, NoExistingChannelTarget):
             raise ValueError("Set exactly one of cron_expression and run_at")
         return self
 
+    @model_validator(mode="after")
+    def check_one_target(self) -> Self:
+        validate_one_target(self.chat_id, self.channel_id, self.channel_members)
+        return self
 
-class AutomationUpdate(NoExistingChannelTarget):
+
+class AutomationUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255)
     prompt: str | None = Field(None, min_length=1, max_length=100000)
     model_id: str | None = Field(None, min_length=1, max_length=255)
     workspace_id: UUID | None = None
     channel_members: list[ChannelMemberCreate] | None = Field(None, min_length=1)
+    chat_id: UUID | None = None
+    channel_id: UUID | None = None
     cron_expression: str | None = Field(None, min_length=1, max_length=128)
     run_at: datetime | None = None
     timezone: str | None = Field(None, min_length=1, max_length=64)
@@ -131,6 +135,12 @@ class AutomationUpdate(NoExistingChannelTarget):
             raise ValueError("Set only one of cron_expression and run_at")
         return self
 
+    @model_validator(mode="after")
+    def check_one_target(self) -> Self:
+        # Only within the request; the service checks the merged row.
+        validate_one_target(self.chat_id, self.channel_id, self.channel_members)
+        return self
+
 
 class AutomationChannelMember(BaseModel):
     model_id: str
@@ -149,6 +159,9 @@ class Automation(BaseModel):
     user_id: UUID
     workspace_id: UUID
     channel_members: list[AutomationChannelMember] | None = None
+    chat_id: UUID | None = None
+    channel_id: UUID | None = None
+    target_title: str | None = None
     name: str
     prompt: str
     model_id: str
@@ -168,3 +181,4 @@ class Automation(BaseModel):
 class AutomationRunResponse(BaseModel):
     chat_id: UUID | None = None
     channel_id: UUID | None = None
+    status: Literal["started", "queued", "already_pending"] = "started"

@@ -1324,6 +1324,7 @@ async def test_instance_advertises_machine_capabilities(client: AsyncClient) -> 
         "workspace_browser",
         "channel_member_turn",
         "automation_run_once",
+        "automation_targets",
     ]
 
 

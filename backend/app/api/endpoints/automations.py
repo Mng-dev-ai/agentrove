@@ -26,9 +26,11 @@ async def create_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> AutomationSchema:
-    return await automation_service.create_automation(
+    automation = await automation_service.create_automation(
         current_user, current_user.device_ids, data
     )
+    [created] = await automation_service.with_target_titles([automation])
+    return created
 
 
 @router.get("", response_model=list[AutomationSchema])
@@ -36,7 +38,9 @@ async def list_automations(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> list[AutomationSchema]:
-    return await automation_service.list_automations(current_user)
+    return await automation_service.with_target_titles(
+        await automation_service.list_automations(current_user)
+    )
 
 
 @router.patch("/{automation_id}", response_model=AutomationSchema)
@@ -46,9 +50,11 @@ async def update_automation(
     current_user: User = Depends(get_current_user),
     automation_service: AutomationService = Depends(get_automation_service),
 ) -> AutomationSchema:
-    return await automation_service.update_automation(
+    automation = await automation_service.update_automation(
         automation_id, current_user, current_user.device_ids, data
     )
+    [updated] = await automation_service.with_target_titles([automation])
+    return updated
 
 
 @router.delete("/{automation_id}", status_code=status.HTTP_204_NO_CONTENT)

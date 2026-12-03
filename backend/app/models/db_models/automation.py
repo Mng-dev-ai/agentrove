@@ -33,6 +33,10 @@ class Automation(Base):
     channel_members: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
+    # Existing chat or channel each run posts into. No foreign keys: chats are
+    # soft-deleted and a cascade from a hard-deleted channel would retarget the row.
+    chat_id: Mapped[UUID | None] = mapped_column(GUID(), nullable=True)
+    channel_id: Mapped[UUID | None] = mapped_column(GUID(), nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     model_id: Mapped[str] = mapped_column(String(255), nullable=False)

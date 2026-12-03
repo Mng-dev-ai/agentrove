@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import REDIS_KEY_CHANNEL_QUEUE, REDIS_KEY_CHAT_QUEUE
 from app.core.deps import get_automation_service
 from app.db.session import SessionLocal, begin_immediate
 from app.models.db_models.automation import Automation
@@ -19,17 +21,23 @@ from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.automation import AutomationUpdate
+from app.models.schemas.channel import ChannelCreate, ChannelMemberCreate
 from app.models.schemas.chat import ChatCreate, ChatRequest
+from app.models.schemas.queue import QueuedMessageBase
 from app.services.automation import AutomationService
 from app.services.channels.engine import channel_engine
+from app.services.channels.service import channel_service
 from app.services.chat import ChatService
 from app.services.exceptions import ChatException
+from app.services.queue import QueueService
 from app.services.sandbox_providers.base import SandboxProvider
+from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.user import UserService
 
 from tests.conftest import LoginClient, UserFactory
 from tests.helpers import (
     RACE_WINDOW_SECONDS,
+    EndpointCache,
     FakeProviderFactory,
     create_authenticated_workspace,
 )
@@ -152,6 +160,52 @@ async def add_due_automation(
 
 def in_one_day() -> datetime:
     return (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+
+
+async def add_target_chat(
+    db_session: AsyncSession, user: User, workspace: Workspace, **overrides: Any
+) -> Chat:
+    values: dict[str, Any] = {
+        "title": "Release thread",
+        "last_model_id": TEST_MODEL_ID,
+        "last_permission_mode": "plan",
+        "last_persona_name": "Editor",
+        **overrides,
+    }
+    chat = Chat(user_id=user.id, workspace_id=workspace.id, **values)
+    db_session.add(chat)
+    await db_session.commit()
+    await db_session.refresh(chat)
+    return chat
+
+
+async def add_workspace(db_session: AsyncSession, user: User) -> Workspace:
+    workspace = Workspace(
+        name="Other Workspace",
+        user_id=user.id,
+        sandbox_id=f"sandbox-{uuid4().hex}",
+        sandbox_provider="host",
+        workspace_path=f"/tmp/workspace-{uuid4().hex}",
+        source_type="empty",
+    )
+    db_session.add(workspace)
+    await db_session.commit()
+    await db_session.refresh(workspace)
+    return workspace
+
+
+async def add_channel(
+    db_session: AsyncSession, user: User, workspace: Workspace, name: str = "ops-room"
+) -> Channel:
+    channel = Channel(user_id=user.id, workspace_id=workspace.id, name=name)
+    db_session.add(channel)
+    await db_session.commit()
+    await db_session.refresh(channel)
+    return channel
+
+
+async def stored_queue(cache: EndpointCache, key: str) -> list[dict[str, Any]]:
+    return list(json.loads(await cache.store.get(key) or "[]"))
 
 
 async def test_create_automation_persists_and_computes_next_run(
@@ -599,34 +653,27 @@ async def test_stale_model_id_only_blocks_edits_that_target_a_chat(
     assert to_chat.json()["detail"] == "Unknown model"
 
 
-async def test_existing_channel_target_from_released_clients_is_rejected(
+async def test_released_client_channel_id_targets_the_channel(
     client: AsyncClient,
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
 ) -> None:
-    headers, _user, workspace = await create_authenticated_workspace(
+    headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
-    unsupported = "Posting into an existing channel is no longer supported"
+    channel = await add_channel(db_session, user, workspace)
 
-    created = await client.post(
-        "/api/v1/automations",
-        json=automation_payload(workspace.id, channel_id=str(uuid4())),
-        headers=headers,
+    created = await create_automation(
+        client, headers, workspace.id, channel_id=str(channel.id)
     )
-    assert created.status_code == 422
-    assert unsupported in created.text
-
-    existing = await create_automation(client, headers, workspace.id, channel_id=None)
-    path = f"/api/v1/automations/{existing['id']}"
-    updated = await client.patch(
-        path, json={"channel_id": str(uuid4())}, headers=headers
-    )
-    assert updated.status_code == 422
-    assert unsupported in updated.text
+    path = f"/api/v1/automations/{created['id']}"
     cleared = await client.patch(path, json={"channel_id": None}, headers=headers)
-    assert cleared.status_code == 200
+
+    assert created["channel_id"] == str(channel.id)
+    assert created["target_title"] == "ops-room"
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["channel_id"] is None
 
 
 async def test_due_automation_fires_once_and_advances_schedule(
@@ -1294,3 +1341,575 @@ async def test_run_now_consumes_one_time_and_conflicts_when_paused(
     assert len(chat_runtime.completions) == 1
     listed = await client.get("/api/v1/automations", headers=headers)
     assert [item["id"] for item in listed.json()] == [paused["id"]]
+
+
+@pytest.mark.parametrize(
+    ("case", "status_code"),
+    [
+        ("top_level", 201),
+        ("sub_thread", 201),
+        ("other_user", 404),
+        ("deleted", 404),
+        ("channel_member", 404),
+        ("other_workspace", 404),
+        ("no_model", 400),
+    ],
+)
+async def test_chat_target_legality(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    case: str,
+    status_code: int,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    owner, owner_workspace = user, workspace
+    overrides: dict[str, Any] = {}
+    if case == "sub_thread":
+        parent = await add_target_chat(db_session, user, workspace)
+        overrides["parent_chat_id"] = parent.id
+    elif case == "other_user":
+        _headers, owner, _workspace = await create_authenticated_workspace(
+            db_session, create_user, login, email="other@example.com", username="other"
+        )
+    elif case == "deleted":
+        overrides["deleted_at"] = datetime.now(timezone.utc)
+    elif case == "channel_member":
+        overrides["channel_id"] = (await add_channel(db_session, user, workspace)).id
+    elif case == "other_workspace":
+        owner_workspace = await add_workspace(db_session, user)
+    elif case == "no_model":
+        overrides["last_model_id"] = None
+    chat = await add_target_chat(db_session, owner, owner_workspace, **overrides)
+    existing = await create_automation(client, headers, workspace.id)
+
+    created = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(workspace.id, chat_id=str(chat.id)),
+        headers=headers,
+    )
+    patched = await client.patch(
+        f"/api/v1/automations/{existing['id']}",
+        json={"chat_id": str(chat.id)},
+        headers=headers,
+    )
+
+    assert created.status_code == status_code, created.text
+    assert patched.status_code == (200 if status_code == 201 else status_code)
+
+
+async def test_channel_target_legality(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    _headers, other_user, other_workspace = await create_authenticated_workspace(
+        db_session, create_user, login, email="other@example.com", username="other"
+    )
+    foreign = await add_channel(db_session, other_user, other_workspace)
+    elsewhere = await add_channel(
+        db_session, user, await add_workspace(db_session, user)
+    )
+    existing = await create_automation(client, headers, workspace.id)
+
+    responses = [
+        await client.post(
+            "/api/v1/automations",
+            json=automation_payload(workspace.id, channel_id=str(channel.id)),
+            headers=headers,
+        )
+        for channel in (foreign, elsewhere)
+    ]
+    responses.append(
+        await client.patch(
+            f"/api/v1/automations/{existing['id']}",
+            json={"channel_id": str(elsewhere.id)},
+            headers=headers,
+        )
+    )
+
+    assert [response.status_code for response in responses] == [404, 404, 404]
+
+
+async def test_targets_are_mutually_exclusive_on_create_and_merged_patch(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    channel = await add_channel(db_session, user, workspace)
+
+    both = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(
+            workspace.id, chat_id=str(chat.id), channel_id=str(channel.id)
+        ),
+        headers=headers,
+    )
+    with_members = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(
+            workspace.id, chat_id=str(chat.id), channel_members=NEW_CHANNEL_MEMBERS
+        ),
+        headers=headers,
+    )
+    created = await create_automation(
+        client, headers, workspace.id, chat_id=str(chat.id)
+    )
+    path = f"/api/v1/automations/{created['id']}"
+    to_channel = await client.patch(
+        path, json={"channel_members": NEW_CHANNEL_MEMBERS}, headers=headers
+    )
+    switched = await client.patch(
+        path,
+        json={"channel_members": NEW_CHANNEL_MEMBERS, "chat_id": None},
+        headers=headers,
+    )
+
+    assert (both.status_code, with_members.status_code) == (422, 422)
+    assert to_channel.status_code == 400
+    assert (
+        to_channel.json()["detail"]
+        == "An automation has one target; clear the current one"
+    )
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["chat_id"] is None
+    assert len(switched.json()["channel_members"]) == 2
+
+
+async def test_chat_target_idle_starts_with_chat_settings_and_header(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    chat_runtime: FakeChatService,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    created = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        name="@ops nightly",
+        model_id="antigravity:gemini-3.1-pro",
+        permission_mode="bypassPermissions",
+        chat_id=str(chat.id),
+    )
+
+    ran = await client.post(f"/api/v1/automations/{created['id']}/run", headers=headers)
+
+    assert ran.json() == {
+        "chat_id": str(chat.id),
+        "channel_id": None,
+        "status": "started",
+    }
+    [(request, _user)] = chat_runtime.completions
+    assert request.chat_id == chat.id
+    assert (request.model_id, request.permission_mode) == (TEST_MODEL_ID, "plan")
+    assert request.selected_persona_name == "Editor"
+    assert request.prompt == "[Automation: ops nightly]\nSummarize today's changes"
+    assert (request.worktree, request.report_to_parent) == (False, False)
+    assert chat_runtime.created_chats == []
+
+
+async def test_chat_target_busy_queues_once(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    automation = await add_due_automation(db_session, user, workspace, chat_id=chat.id)
+    chat_runtime = FakeChatService()
+    chat_runtime.completion_error = ChatException("Busy", status_code=409)
+    service = AutomationService(chat_runtime)
+
+    first = await service.run_automation(automation.id, user, frozenset())
+    second = await service.run_automation(automation.id, user, frozenset())
+
+    assert [first.status, second.status] == ["queued", "already_pending"]
+    queue = await stored_queue(
+        endpoint_cache, REDIS_KEY_CHAT_QUEUE.format(queue_id=chat.id)
+    )
+    assert [
+        (item["content"], item["automation_id"], item["permission_mode"])
+        for item in queue
+    ] == [("[Automation: Due]\nRun me", str(automation.id), "plan")]
+
+
+async def test_chat_target_with_held_items_appends_behind_without_starting(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    automation = await add_due_automation(db_session, user, workspace, chat_id=chat.id)
+    await QueueService(endpoint_cache.store).add_message(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Human follow-up", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+    )
+    chat_runtime = FakeChatService()
+
+    result = await AutomationService(chat_runtime).run_automation(
+        automation.id, user, frozenset()
+    )
+
+    assert result.status == "queued"
+    assert chat_runtime.completions == []
+    queue = await stored_queue(
+        endpoint_cache, REDIS_KEY_CHAT_QUEUE.format(queue_id=chat.id)
+    )
+    assert [item["content"] for item in queue] == [
+        "Human follow-up",
+        "[Automation: Due]\nRun me",
+    ]
+
+
+async def test_one_time_chat_target_is_deleted_when_queued_or_deduped(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    deduped = await add_due_automation(
+        db_session,
+        user,
+        workspace,
+        name="Deduped",
+        cron_expression=None,
+        chat_id=chat.id,
+    )
+    await add_due_automation(
+        db_session,
+        user,
+        workspace,
+        name="Queued",
+        cron_expression=None,
+        chat_id=chat.id,
+    )
+    await QueueService(endpoint_cache.store).add_message_once(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Earlier run", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+        deduped.id,
+    )
+
+    await AutomationService(FakeChatService()).run_due_automations()
+
+    assert await db_session.scalar(select(Automation.id)) is None
+    queue = await stored_queue(
+        endpoint_cache, REDIS_KEY_CHAT_QUEUE.format(queue_id=chat.id)
+    )
+    assert [item["content"] for item in queue] == [
+        "Earlier run",
+        "[Automation: Queued]\nRun me",
+    ]
+
+
+async def test_channel_target_queues_without_interrupting_and_header_does_not_address(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    monkeypatch.setattr(SandboxProvider, "create_provider", FakeProviderFactory())
+    monkeypatch.setattr(channel_engine, "states", {})
+    monkeypatch.setattr(channel_engine, "schedule", lambda state, retry_at=0: None)
+
+    async def publish(channel: Channel, kind: str, payload: dict[str, Any]) -> None:
+        pass
+
+    monkeypatch.setattr(channel_engine.publisher, "publish", publish)
+    channel = await channel_service.create(
+        user,
+        ChannelCreate(
+            workspace_id=workspace.id,
+            name="ops-room",
+            members=[ChannelMemberCreate(model_id=TEST_MODEL_ID, display_name="ops")],
+        ),
+    )
+    automation = await add_due_automation(
+        db_session,
+        user,
+        workspace,
+        name="@ops nightly",
+        prompt="Check the build",
+        channel_id=channel.id,
+    )
+    service = AutomationService(FakeChatService())
+    delivered_text = "[Automation: ops nightly]\nCheck the build"
+
+    delivered = await service.run_automation(automation.id, user, frozenset())
+    channel_engine.states[channel.id].paused = True
+    queued = await service.run_automation(automation.id, user, frozenset())
+    pending = await service.run_automation(automation.id, user, frozenset())
+
+    assert [r.status for r in (delivered, queued, pending)] == [
+        "queued",
+        "queued",
+        "already_pending",
+    ]
+    [message] = (
+        await db_session.scalars(
+            select(ChannelMessage).where(
+                ChannelMessage.channel_id == channel.id,
+                ChannelMessage.member_id.is_(None),
+            )
+        )
+    ).all()
+    assert (message.content, message.audience) == (delivered_text, None)
+    queue = await stored_queue(
+        endpoint_cache, REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id)
+    )
+    assert [(item["content"], item["automation_id"]) for item in queue] == [
+        (delivered_text, str(automation.id))
+    ]
+
+
+async def test_missing_target_disables_recurring_and_leaves_one_time_disabled(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    deleted_chat = await add_target_chat(
+        db_session, user, workspace, deleted_at=datetime.now(timezone.utc)
+    )
+    recurring = await add_due_automation(
+        db_session, user, workspace, chat_id=deleted_chat.id
+    )
+    once = await add_due_automation(
+        db_session, user, workspace, cron_expression=None, channel_id=uuid4()
+    )
+    # A failed start carries ChatException's default not-found code.
+    flaky = await add_due_automation(
+        db_session,
+        user,
+        workspace,
+        chat_id=(await add_target_chat(db_session, user, workspace)).id,
+    )
+    chat_runtime = FakeChatService()
+    chat_runtime.completion_error = ChatException(
+        "Provider unavailable", status_code=503
+    )
+
+    await AutomationService(chat_runtime).run_due_automations()
+
+    for automation in (recurring, once, flaky):
+        await db_session.refresh(automation)
+    assert recurring.enabled is False
+    assert (once.enabled, once.last_run_at is not None) == (False, True)
+    assert flaky.enabled is True
+
+
+async def test_disable_spares_a_concurrently_retargeted_row(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    retargeted = await add_target_chat(db_session, user, workspace)
+    automation = await add_due_automation(db_session, user, workspace, chat_id=chat.id)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(Automation)
+            .where(Automation.id == automation.id)
+            .values(chat_id=retargeted.id)
+        )
+        await db.commit()
+
+    await AutomationService(FakeChatService())._disable_unrunnable(
+        automation, "target chat deleted"
+    )
+
+    await db_session.refresh(automation)
+    assert (automation.enabled, automation.chat_id) == (True, retargeted.id)
+
+
+async def test_retired_snapshot_model_does_not_disable_targeted_row(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    automation = await add_due_automation(
+        db_session,
+        user,
+        workspace,
+        model_id="antigravity:gemini-3.1-pro",
+        chat_id=chat.id,
+    )
+    chat_runtime = FakeChatService()
+
+    await AutomationService(chat_runtime).run_due_automations()
+
+    await db_session.refresh(automation)
+    assert automation.enabled is True
+    assert [request.model_id for request, _ in chat_runtime.completions] == [
+        TEST_MODEL_ID
+    ]
+
+
+async def test_target_title_is_scoped_and_null_when_missing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    _headers, other_user, _other_workspace = await create_authenticated_workspace(
+        db_session, create_user, login, email="other@example.com", username="other"
+    )
+    elsewhere = await add_workspace(db_session, user)
+    room = await add_channel(db_session, user, workspace, "room")
+    targets: dict[str, dict[str, UUID]] = {
+        "live": {"chat_id": (await add_target_chat(db_session, user, workspace)).id},
+        "deleted": {
+            "chat_id": (
+                await add_target_chat(
+                    db_session, user, workspace, deleted_at=datetime.now(timezone.utc)
+                )
+            ).id
+        },
+        "member": {
+            "chat_id": (
+                await add_target_chat(db_session, user, workspace, channel_id=room.id)
+            ).id
+        },
+        "foreign": {
+            "chat_id": (await add_target_chat(db_session, other_user, workspace)).id
+        },
+        "moved": {"chat_id": (await add_target_chat(db_session, user, elsewhere)).id},
+        "room": {"channel_id": room.id},
+        "moved room": {
+            "channel_id": (await add_channel(db_session, user, elsewhere, "away")).id
+        },
+        "gone room": {"channel_id": uuid4()},
+    }
+    for name, target in targets.items():
+        await add_due_automation(db_session, user, workspace, name=name, **target)
+
+    listed = await client.get("/api/v1/automations", headers=headers)
+
+    assert {item["name"]: item["target_title"] for item in listed.json()} == {
+        "live": "Release thread",
+        "deleted": None,
+        "member": None,
+        "foreign": None,
+        "moved": None,
+        "room": "room",
+        "moved room": None,
+        "gone room": None,
+    }
+
+
+async def test_delivered_prompt_length_is_validated_on_create_and_name_change(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    fitting = "x" * (100000 - len("[Automation: Nightly digest]\n"))
+
+    too_long = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(
+            workspace.id, prompt="x" * 100000, chat_id=str(chat.id)
+        ),
+        headers=headers,
+    )
+    created = await create_automation(
+        client, headers, workspace.id, prompt=fitting, chat_id=str(chat.id)
+    )
+    renamed = await client.patch(
+        f"/api/v1/automations/{created['id']}",
+        json={"name": "Nightly digest!"},
+        headers=headers,
+    )
+
+    assert too_long.status_code == 400
+    assert renamed.status_code == 400
+
+
+async def test_wake_failure_after_append_still_counts_as_fired(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    chat_runtime: FakeChatService,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await add_target_chat(db_session, user, workspace)
+    created = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at=in_one_day().isoformat(),
+        chat_id=str(chat.id),
+    )
+    chat_runtime.completion_error = ChatException("Busy", status_code=409)
+
+    async def wake_fails(chat_id: str, session_factory: object) -> bool:
+        raise RuntimeError("wake failed")
+
+    monkeypatch.setattr(ChatStreamRuntime, "process_queue_after_turn", wake_fails)
+
+    ran = await client.post(f"/api/v1/automations/{created['id']}/run", headers=headers)
+
+    assert ran.status_code == 200, ran.text
+    assert ran.json()["status"] == "queued"
+    assert (await client.get("/api/v1/automations", headers=headers)).json() == []
+    queue = await stored_queue(
+        endpoint_cache, REDIS_KEY_CHAT_QUEUE.format(queue_id=chat.id)
+    )
+    assert [item["automation_id"] for item in queue] == [created["id"]]
