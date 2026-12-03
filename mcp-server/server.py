@@ -4,6 +4,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -1306,9 +1307,15 @@ async def update_automation(
     if target_field is not None:
         # An older backend would ignore the target yet apply the nulls that clear
         # the current one, so check before sending anything.
+        try:
+            wanted = UUID(automation_id)
+        except ValueError:
+            wanted = None
         rows = await client.list_automations()
-        row = next((a for a in rows if a["id"] == automation_id), None)
-        if row is not None and target_field not in row:
+        row = next((a for a in rows if UUID(a["id"]) == wanted), None)
+        if row is None:
+            raise AgentroveError(f"Automation {automation_id} not found.")
+        if target_field not in row:
             raise AgentroveError(
                 f"This backend does not support {target_field}; automation "
                 f"{automation_id} was not changed."

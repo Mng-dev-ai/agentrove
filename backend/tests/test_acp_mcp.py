@@ -948,6 +948,7 @@ async def test_update_automation_tool_refuses_a_target_the_backend_lacks(
     route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
     authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
     target = await add_target_chat(db_session, workspace)
+    unknown_id = uuid4()
     async with main_module.mcp_endpoint.run():
         refused = await mcp_call_tool(
             client,
@@ -957,11 +958,29 @@ async def test_update_automation_tool_refuses_a_target_the_backend_lacks(
             name="Renamed",
             chat_id=str(target.id),
         )
+        uppercase = await mcp_call_tool(
+            client,
+            authorization,
+            "update_automation",
+            automation_id=str(automation.id).upper(),
+            name="Renamed",
+            chat_id=str(target.id),
+        )
+        missing = await mcp_call_tool(
+            client,
+            authorization,
+            "update_automation",
+            automation_id=str(unknown_id),
+            chat_id=str(target.id),
+        )
     workspace.sandbox_provider = "host"
     await db_session.commit()
 
-    assert refused["isError"], refused
-    assert "does not support chat_id" in refused["content"][0]["text"]
+    for result in (refused, uppercase):
+        assert result["isError"], result
+        assert "does not support chat_id" in result["content"][0]["text"]
+    assert missing["isError"], missing
+    assert f"Automation {unknown_id} not found." in missing["content"][0]["text"]
     await db_session.refresh(automation)
     assert (automation.name, automation.channel_members) == ("Digest", members)
 
