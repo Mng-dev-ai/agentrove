@@ -141,7 +141,11 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
   const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
-  const trace = useMemo(() => turn && memberTurnTrace(turn.events), [turn]);
+  const isLive = isStreaming && turn !== undefined && !turn.terminal;
+  const trace = useMemo(
+    () => turn && (isLive ? turn.events : memberTurnTrace(turn.events)),
+    [turn, isLive],
+  );
   const createdAt = message ? message.created_at : new Date(turn.startedAt).toISOString();
 
   return (
@@ -193,9 +197,11 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
       )}
       {message && (
         <>
-          <MessageText>
-            <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
-          </MessageText>
+          {!isLive && (
+            <MessageText>
+              <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
+            </MessageText>
+          )}
           <MessageAttachments
             attachments={message.attachments}
             chatId={chatId}

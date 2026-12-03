@@ -260,6 +260,27 @@ describe('ChannelView live member turns', () => {
     expect(h.getMessageActivity).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a streaming row in arrival order with its text once, then the post once it settles', () => {
+    const post = 'Now the old design commits.';
+    const live = (kind: 'assistant_text' | 'assistant_thinking', payload: object) =>
+      ({ ...memberEnvelope(ADA.chat_id, 'a1', 'tool_started'), kind, payload }) as StreamEnvelope;
+    renderView();
+    deliver(activity([ADA.id]));
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'stream_started'));
+    deliver(live('assistant_text', { text: post }));
+    deliver(row({ content: post }));
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'tool_started'));
+    deliver(live('assistant_thinking', { thinking: 'Checking' }));
+
+    expect(renderers()).toHaveLength(1);
+    expect(renderers()[0].textContent).toBe('assistant_text tool_started assistant_thinking');
+    expect(screen.queryByText(post)).toBeNull();
+
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'complete'));
+    deliver(row({ version: 2, content: post, status: 'completed', duration_ms: 1000 }));
+    expect(screen.getByText(post)).toBeTruthy();
+  });
+
   it('removes the card of a member that passed', () => {
     renderView();
     deliver(activity([BOB.id]));
