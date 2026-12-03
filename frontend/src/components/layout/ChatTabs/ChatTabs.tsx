@@ -38,7 +38,7 @@ interface ChatTabProps {
   status: ChatTabStatus;
   menu: ReactNode;
   onSelect: (chatId: string) => void;
-  onClose: (chatId: string) => void;
+  onClose?: (chatId: string) => void;
 }
 
 function ChatTab({ chatId, isActive, isCurrent, status, menu, onSelect, onClose }: ChatTabProps) {
@@ -61,7 +61,7 @@ function ChatTab({ chatId, isActive, isCurrent, status, menu, onSelect, onClose 
         tooltip: `${title} · ${STATUS_LABELS[status]}`,
         isCurrent,
         onSelect: () => onSelect(chatId),
-        onClose: () => onClose(chatId),
+        onClose: onClose && (() => onClose(chatId)),
       }}
     />
   );
@@ -124,7 +124,7 @@ export function ChatTabs({ tabs, menu }: { tabs: string[]; menu?: ChatTabMenu })
             status={status}
             menu={menu?.chatId === chatId && menu.trigger}
             onSelect={handleSelect}
-            onClose={handleClose}
+            onClose={chatId === routedChatId && tabs.length === 1 ? undefined : handleClose}
           />
         );
       })}

@@ -90,7 +90,7 @@ interface TitleBarTabActions {
   tooltip: string;
   isCurrent: boolean;
   onSelect: () => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 interface TitleBarTabProps {
@@ -106,7 +106,7 @@ export function TitleBarTab({ icon, title, isActive, menu, actions }: TitleBarTa
     <div
       // Middle-click closes (browser/editor tab convention).
       onAuxClick={(e) => {
-        if (e.button === 1) actions.onClose();
+        if (e.button === 1) actions.onClose?.();
       }}
       className={clsx(
         styles.tab,
@@ -127,14 +127,16 @@ export function TitleBarTab({ icon, title, isActive, menu, actions }: TitleBarTa
       </FloatingTooltip>
       {menu}
       {/* Close stays focusable (opacity-0) so keyboard users can still reach it. */}
-      <Button
-        variant="unstyled"
-        onClick={actions.onClose}
-        className={styles['tab-close']}
-        aria-label={`Close ${title} tab`}
-      >
-        <X className={styles['close-icon']} />
-      </Button>
+      {actions.onClose && (
+        <Button
+          variant="unstyled"
+          onClick={actions.onClose}
+          className={styles['tab-close']}
+          aria-label={`Close ${title} tab`}
+        >
+          <X className={styles['close-icon']} />
+        </Button>
+      )}
     </div>
   );
 }
