@@ -836,6 +836,72 @@ async def test_create_automation_tool_refuses_a_backend_without_new_channels(
     assert (await db_session.scalars(select(Automation))).all() == []
 
 
+async def test_create_automation_tool_with_run_at(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Reminder",
+            prompt="Check the release",
+            run_at="2099-01-02T03:04:00+00:00",
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert not created.get("isError"), created
+    summary = created["structuredContent"]["automation"]
+    assert summary["cron_expression"] is None
+    assert datetime.fromisoformat(summary["next_run_at"]) == datetime(
+        2099, 1, 2, 3, 4, tzinfo=timezone.utc
+    )
+
+
+async def test_update_automation_tool_names_unapplied_run_at(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, workspace = auth_workspace
+    route_sandbox_client_to_app(monkeypatch, client, frozenset({"run_at"}))
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        created = await mcp_call_tool(
+            client,
+            authorization,
+            "create_automation",
+            name="Digest",
+            prompt="Review yesterday's changes",
+            cron_expression="0 9 * * *",
+        )
+        refused = await mcp_call_tool(
+            client,
+            authorization,
+            "update_automation",
+            automation_id=created["structuredContent"]["automation"]["id"],
+            name="Renamed",
+            run_at="2099-01-02T03:04:00+00:00",
+        )
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert refused["isError"], refused
+    assert "run_at was not applied" in refused["content"][0]["text"]
+    assert "kept its other changes" in refused["content"][0]["text"]
+    [automation] = (await db_session.scalars(select(Automation))).all()
+    assert automation.name == "Renamed"
+    assert automation.cron_expression == "0 9 * * *"
+
+
 async def route_sandbox_client_to_app_as_host(
     monkeypatch: pytest.MonkeyPatch,
     client: httpx.AsyncClient,

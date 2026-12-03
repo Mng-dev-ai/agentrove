@@ -1323,6 +1323,7 @@ async def test_instance_advertises_machine_capabilities(client: AsyncClient) -> 
     assert response.json()["capabilities"] == [
         "workspace_browser",
         "channel_member_turn",
+        "automation_run_once",
     ]
 
 

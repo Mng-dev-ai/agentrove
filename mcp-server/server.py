@@ -1142,7 +1142,8 @@ async def list_automations() -> dict[str, Any]:
 
     Each automation runs its prompt on a cron schedule, starting a new unattended chat
     every time it fires — or, when channel_members is set, a new channel with those
-    members. Returns id, name, cron_expression, timezone, enabled, model_id,
+    members. A one-time automation has cron_expression null and runs once at
+    next_run_at. Returns id, name, cron_expression, timezone, enabled, model_id,
     workspace_id, channel_members and the next_run_at / last_run_at timestamps. Use an
     id with update_automation, delete_automation or run_automation.
     """
@@ -1155,7 +1156,8 @@ async def list_automations() -> dict[str, Any]:
 async def create_automation(
     name: str,
     prompt: str,
-    cron_expression: str,
+    cron_expression: str | None = None,
+    run_at: str | None = None,
     timezone: str = "UTC",
     workspace_id: str | None = None,
     model_id: str | None = None,
@@ -1165,12 +1167,16 @@ async def create_automation(
     enabled: bool = True,
     channel_members: Annotated[list[ChannelMember], Field(min_length=1)] | None = None,
 ) -> dict[str, Any]:
-    """Create a scheduled automation that runs a prompt on a cron schedule.
+    """Create a scheduled automation that runs a prompt on a cron schedule or once.
 
     Each time the schedule fires, AgentRove starts a new unattended chat and sends the
     prompt using the model's full-execution permission mode (e.g. bypassPermissions for
-    Claude, full-access for Codex). cron_expression is a standard 5-field cron string
-    evaluated in `timezone` (an IANA name like "America/New_York"). Omit model_id to use
+    Claude, full-access for Codex). Pass exactly one of cron_expression and run_at.
+    cron_expression is a standard 5-field cron string evaluated in `timezone` (an IANA
+    name like "America/New_York"). run_at is an ISO 8601 time that must be in the
+    future: with an offset it is that instant, without one it is wall-clock time in
+    `timezone`. A one-time automation runs once and is then deleted; if its run fails
+    to start it stays, paused. Omit model_id to use
     a Claude model and workspace_id to use the most recently active workspace. Per-run
     options (thinking_mode, worktree, persona) match send_message. Set
     enabled=false to create it paused.
@@ -1182,13 +1188,14 @@ async def create_automation(
 
     Returns the created automation, including its id and next_run_at.
     """
+    if (cron_expression is None) == (run_at is None):
+        raise AgentroveError("Pass exactly one of cron_expression and run_at.")
     client, _ = _session()
     model = await client.resolve_model(model_id)
     resolved_workspace = await client.resolve_workspace_id(workspace_id)
     body: dict[str, Any] = {
         "name": name,
         "prompt": prompt,
-        "cron_expression": cron_expression,
         "timezone": timezone,
         "workspace_id": resolved_workspace,
         "model_id": model["model_id"],
@@ -1196,6 +1203,10 @@ async def create_automation(
         "worktree": worktree,
         "enabled": enabled,
     }
+    if cron_expression is not None:
+        body["cron_expression"] = cron_expression
+    if run_at is not None:
+        body["run_at"] = run_at
     if thinking_mode:
         body["thinking_mode"] = thinking_mode
     if persona:
@@ -1218,6 +1229,7 @@ async def update_automation(
     name: str | None = None,
     prompt: str | None = None,
     cron_expression: str | None = None,
+    run_at: str | None = None,
     timezone: str | None = None,
     workspace_id: str | None = None,
     model_id: str | None = None,
@@ -1231,6 +1243,9 @@ async def update_automation(
 
     Pass model_id to switch models (its permission mode is updated to match), enabled to
     pause/resume, or cron_expression/timezone to reschedule (next_run_at is recomputed).
+    Pass run_at (as in create_automation) to make it a one-time automation at that
+    time, or cron_expression to make a one-time automation recurring; not both. A
+    paused one-time automation whose time has passed needs a new run_at to resume.
     Pass channel_members to start a new channel with those members per run (see
     create_automation) or to replace its members, or an empty list to go back to
     starting a new chat per run (it then needs a valid model_id).
@@ -1244,6 +1259,8 @@ async def update_automation(
         body["prompt"] = prompt
     if cron_expression is not None:
         body["cron_expression"] = cron_expression
+    if run_at is not None:
+        body["run_at"] = run_at
     if timezone is not None:
         body["timezone"] = timezone
     if workspace_id is not None:
@@ -1271,6 +1288,12 @@ async def update_automation(
             f"{automation['id']} kept its other changes and still starts a new chat "
             "per run."
         )
+    if run_at is not None and automation["cron_expression"] is not None:
+        raise AgentroveError(
+            "This backend does not support one-time schedules; run_at was not "
+            f"applied. Automation {automation['id']} kept its other changes and its "
+            "cron schedule."
+        )
     return {"automation": _automation_summary(automation)}
 
 
@@ -1287,7 +1310,8 @@ async def run_automation(automation_id: str) -> dict[str, Any]:
     """Trigger an automation immediately, without waiting for its schedule.
 
     Starts a new unattended chat with the automation's prompt right now; the regular cron
-    schedule (next_run_at) is unaffected. Returns the chat_id of the new chat — poll
+    schedule (next_run_at) is unaffected. Running a one-time automation consumes it: it
+    is deleted once the run starts, and a paused one cannot be run. Returns the chat_id of the new chat — poll
     get_messages on it to read the reply. For a new-channel target (channel_members)
     it creates the channel and posts the prompt instead, and returns the new
     channel_id — read the members' replies with get_channel_messages.

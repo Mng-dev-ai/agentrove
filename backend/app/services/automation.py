@@ -5,7 +5,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from croniter import CroniterError, croniter
-from sqlalchemy import select, update
+from sqlalchemy import Update, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
@@ -83,6 +83,33 @@ class AutomationService(BaseDbService[Automation]):
             ) from e
 
     @staticmethod
+    def _resolve_run_at(run_at: datetime, timezone_name: str) -> datetime:
+        if run_at.tzinfo is None:
+            tz = ZoneInfo(timezone_name)
+            local = run_at.replace(tzinfo=tz)
+            # A wall-clock time skipped by a DST jump doesn't survive the round trip.
+            if (
+                local.astimezone(timezone.utc).astimezone(tz).replace(tzinfo=None)
+                != run_at
+            ):
+                raise AutomationException(
+                    f"Time does not exist in {timezone_name}",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    details={"run_at": run_at.isoformat()},
+                    status_code=400,
+                )
+            run_at = local
+        resolved = run_at.astimezone(timezone.utc)
+        if resolved <= datetime.now(timezone.utc):
+            raise AutomationException(
+                "Scheduled time must be in the future",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                details={"run_at": run_at.isoformat()},
+                status_code=400,
+            )
+        return resolved
+
+    @staticmethod
     def _validate_model(model_id: str) -> None:
         if model_id not in MODELS:
             raise AutomationException(
@@ -154,13 +181,18 @@ class AutomationService(BaseDbService[Automation]):
             await self._validate_workspace(db, data.workspace_id, user.id)
             if data.channel_members is not None:
                 ChannelService.member_settings(data.channel_members)
+            if data.run_at is not None:
+                next_run_at = self._resolve_run_at(data.run_at, data.timezone)
+            else:
+                assert data.cron_expression is not None
+                next_run_at = self._compute_next_run_validated(
+                    data.cron_expression, data.timezone
+                )
             automation = Automation(
                 user_id=user.id,
                 device_ids=device_ids,
-                **data.model_dump(),
-                next_run_at=self._compute_next_run_validated(
-                    data.cron_expression, data.timezone
-                ),
+                **data.model_dump(exclude={"run_at"}),
+                next_run_at=next_run_at,
             )
             db.add(automation)
             await db.commit()
@@ -175,6 +207,7 @@ class AutomationService(BaseDbService[Automation]):
         data: AutomationUpdate,
     ) -> Automation:
         changes = data.model_dump(exclude_unset=True)
+        run_at = changes.pop("run_at", None)
         async with self.write_session() as db:
             automation = await self._get_owned(db, automation_id, user)
             # A new-channel run never uses model_id, so a stale one must not block
@@ -194,11 +227,29 @@ class AutomationService(BaseDbService[Automation]):
                 device_ids,
                 changes.get("prompt", automation.prompt) == automation.prompt,
             )
+            was_enabled = automation.enabled
             for field, value in changes.items():
                 setattr(automation, field, value)
-            if SCHEDULE_FIELDS & changes.keys():
-                automation.next_run_at = self._compute_next_run_validated(
-                    automation.cron_expression, automation.timezone
+            if run_at is not None:
+                automation.cron_expression = None
+                automation.next_run_at = self._resolve_run_at(
+                    run_at, automation.timezone
+                )
+                automation.last_run_at = None
+            elif automation.cron_expression is not None:
+                if SCHEDULE_FIELDS & changes.keys():
+                    automation.next_run_at = self._compute_next_run_validated(
+                        automation.cron_expression, automation.timezone
+                    )
+            elif (
+                not was_enabled
+                and automation.enabled
+                and automation.next_run_at <= datetime.now(timezone.utc)
+            ):
+                raise AutomationException(
+                    "Pick a new time",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    status_code=400,
                 )
             await db.commit()
             await db.refresh(automation)
@@ -214,12 +265,27 @@ class AutomationService(BaseDbService[Automation]):
         self, automation_id: UUID, user: User, device_ids: frozenset[UUID]
     ) -> AutomationRunResponse:
         # Manual "run now" — records last_run_at but leaves next_run_at alone so
-        # the scheduled slot still fires.
+        # the scheduled slot still fires. A one-time row is consumed instead.
         async with self.session_factory() as db:
             automation = await self._get_owned(db, automation_id, user)
-            automation.last_run_at = datetime.now(timezone.utc)
+            if automation.cron_expression is None:
+                claim = await db.execute(
+                    self._claim_one_time(automation, datetime.now(timezone.utc))
+                )
+                if claim.rowcount != 1:
+                    raise AutomationException(
+                        "Already running, or paused: enable it with a future time "
+                        "first",
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                        status_code=409,
+                    )
+            else:
+                automation.last_run_at = datetime.now(timezone.utc)
             await db.commit()
-        return await self._fire(automation, user, automation.device_ids | device_ids)
+        result = await self._fire(automation, user, automation.device_ids | device_ids)
+        if automation.cron_expression is None:
+            await self._delete_fired(automation)
+        return result
 
     async def run_due_automations(self) -> dict[str, Any]:
         # Dispatch job entry point. Advances schedules before firing so a crash
@@ -236,32 +302,34 @@ class AutomationService(BaseDbService[Automation]):
             )
             due = list(result.scalars().all())
             for automation in due:
-                # A row whose schedule can no longer be computed (exhausted
-                # year-bounded cron, timezone dropped from tzdata) must not
-                # abort the batch: disable it and move on.
-                try:
-                    next_run = self.compute_next_run(
-                        automation.cron_expression, automation.timezone
-                    )
-                except Exception:
-                    logger.exception(
-                        "Automation %s (%s) schedule is uncomputable; disabling",
-                        automation.id,
-                        automation.name,
-                    )
-                    # Guarded like the claim below: a concurrent repair (PATCH
-                    # of a schedule field) recomputes next_run_at, so only the
-                    # still-broken row is disabled — never a just-fixed one.
-                    await db.execute(
-                        update(Automation)
-                        .where(
-                            Automation.id == automation.id,
-                            Automation.next_run_at == automation.next_run_at,
+                next_run: datetime | None = None
+                if automation.cron_expression is not None:
+                    # A row whose schedule can no longer be computed (exhausted
+                    # year-bounded cron, timezone dropped from tzdata) must not
+                    # abort the batch: disable it and move on.
+                    try:
+                        next_run = self.compute_next_run(
+                            automation.cron_expression, automation.timezone
                         )
-                        .values(enabled=False)
-                        .execution_options(synchronize_session=False)
-                    )
-                    continue
+                    except Exception:
+                        logger.exception(
+                            "Automation %s (%s) schedule is uncomputable; disabling",
+                            automation.id,
+                            automation.name,
+                        )
+                        # Guarded like the claim below: a concurrent repair (PATCH
+                        # of a schedule field) recomputes next_run_at, so only the
+                        # still-broken row is disabled — never a just-fixed one.
+                        await db.execute(
+                            update(Automation)
+                            .where(
+                                Automation.id == automation.id,
+                                Automation.next_run_at == automation.next_run_at,
+                            )
+                            .values(enabled=False)
+                            .execution_options(synchronize_session=False)
+                        )
+                        continue
                 try:
                     if automation.user_id not in users:
                         users[automation.user_id] = await db.get_one(
@@ -275,17 +343,21 @@ class AutomationService(BaseDbService[Automation]):
                         automation.user_id,
                     )
                     continue
-                # Compare-and-swap claim: only the dispatcher that advances the
-                # row fires it, so a concurrent process can't double-fire a slot.
-                claim = await db.execute(
-                    update(Automation)
-                    .where(
-                        Automation.id == automation.id,
-                        Automation.next_run_at == automation.next_run_at,
+                if automation.cron_expression is None:
+                    claim = await db.execute(self._claim_one_time(automation, now))
+                else:
+                    # Compare-and-swap claim: only the dispatcher that advances
+                    # the row fires it, so a concurrent process can't double-fire
+                    # a slot.
+                    claim = await db.execute(
+                        update(Automation)
+                        .where(
+                            Automation.id == automation.id,
+                            Automation.next_run_at == automation.next_run_at,
+                        )
+                        .values(next_run_at=next_run, last_run_at=now)
+                        .execution_options(synchronize_session=False)
                     )
-                    .values(next_run_at=next_run, last_run_at=now)
-                    .execution_options(synchronize_session=False)
-                )
                 if claim.rowcount == 1:
                     to_fire.append(automation)
             await db.commit()
@@ -301,6 +373,8 @@ class AutomationService(BaseDbService[Automation]):
                 await self._fire(
                     automation, users[automation.user_id], automation.device_ids
                 )
+                if automation.cron_expression is None:
+                    await self._delete_fired(automation)
             except ServiceException as exc:
                 if exc.error_code == ErrorCode.WORKSPACE_NOT_FOUND:
                     # Soft-deleted workspace: the run can never succeed again.
@@ -317,6 +391,32 @@ class AutomationService(BaseDbService[Automation]):
                     "Automation %s (%s) failed to start", automation.id, automation.name
                 )
         return {}
+
+    @staticmethod
+    def _claim_one_time(automation: Automation, now: datetime) -> Update:
+        # Disabling is the claim: a failed start leaves the row paused, not due.
+        return (
+            update(Automation)
+            .where(
+                Automation.id == automation.id,
+                Automation.next_run_at == automation.next_run_at,
+                Automation.enabled.is_(True),
+            )
+            .values(enabled=False, last_run_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def _delete_fired(self, automation: Automation) -> None:
+        async with self.session_factory() as db:
+            await db.execute(
+                delete(Automation).where(
+                    Automation.id == automation.id,
+                    # Keep a row rescheduled or re-enabled while it was firing.
+                    Automation.next_run_at == automation.next_run_at,
+                    Automation.enabled.is_(False),
+                )
+            )
+            await db.commit()
 
     async def _disable_unrunnable(self, automation: Automation, reason: str) -> None:
         async with self.session_factory() as db:
