@@ -103,13 +103,13 @@ export function AutomationEditDialog({
             // The backend refuses a chat that has never run a model
             chat.last_model_id === null
               ? []
-              : [{ kind: 'chat', id: chat.id, title: chat.title, modelId: chat.last_model_id }],
+              : [{ kind: 'chat', id: chat.id, name: chat.title, modelId: chat.last_model_id }],
           ),
         )
       : (channelsQuery.data ?? []).map((channel) => ({
           kind: 'channel',
           id: channel.id,
-          title: channel.name,
+          name: channel.name,
           // A channel always keeps at least one member
           modelId: channel.members[0].model_id,
         }));
@@ -270,7 +270,7 @@ export function AutomationEditDialog({
                       value={{
                         kind: deliverTo,
                         id: targetId ?? '',
-                        title:
+                        name:
                           form.targetTitle ??
                           (form.targetMissing
                             ? 'Target missing'
@@ -281,7 +281,7 @@ export function AutomationEditDialog({
                       }}
                       items={targetOptions}
                       getItemKey={(target) => target.id}
-                      getItemLabel={(target) => target.title}
+                      getItemLabel={(target) => target.name}
                       onSelect={onTargetChange}
                       disabled={targetQuery.isLoading || targetLoad.loadFailed}
                       triggerVariant="field"

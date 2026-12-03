@@ -253,7 +253,7 @@ describe('automation to form to request', () => {
     const targeted = withTarget(loaded, {
       kind: 'chat',
       id: 'chat-1',
-      title: 'Inbox triage',
+      name: 'Inbox triage',
       modelId: 'claude:sonnet',
     });
 

@@ -68,7 +68,8 @@ export type AutomationUpdateRequest = Partial<AutomationCreateRequest>;
 export interface AutomationTarget {
   kind: 'chat' | 'channel';
   id: string;
-  title: string;
+  // Dropdown search matches items by name
+  name: string;
   modelId: string;
 }
 

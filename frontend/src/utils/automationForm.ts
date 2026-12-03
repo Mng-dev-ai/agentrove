@@ -146,7 +146,7 @@ export function withTarget(form: AutomationForm, target: AutomationTarget | null
     ...form,
     chatId: target?.kind === 'chat' ? target.id : null,
     channelId: target?.kind === 'channel' ? target.id : null,
-    targetTitle: target?.title ?? null,
+    targetTitle: target?.name ?? null,
     targetMissing: false,
     targetModelId: target?.modelId ?? '',
   };
