@@ -708,6 +708,22 @@ def route_sandbox_client_to_app(
     monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
 
 
+async def create_other_workspace(
+    db_session: AsyncSession, workspace: Workspace
+) -> Workspace:
+    other = Workspace(
+        name="Other Workspace",
+        user_id=workspace.user_id,
+        sandbox_id="sandbox-other",
+        sandbox_provider="host",
+        workspace_path=f"{workspace.workspace_path}-other",
+        source_type="empty",
+    )
+    db_session.add(other)
+    await db_session.commit()
+    return other
+
+
 async def docker_chat_authorization(
     db_session: AsyncSession, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, str]:
@@ -1069,8 +1085,13 @@ async def test_memory_tools_read_and_forget_memories_by_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     headers, workspace = auth_workspace
+    other = await create_other_workspace(db_session, workspace)
     memory_ids = []
-    for title, workspace_id in (("Local", str(workspace.id)), ("Global", None)):
+    for title, workspace_id in (
+        ("Local", str(workspace.id)),
+        ("Global", None),
+        ("Other", str(other.id)),
+    ):
         created = await client.post(
             "/api/v1/memories",
             json={"title": title, "content": "fact", "workspace_id": workspace_id},
@@ -1078,11 +1099,15 @@ async def test_memory_tools_read_and_forget_memories_by_id(
         )
         assert created.status_code == 201, created.text
         memory_ids.append(created.json()["id"])
+    other_id = memory_ids.pop()
     route_sandbox_client_to_app(monkeypatch, client)
     authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
     async with main_module.mcp_endpoint.run():
         read = await mcp_call_tool(
             client, authorization, "read_memories", memory_ids=memory_ids
+        )
+        searched = await mcp_call_tool(
+            client, authorization, "search_memory", query="", all_workspaces=True
         )
         forgotten = await mcp_call_tool(
             client, authorization, "forget", memory_id=memory_ids[0]
@@ -1090,6 +1115,7 @@ async def test_memory_tools_read_and_forget_memories_by_id(
     workspace.sandbox_provider = "host"
     await db_session.commit()
 
+    assert other_id not in [m["id"] for m in searched["structuredContent"]["result"]]
     assert sorted(
         (m["id"], m["scope"], m["title"]) for m in read["structuredContent"]["result"]
     ) == sorted(
@@ -1100,6 +1126,47 @@ async def test_memory_tools_read_and_forget_memories_by_id(
         "/api/v1/memories", params={"ids": memory_ids}, headers=headers
     )
     assert [m["id"] for m in remaining.json()] == [memory_ids[1]]
+
+
+async def test_search_memory_lists_every_workspace_with_its_id_for_a_host_agent(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    other = await create_other_workspace(db_session, workspace)
+    expected = {}
+    for title, workspace_id in (
+        ("Local", str(workspace.id)),
+        ("Global", None),
+        ("Other", str(other.id)),
+    ):
+        created = await client.post(
+            "/api/v1/memories",
+            json={"title": title, "content": "fact", "workspace_id": workspace_id},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        expected[title] = workspace_id
+    await route_sandbox_client_to_app_as_host(
+        monkeypatch, client, db_session, auth_workspace, []
+    )
+    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
+    async with main_module.mcp_endpoint.run():
+        everywhere = await mcp_call_tool(
+            client, authorization, "search_memory", query="", all_workspaces=True
+        )
+        current = await mcp_call_tool(client, authorization, "search_memory", query="")
+    workspace.sandbox_provider = "host"
+    await db_session.commit()
+
+    assert {
+        m["title"]: m["workspace_id"] for m in everywhere["structuredContent"]["result"]
+    } == expected
+    current_memories = current["structuredContent"]["result"]
+    assert sorted(m["title"] for m in current_memories) == ["Global", "Local"]
+    assert all("workspace_id" not in m for m in current_memories)
 
 
 async def test_lookup_tools_list_workspaces_models_and_chats_and_search_chats(

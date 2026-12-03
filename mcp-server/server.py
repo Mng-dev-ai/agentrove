@@ -498,7 +498,9 @@ async def remember(
 
 
 @mcp.tool()
-async def search_memory(query: str) -> list[dict[str, Any]]:
+async def search_memory(
+    query: str, all_workspaces: bool = False
+) -> list[dict[str, Any]]:
     """Search the shared AgentRove memory (case-insensitive whole words; any may match).
 
     Covers this chat's workspace plus global memories. Pass several relevant words, or
@@ -506,12 +508,19 @@ async def search_memory(query: str) -> list[dict[str, Any]]:
     words and title words weigh more, and a word in every memory doesn't rank alone. Returns id, scope, title, content, pinned and
     updated_at (YYYY-MM-DD), best match first, then pinned, then newest (an empty query
     lists pinned first, then newest); a non-empty query returns the top 10.
+    all_workspaces covers every workspace instead and adds each memory's workspace_id
+    (null for global; map it to a name with list_workspaces). A sandboxed agent still
+    gets only its own workspace.
     """
     client, _ = _session()
-    workspace_id = await _current_workspace_id()
+    workspace_id = None if all_workspaces else await _current_workspace_id()
     memories = await client.search_memories(query, workspace_id)
     if query.strip():
         memories = memories[:MEMORY_SEARCH_LIMIT]
+    if all_workspaces:
+        return [
+            {**_memory_summary(m), "workspace_id": m["workspace_id"]} for m in memories
+        ]
     return [_memory_summary(m) for m in memories]
 
 
