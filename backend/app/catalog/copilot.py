@@ -78,10 +78,23 @@ MODELS: dict[str, ModelInfo] = {
     "copilot:claude-haiku-4.5": ModelInfo(
         "Haiku 4.5", AgentKind.COPILOT, 160_000, legacy=True
     ),
+    "copilot:gpt-6.2-sol": ModelInfo(
+        "GPT 6.2 Sol",
+        AgentKind.COPILOT,
+        304_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "copilot:gpt-6.2-astra": ModelInfo(
+        "GPT 6.2 Astra",
+        AgentKind.COPILOT,
+        304_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "copilot:gpt-6.1-sol": ModelInfo(
         "GPT 6.1 Sol",
         AgentKind.COPILOT,
         304_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "copilot:gpt-6.1-terra": ModelInfo(
@@ -94,6 +107,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT 6 Astra",
         AgentKind.COPILOT,
         304_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "copilot:gpt-6-sol": ModelInfo(

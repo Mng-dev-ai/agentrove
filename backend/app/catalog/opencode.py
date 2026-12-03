@@ -327,6 +327,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (OpenCode)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode/gpt-6-luna": ModelInfo(
@@ -346,6 +347,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (OpenCode)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode/gpt-6.2-astra": ModelInfo(
@@ -1042,6 +1044,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/global.openai.gpt-6-luna": ModelInfo(
@@ -1061,6 +1064,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/global.openai.gpt-6.1-terra": ModelInfo(
@@ -1268,6 +1272,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/openai.gpt-6-luna": ModelInfo(
@@ -1287,6 +1292,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/openai.gpt-6.1-terra": ModelInfo(
@@ -1512,6 +1518,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/us.openai.gpt-6-luna": ModelInfo(
@@ -1531,6 +1538,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/us.openai.gpt-6.1-terra": ModelInfo(
@@ -1728,6 +1736,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Github Copilot)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:github-copilot/gpt-6-luna": ModelInfo(
@@ -1747,6 +1756,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Github Copilot)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:github-copilot/gpt-6.1-terra": ModelInfo(
@@ -2257,12 +2267,14 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6-astra-healthcare": ModelInfo(
         "GPT-6 Astra Healthcare (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6-luna": ModelInfo(
@@ -2282,12 +2294,14 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6.1-sol-healthcare": ModelInfo(
         "GPT-6.1 Sol Healthcare (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6.1-terra": ModelInfo(
@@ -3222,12 +3236,14 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Openrouter)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/openai/gpt-6-astra-pro": ModelInfo(
         "GPT-6 Astra Pro (Openrouter)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/openai/gpt-6-luna": ModelInfo(
@@ -3260,12 +3276,14 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Openrouter)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/openai/gpt-6.1-sol-pro": ModelInfo(
         "GPT-6.1 Sol Pro (Openrouter)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/openai/gpt-6.1-terra": ModelInfo(
@@ -4108,6 +4126,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6 Astra (Perplexity Agent)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:perplexity-agent/openai/gpt-6-luna": ModelInfo(
@@ -4126,6 +4145,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.1 Sol (Perplexity Agent)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:perplexity-agent/openai/gpt-6.1-terra": ModelInfo(
