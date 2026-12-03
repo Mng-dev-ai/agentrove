@@ -268,10 +268,9 @@ class AutomationService(BaseDbService[Automation]):
         # the scheduled slot still fires. A one-time row is consumed instead.
         async with self.session_factory() as db:
             automation = await self._get_owned(db, automation_id, user)
+            claimed_at = datetime.now(timezone.utc)
             if automation.cron_expression is None:
-                claim = await db.execute(
-                    self._claim_one_time(automation, datetime.now(timezone.utc))
-                )
+                claim = await db.execute(self._claim_one_time(automation, claimed_at))
                 if claim.rowcount != 1:
                     raise AutomationException(
                         "Already running, or paused: enable it with a future time "
@@ -280,11 +279,11 @@ class AutomationService(BaseDbService[Automation]):
                         status_code=409,
                     )
             else:
-                automation.last_run_at = datetime.now(timezone.utc)
+                automation.last_run_at = claimed_at
             await db.commit()
         result = await self._fire(automation, user, automation.device_ids | device_ids)
         if automation.cron_expression is None:
-            await self._delete_fired(automation)
+            await self._delete_fired(automation, claimed_at)
         return result
 
     async def run_due_automations(self) -> dict[str, Any]:
@@ -374,7 +373,7 @@ class AutomationService(BaseDbService[Automation]):
                     automation, users[automation.user_id], automation.device_ids
                 )
                 if automation.cron_expression is None:
-                    await self._delete_fired(automation)
+                    await self._delete_fired(automation, now)
             except ServiceException as exc:
                 if exc.error_code == ErrorCode.WORKSPACE_NOT_FOUND:
                     # Soft-deleted workspace: the run can never succeed again.
@@ -399,6 +398,7 @@ class AutomationService(BaseDbService[Automation]):
             update(Automation)
             .where(
                 Automation.id == automation.id,
+                Automation.cron_expression.is_(None),
                 Automation.next_run_at == automation.next_run_at,
                 Automation.enabled.is_(True),
             )
@@ -406,14 +406,17 @@ class AutomationService(BaseDbService[Automation]):
             .execution_options(synchronize_session=False)
         )
 
-    async def _delete_fired(self, automation: Automation) -> None:
+    async def _delete_fired(self, automation: Automation, claimed_at: datetime) -> None:
         async with self.session_factory() as db:
             await db.execute(
                 delete(Automation).where(
                     Automation.id == automation.id,
-                    # Keep a row rescheduled or re-enabled while it was firing.
+                    # Keep a row edited while it was firing: made recurring,
+                    # rescheduled (even to the same time) or re-enabled.
+                    Automation.cron_expression.is_(None),
                     Automation.next_run_at == automation.next_run_at,
                     Automation.enabled.is_(False),
+                    Automation.last_run_at == claimed_at,
                 )
             )
             await db.commit()

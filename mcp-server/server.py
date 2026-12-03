@@ -1251,6 +1251,8 @@ async def update_automation(
     starting a new chat per run (it then needs a valid model_id).
     Returns the updated automation.
     """
+    if cron_expression is not None and run_at is not None:
+        raise AgentroveError("Pass only one of cron_expression and run_at.")
     client, _ = _session()
     body: dict[str, Any] = {}
     if name is not None:

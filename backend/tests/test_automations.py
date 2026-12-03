@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -76,21 +76,27 @@ class FakeChatService:
         self.deleted_chats.append(chat_id)
 
 
-class ReschedulingChatService(FakeChatService):
-    # Stands in for an owner who sets a new time while the run is starting.
-    def __init__(self, next_run_at: datetime) -> None:
+class EditingChatService(FakeChatService):
+    # Stands in for an owner who edits the automation while its run is starting.
+    def __init__(self, automation_id: UUID, edit: AutomationUpdate) -> None:
         super().__init__()
-        self.next_run_at = next_run_at
+        self.automation_id = automation_id
+        self.edit = edit
 
     async def initiate_chat_completion(
         self, request: ChatRequest, user: User, *, device_ids: frozenset[UUID]
     ) -> None:
-        async with SessionLocal() as db:
-            await db.execute(
-                update(Automation).values(next_run_at=self.next_run_at, enabled=True)
-            )
-            await db.commit()
+        await AutomationService(self).update_automation(
+            self.automation_id, user, frozenset(), self.edit
+        )
         await super().initiate_chat_completion(request, user, device_ids=device_ids)
+
+
+class January2027(datetime):
+    # Pins the service clock so the 2027 DST dates below stay in the future.
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(2027, 1, 1, tzinfo=timezone.utc).astimezone(tz)
 
 
 @pytest.fixture
@@ -968,7 +974,9 @@ async def test_naive_run_at_resolves_in_zone_rejects_gap_and_takes_first_overlap
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("app.services.automation.datetime", January2027)
     headers, _user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
@@ -1205,12 +1213,44 @@ async def test_one_time_rescheduled_during_fire_survives(
         db_session, user, workspace, cron_expression=None
     )
     next_run_at = in_one_day()
+    chat_runtime = EditingChatService(
+        automation.id, AutomationUpdate(run_at=next_run_at, enabled=True)
+    )
 
-    await AutomationService(ReschedulingChatService(next_run_at)).run_due_automations()
+    await AutomationService(chat_runtime).run_due_automations()
 
     await db_session.refresh(automation)
     assert automation.enabled is True
     assert automation.next_run_at == next_run_at
+
+
+@pytest.mark.parametrize("field", ["cron_expression", "run_at"])
+async def test_one_time_edited_at_the_same_instant_during_run_now_survives(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    field: str,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    nine_am = AutomationService.compute_next_run("0 9 * * *", "UTC")
+    automation = await add_due_automation(
+        db_session, user, workspace, cron_expression=None, next_run_at=nine_am
+    )
+    edit = (
+        AutomationUpdate(cron_expression="0 9 * * *")
+        if field == "cron_expression"
+        else AutomationUpdate(run_at=nine_am)
+    )
+    chat_runtime = EditingChatService(automation.id, edit)
+
+    await AutomationService(chat_runtime).run_automation(
+        automation.id, user, frozenset()
+    )
+
+    assert len(chat_runtime.completions) == 1
+    assert await db_session.scalar(select(Automation.id)) == automation.id
 
 
 async def test_run_now_consumes_one_time_and_conflicts_when_paused(
