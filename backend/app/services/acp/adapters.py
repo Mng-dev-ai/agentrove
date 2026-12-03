@@ -22,15 +22,11 @@ if TYPE_CHECKING:
     from app.services.streaming.types import ToolPayload
 
 
-# File types each agent can consume inline in the ACP prompt (base64-embedded as
-# ImageContentBlock/EmbeddedResourceContentBlock). For these, the agent never
-# reads from the sandbox path, so a sandbox-side copy of the upload is dead data.
-# Copilot advertises ACP `embeddedContext: true` but routes to multiple backend
-# models (Claude, GPT, etc.) — PDF parsing depends on the runtime model, so we
-# stay conservative and only declare image as guaranteed-inline for Copilot.
+# File types each agent receives inline in the ACP prompt as an ImageContentBlock.
+# The agent never reads these from the sandbox, so uploads skip the sandbox copy.
 NATIVE_FILE_TYPES: dict[AgentKind, frozenset[str]] = {
     AgentKind.ANTIGRAVITY: frozenset({"image"}),
-    AgentKind.CLAUDE: frozenset({"image", "pdf"}),
+    AgentKind.CLAUDE: frozenset({"image"}),
     AgentKind.CODEX: frozenset({"image"}),
     AgentKind.COPILOT: frozenset({"image"}),
     # Grok advertises ACP promptCapabilities image: false — attachments are

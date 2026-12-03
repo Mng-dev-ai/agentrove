@@ -12,9 +12,7 @@ from uuid import UUID
 
 from acp.client.connection import ClientSideConnection
 from acp.schema import (
-    BlobResourceContents,
     ClientCapabilities,
-    EmbeddedResourceContentBlock,
     ElicitationCapabilities,
     ElicitationFormCapabilities,
     EnvVariable,
@@ -59,11 +57,6 @@ IMAGE_MIME_BY_EXT: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
-}
-
-NON_IMAGE_MIME: dict[str, str] = {
-    "pdf": "application/pdf",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 EMPTY_FROZENSET: frozenset[str] = frozenset()
@@ -204,10 +197,8 @@ class AcpSession:
         self,
         content: str,
         attachments: list[dict[str, Any]] | None,
-    ) -> list[TextContentBlock | ImageContentBlock | EmbeddedResourceContentBlock]:
-        prompt_blocks: list[
-            TextContentBlock | ImageContentBlock | EmbeddedResourceContentBlock
-        ] = [
+    ) -> list[TextContentBlock | ImageContentBlock]:
+        prompt_blocks: list[TextContentBlock | ImageContentBlock] = [
             TextContentBlock(type="text", text=content),
         ]
         if attachments:
@@ -259,9 +250,9 @@ class AcpSession:
     def _build_attachment_blocks(
         attachments: list[dict[str, Any]],
         agent_kind: AgentKind,
-    ) -> list[ImageContentBlock | EmbeddedResourceContentBlock]:
+    ) -> list[ImageContentBlock]:
         storage_path = Path(settings.STORAGE_PATH)
-        blocks: list[ImageContentBlock | EmbeddedResourceContentBlock] = []
+        blocks: list[ImageContentBlock] = []
         for att in attachments:
             file_path = att.get("file_path")
             if not file_path:
@@ -279,28 +270,15 @@ class AcpSession:
             encoded = base64.standard_b64encode(raw).decode("ascii")
             filename = att.get("filename", full_path.name)
 
-            if file_type == "image":
-                ext = Path(filename).suffix.lower()
-                mime = IMAGE_MIME_BY_EXT.get(ext, "image/png")
-                blocks.append(
-                    ImageContentBlock(
-                        type="image",
-                        data=encoded,
-                        mimeType=mime,
-                    )
+            ext = Path(filename).suffix.lower()
+            mime = IMAGE_MIME_BY_EXT.get(ext, "image/png")
+            blocks.append(
+                ImageContentBlock(
+                    type="image",
+                    data=encoded,
+                    mimeType=mime,
                 )
-            else:
-                mime = NON_IMAGE_MIME.get(file_type, "application/octet-stream")
-                blocks.append(
-                    EmbeddedResourceContentBlock(
-                        type="resource",
-                        resource=BlobResourceContents(
-                            blob=encoded,
-                            uri=f"file:///{filename}",
-                            mimeType=mime,
-                        ),
-                    )
-                )
+            )
         return blocks
 
     async def cancel(self) -> None:
