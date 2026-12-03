@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -76,6 +76,29 @@ class FakeChatService:
         self.deleted_chats.append(chat_id)
 
 
+class EditingChatService(FakeChatService):
+    # Stands in for an owner who edits the automation while its run is starting.
+    def __init__(self, automation_id: UUID, edit: AutomationUpdate) -> None:
+        super().__init__()
+        self.automation_id = automation_id
+        self.edit = edit
+
+    async def initiate_chat_completion(
+        self, request: ChatRequest, user: User, *, device_ids: frozenset[UUID]
+    ) -> None:
+        await AutomationService(self).update_automation(
+            self.automation_id, user, frozenset(), self.edit
+        )
+        await super().initiate_chat_completion(request, user, device_ids=device_ids)
+
+
+class January2027(datetime):
+    # Pins the service clock so tests can name exact future instants.
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(2027, 1, 1, tzinfo=timezone.utc).astimezone(tz)
+
+
 @pytest.fixture
 def chat_runtime(app: FastAPI) -> FakeChatService:
     fake = FakeChatService()
@@ -125,6 +148,10 @@ async def add_due_automation(
     await db_session.commit()
     await db_session.refresh(automation)
     return automation
+
+
+def in_one_day() -> datetime:
+    return (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
 
 
 async def test_create_automation_persists_and_computes_next_run(
@@ -914,3 +941,356 @@ async def test_update_automation_merges_devices_committed_under_it(
         await writer.commit()
 
     assert (await updating).device_ids == {concurrent_editor, editor}
+
+
+async def test_one_time_create_stores_instant_and_null_cron(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    run_at = in_one_day()
+
+    body = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at=run_at.astimezone(ZoneInfo("Asia/Tokyo")).isoformat(),
+    )
+
+    assert body["cron_expression"] is None
+    assert datetime.fromisoformat(body["next_run_at"]) == run_at
+    stored = await db_session.get_one(Automation, UUID(body["id"]))
+    assert stored.cron_expression is None
+    assert stored.next_run_at == run_at
+
+
+async def test_naive_run_at_resolves_in_zone_rejects_gap_and_takes_first_overlap(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.automation.datetime", January2027)
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+
+    gap = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(
+            workspace.id,
+            cron_expression=None,
+            run_at="2027-03-14T02:30",
+            timezone="America/New_York",
+        ),
+        headers=headers,
+    )
+    overlap = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at="2027-11-07T01:30",
+        timezone="America/New_York",
+    )
+
+    assert gap.status_code == 400
+    assert gap.json()["detail"] == "Time does not exist in America/New_York"
+    assert datetime.fromisoformat(overlap["next_run_at"]) == datetime(
+        2027, 11, 7, 5, 30, tzinfo=timezone.utc
+    )
+
+
+async def test_past_run_at_rejected_on_create_patch_and_reenable(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+
+    created = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(workspace.id, cron_expression=None, run_at=past),
+        headers=headers,
+    )
+    recurring = await create_automation(client, headers, workspace.id)
+    patched = await client.patch(
+        f"/api/v1/automations/{recurring['id']}",
+        json={"run_at": past},
+        headers=headers,
+    )
+    paused = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at=in_one_day().isoformat(),
+        enabled=False,
+    )
+    await db_session.execute(
+        update(Automation)
+        .where(Automation.id == UUID(paused["id"]))
+        .values(next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+    )
+    await db_session.commit()
+    path = f"/api/v1/automations/{paused['id']}"
+    reenabled = await client.patch(path, json={"enabled": True}, headers=headers)
+    rescheduled = await client.patch(
+        path,
+        json={"enabled": True, "run_at": in_one_day().isoformat()},
+        headers=headers,
+    )
+
+    assert created.status_code == 400
+    assert created.json()["detail"] == "Scheduled time must be in the future"
+    assert patched.status_code == 400
+    assert patched.json()["detail"] == "Scheduled time must be in the future"
+    assert reenabled.status_code == 400
+    assert reenabled.json()["detail"] == "Pick a new time"
+    assert rescheduled.status_code == 200, rescheduled.text
+    assert rescheduled.json()["enabled"] is True
+
+
+async def test_schedule_requires_exactly_one_of_cron_and_run_at(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    run_at = in_one_day().isoformat()
+    existing = await create_automation(client, headers, workspace.id)
+    path = f"/api/v1/automations/{existing['id']}"
+
+    neither = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(workspace.id, cron_expression=None),
+        headers=headers,
+    )
+    both = await client.post(
+        "/api/v1/automations",
+        json=automation_payload(workspace.id, run_at=run_at),
+        headers=headers,
+    )
+    patched_both = await client.patch(
+        path, json={"cron_expression": "0 9 * * *", "run_at": run_at}, headers=headers
+    )
+    patched_null = await client.patch(path, json={"run_at": None}, headers=headers)
+
+    assert [r.status_code for r in (neither, both, patched_both, patched_null)] == [
+        422
+    ] * 4
+    listed = await client.get("/api/v1/automations", headers=headers)
+    assert [item["cron_expression"] for item in listed.json()] == ["0 9 * * *"]
+
+
+async def test_patch_converts_between_recurring_and_once(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    created = await create_automation(client, headers, workspace.id)
+    await db_session.execute(
+        update(Automation)
+        .where(Automation.id == UUID(created["id"]))
+        .values(last_run_at=datetime.now(timezone.utc))
+    )
+    await db_session.commit()
+    path = f"/api/v1/automations/{created['id']}"
+    run_at = in_one_day()
+
+    once = await client.patch(
+        path, json={"run_at": run_at.isoformat()}, headers=headers
+    )
+    recurring = await client.patch(
+        path, json={"cron_expression": "30 4 * * *"}, headers=headers
+    )
+
+    assert once.status_code == 200, once.text
+    assert once.json()["cron_expression"] is None
+    assert datetime.fromisoformat(once.json()["next_run_at"]) == run_at
+    assert once.json()["last_run_at"] is None
+    assert recurring.status_code == 200, recurring.text
+    assert recurring.json()["cron_expression"] == "30 4 * * *"
+    next_run_at = datetime.fromisoformat(recurring.json()["next_run_at"])
+    assert next_run_at > datetime.now(timezone.utc)
+    assert (next_run_at.hour, next_run_at.minute) == (4, 30)
+
+
+async def test_due_one_time_fires_once_and_is_deleted(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    await add_due_automation(db_session, user, workspace, cron_expression=None)
+    chat_runtime = FakeChatService()
+    service = AutomationService(chat_runtime)
+
+    await service.run_due_automations()
+    await service.run_due_automations()
+
+    assert [request.prompt for request, _ in chat_runtime.completions] == ["Run me"]
+    assert await db_session.scalar(select(Automation.id)) is None
+
+
+async def test_concurrent_dispatchers_fire_a_due_one_time_once(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    await add_due_automation(db_session, user, workspace, cron_expression=None)
+    chat_runtime = FakeChatService()
+    # A failed start keeps the row, so only the claim stops the second dispatcher.
+    chat_runtime.completion_error = ChatException(
+        "Provider unavailable", status_code=503
+    )
+
+    await asyncio.gather(
+        AutomationService(chat_runtime).run_due_automations(),
+        AutomationService(chat_runtime).run_due_automations(),
+    )
+
+    assert len(chat_runtime.created_chat_ids) == 1
+
+
+async def test_one_time_start_failure_leaves_row_disabled_and_unfired(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    automation = await add_due_automation(
+        db_session, user, workspace, cron_expression=None
+    )
+    chat_runtime = FakeChatService()
+    chat_runtime.completion_error = ChatException(
+        "Provider unavailable", status_code=503
+    )
+    service = AutomationService(chat_runtime)
+
+    await service.run_due_automations()
+    await service.run_due_automations()
+
+    assert len(chat_runtime.created_chat_ids) == 1
+    await db_session.refresh(automation)
+    assert automation.enabled is False
+    assert automation.last_run_at is not None
+
+
+async def test_one_time_rescheduled_during_fire_survives(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    automation = await add_due_automation(
+        db_session, user, workspace, cron_expression=None
+    )
+    next_run_at = in_one_day()
+    chat_runtime = EditingChatService(
+        automation.id, AutomationUpdate(run_at=next_run_at, enabled=True)
+    )
+
+    await AutomationService(chat_runtime).run_due_automations()
+
+    await db_session.refresh(automation)
+    assert automation.enabled is True
+    assert automation.next_run_at == next_run_at
+
+
+@pytest.mark.parametrize("field", ["cron_expression", "run_at"])
+async def test_one_time_edited_at_the_same_instant_during_run_now_survives(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+) -> None:
+    monkeypatch.setattr("app.services.automation.datetime", January2027)
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    nine_am = AutomationService.compute_next_run("0 9 * * *", "UTC")
+    automation = await add_due_automation(
+        db_session, user, workspace, cron_expression=None, next_run_at=nine_am
+    )
+    edit = (
+        AutomationUpdate(cron_expression="0 9 * * *")
+        if field == "cron_expression"
+        else AutomationUpdate(run_at=nine_am)
+    )
+    chat_runtime = EditingChatService(automation.id, edit)
+
+    await AutomationService(chat_runtime).run_automation(
+        automation.id, user, frozenset()
+    )
+
+    assert len(chat_runtime.completions) == 1
+    assert await db_session.scalar(select(Automation.id)) == automation.id
+
+
+async def test_run_now_consumes_one_time_and_conflicts_when_paused(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    chat_runtime: FakeChatService,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    once = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at=in_one_day().isoformat(),
+    )
+    paused = await create_automation(
+        client,
+        headers,
+        workspace.id,
+        cron_expression=None,
+        run_at=in_one_day().isoformat(),
+        enabled=False,
+    )
+
+    ran = await client.post(f"/api/v1/automations/{once['id']}/run", headers=headers)
+    rerun = await client.post(f"/api/v1/automations/{once['id']}/run", headers=headers)
+    conflict = await client.post(
+        f"/api/v1/automations/{paused['id']}/run", headers=headers
+    )
+
+    assert ran.status_code == 200, ran.text
+    assert UUID(ran.json()["chat_id"]) == chat_runtime.created_chat_ids[0]
+    assert rerun.status_code == 404
+    assert conflict.status_code == 409
+    assert len(chat_runtime.completions) == 1
+    listed = await client.get("/api/v1/automations", headers=headers)
+    assert [item["id"] for item in listed.json()] == [paused["id"]]

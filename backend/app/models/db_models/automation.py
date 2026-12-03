@@ -49,7 +49,8 @@ class Automation(Base):
     selected_persona_name: Mapped[str] = mapped_column(
         String(100), default="Default", server_default="Default", nullable=False
     )
-    cron_expression: Mapped[str] = mapped_column(String(128), nullable=False)
+    # NULL means one-time: the row fires once at next_run_at, then is deleted.
+    cron_expression: Mapped[str | None] = mapped_column(String(128), nullable=True)
     # IANA zone for cron so "daily at 9am" follows user local time/DST.
     timezone: Mapped[str] = mapped_column(
         String(64), default="UTC", server_default="UTC", nullable=False

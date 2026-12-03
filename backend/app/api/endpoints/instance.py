@@ -9,7 +9,7 @@ from app.services.storage import StorageService
 
 settings = get_settings()
 
-CAPABILITIES = ["workspace_browser", "channel_member_turn"]
+CAPABILITIES = ["workspace_browser", "channel_member_turn", "automation_run_once"]
 
 router = APIRouter()
 

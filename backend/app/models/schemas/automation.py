@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -47,7 +47,8 @@ class AutomationBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     prompt: str = Field(..., min_length=1, max_length=100000)
     model_id: str = Field(..., min_length=1, max_length=255)
-    cron_expression: str = Field(..., min_length=1, max_length=128)
+    cron_expression: str | None = Field(None, min_length=1, max_length=128)
+    run_at: datetime | None = None
     timezone: str = Field("UTC", min_length=1, max_length=64)
     permission_mode: PermissionMode = "bypassPermissions"
     thinking_mode: str | None = Field(None, max_length=50)
@@ -57,8 +58,8 @@ class AutomationBase(BaseModel):
 
     @field_validator("cron_expression")
     @classmethod
-    def check_cron_expression(cls, value: str) -> str:
-        return validate_cron_expression(value)
+    def check_cron_expression(cls, value: str | None) -> str | None:
+        return None if value is None else validate_cron_expression(value)
 
     @field_validator("timezone")
     @classmethod
@@ -70,6 +71,12 @@ class AutomationCreate(AutomationBase, NoExistingChannelTarget):
     workspace_id: UUID
     channel_members: list[ChannelMemberCreate] | None = Field(None, min_length=1)
 
+    @model_validator(mode="after")
+    def check_one_schedule(self) -> Self:
+        if (self.cron_expression is None) == (self.run_at is None):
+            raise ValueError("Set exactly one of cron_expression and run_at")
+        return self
+
 
 class AutomationUpdate(NoExistingChannelTarget):
     name: str | None = Field(None, min_length=1, max_length=255)
@@ -78,6 +85,7 @@ class AutomationUpdate(NoExistingChannelTarget):
     workspace_id: UUID | None = None
     channel_members: list[ChannelMemberCreate] | None = Field(None, min_length=1)
     cron_expression: str | None = Field(None, min_length=1, max_length=128)
+    run_at: datetime | None = None
     timezone: str | None = Field(None, min_length=1, max_length=64)
     permission_mode: PermissionMode | None = None
     thinking_mode: str | None = Field(None, max_length=50)
@@ -91,6 +99,7 @@ class AutomationUpdate(NoExistingChannelTarget):
         "model_id",
         "workspace_id",
         "cron_expression",
+        "run_at",
         "timezone",
         "permission_mode",
         "worktree",
@@ -116,6 +125,12 @@ class AutomationUpdate(NoExistingChannelTarget):
     def check_timezone(cls, value: str | None) -> str | None:
         return None if value is None else validate_timezone_name(value)
 
+    @model_validator(mode="after")
+    def check_one_schedule(self) -> Self:
+        if self.cron_expression is not None and self.run_at is not None:
+            raise ValueError("Set only one of cron_expression and run_at")
+        return self
+
 
 class AutomationChannelMember(BaseModel):
     model_id: str
@@ -137,7 +152,7 @@ class Automation(BaseModel):
     name: str
     prompt: str
     model_id: str
-    cron_expression: str
+    cron_expression: str | None
     timezone: str
     permission_mode: str
     thinking_mode: str | None = None

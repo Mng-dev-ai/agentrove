@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.db.base_class import Base
 
 BASE_REVISION = "e3bdc269cf4a"
+BEFORE_ONE_TIME_AUTOMATIONS = "d4f8a2c6e1b9"
 ORPHANING_MIGRATION = """
 import sqlalchemy as sa
 from alembic import op
@@ -258,3 +259,32 @@ def test_migration_that_orphans_rows_is_rolled_back(
     with migration_engine.connect() as conn:
         version = conn.exec_driver_sql("SELECT version_num FROM alembic_version")
         assert version.scalar_one() == head
+
+
+def test_automation_downgrade_drops_unrepresentable_rows(
+    migration_engine: sa.Engine,
+) -> None:
+    config = _alembic_config()
+    command.upgrade(config, "head")
+    _seed_empty_tables(migration_engine)
+    with migration_engine.begin() as conn:
+        automations = sa.Table("automations", sa.MetaData(), autoload_with=conn)
+        seeded = conn.execute(sa.select(automations)).mappings().one()
+        conn.execute(automations.delete())
+        recurring = {**seeded, "id": uuid4().hex, "cron_expression": "0 9 * * *"}
+        conn.execute(automations.insert().values(recurring))
+        conn.execute(
+            automations.insert().values(
+                {**recurring, "id": uuid4().hex, "cron_expression": None}
+            )
+        )
+
+    command.downgrade(config, BEFORE_ONE_TIME_AUTOMATIONS)
+    with migration_engine.connect() as conn:
+        downgraded = conn.execute(sa.select(automations)).mappings().all()
+    command.upgrade(config, "head")
+    with migration_engine.connect() as conn:
+        upgraded = conn.execute(sa.select(automations)).mappings().all()
+
+    assert [dict(row) for row in downgraded] == [recurring]
+    assert [dict(row) for row in upgraded] == [recurring]
