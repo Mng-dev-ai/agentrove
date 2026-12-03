@@ -4,6 +4,7 @@ import {
   parseCronExpression,
   describeCron,
   DEFAULT_SCHEDULE,
+  wallClockIn,
   type ScheduleForm,
 } from './automationSchedule';
 
@@ -57,5 +58,16 @@ describe('describeCron', () => {
     ['*/5 1,2,3 * * *', '*/5 1,2,3 * * *'],
   ])('describes %j as %j', (cron, label) => {
     expect(describeCron(cron)).toBe(label);
+  });
+});
+
+describe('wallClockIn', () => {
+  it.each([
+    ['2027-03-14T06:59:00Z', '2027-03-14T01:59'],
+    ['2027-03-14T07:00:00Z', '2027-03-14T03:00'],
+    ['2027-11-07T05:30:00Z', '2027-11-07T01:30'],
+    ['2027-11-07T06:30:00Z', '2027-11-07T01:30'],
+  ])('reads %s as %s in New York across a DST change', (instant, wallClock) => {
+    expect(wallClockIn(instant, 'America/New_York')).toBe(wallClock);
   });
 });

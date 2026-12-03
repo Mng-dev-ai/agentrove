@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
 import { Clock, Server, Play } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ListItemAction,
   ListManagementTab,
@@ -12,6 +13,7 @@ import { LOCAL_MACHINE_NAME, useMachineStore } from '@/store/machineStore';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
+  invalidateAutomations,
   useAutomationsAcrossMachines,
   type MachineAutomation,
   useCreateAutomationMutation,
@@ -33,6 +35,7 @@ import type {
   Automation,
   AutomationCreateRequest,
   AutomationForm,
+  AutomationRunResponse,
   AutomationUpdateRequest,
 } from '@/types/automation.types';
 import styles from './AutomationsSettingsTab.module.scss';
@@ -51,6 +54,32 @@ const AutomationEditDialog = lazyNamed(
 
 type AutomationListItem = MachineAutomation;
 
+const formatRunTime = (iso: string) => new Date(iso).toLocaleString([], NEXT_RUN_FORMAT);
+
+function runToast(name: string, result: AutomationRunResponse): string {
+  switch (result.status) {
+    case 'queued':
+      return `"${name}" queued behind the current turn`;
+    case 'already_pending':
+      return `"${name}" is already waiting in the target`;
+    default:
+      return `"${name}" started — check the sidebar for its ${result.channel_id ? 'channel' : 'chat'}`;
+  }
+}
+
+function targetLabel(automation: Automation): string | null {
+  if (!automation.chat_id && !automation.channel_id) return null;
+  if (automation.target_title == null) return '→ target missing';
+  return automation.channel_id ? `→ #${automation.target_title}` : `→ ${automation.target_title}`;
+}
+
+function scheduleLabel(automation: Automation): string {
+  if (automation.cron_expression !== null) return describeCron(automation.cron_expression);
+  if (!automation.enabled && automation.last_run_at)
+    return `Didn't start · ${formatRunTime(automation.last_run_at)}`;
+  return `Once · ${formatRunTime(automation.next_run_at)}`;
+}
+
 function requestFromAutomation(automation: Automation): AutomationCreateRequest {
   return {
     name: automation.name,
@@ -65,7 +94,10 @@ function requestFromAutomation(automation: Automation): AutomationCreateRequest 
         persona: member.persona,
         thinking_mode: member.thinking_mode,
       })) ?? null,
-    cron_expression: automation.cron_expression,
+    chat_id: automation.chat_id ?? null,
+    channel_id: automation.channel_id ?? null,
+    // A one-time row keeps its stored instant
+    ...(automation.cron_expression !== null && { cron_expression: automation.cron_expression }),
     timezone: automation.timezone,
     permission_mode: automation.permission_mode,
     thinking_mode: automation.thinking_mode,
@@ -103,6 +135,7 @@ export function AutomationsSettingsTab() {
   const updateMutation = useUpdateAutomationMutation();
   const deleteMutation = useDeleteAutomationMutation();
   const runMutation = useRunAutomationMutation();
+  const queryClient = useQueryClient();
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<AutomationListItem | null>(null);
@@ -224,10 +257,10 @@ export function AutomationsSettingsTab() {
         automationId: item.automation.id,
         machineId: item.machineId,
       });
-      toast.success(
-        `"${item.automation.name}" started — check the sidebar for its ${result.channel_id ? 'channel' : 'chat'}`,
-      );
+      toast.success(runToast(item.automation.name, result));
     } catch (error) {
+      // A failed one-time run leaves the row disabled ("Didn't start")
+      invalidateAutomations(queryClient, item.machineId);
       toast.error(error instanceof Error ? error.message : 'Failed to run automation');
     }
   };
@@ -275,37 +308,50 @@ export function AutomationsSettingsTab() {
                   → new channel · {item.automation.channel_members.length}{' '}
                   {item.automation.channel_members.length === 1 ? 'member' : 'members'}
                 </span>
+              ) : targetLabel(item.automation) ? (
+                <span
+                  className={`${styles.chip} ${styles['target-chip']}`}
+                  title={item.automation.target_title ?? undefined}
+                >
+                  {targetLabel(item.automation)}
+                </span>
               ) : (
                 <span className={styles.chip}>{item.automation.model_id}</span>
               )}
-              <span className={styles.chip}>{describeCron(item.automation.cron_expression)}</span>
-              {item.automation.enabled && (
+              <span className={styles.chip}>{scheduleLabel(item.automation)}</span>
+              {item.automation.enabled && item.automation.cron_expression !== null && (
                 <span className={styles['next-run']}>
-                  Next run{' '}
-                  {new Date(item.automation.next_run_at).toLocaleString([], NEXT_RUN_FORMAT)}
+                  Next run {formatRunTime(item.automation.next_run_at)}
                 </span>
               )}
             </div>
           </>
         )}
-        renderItemActions={(item) => (
-          <>
-            <ListItemAction
-              icon={Play}
-              label="Run now"
-              title="Run now"
-              onClick={() => void handleRunNow(item)}
-              disabled={runMutation.isPending}
-            />
-            <Switch
-              size="sm"
-              className={styles.toggle}
-              checked={item.automation.enabled}
-              onCheckedChange={(enabled) => void handleToggle(item, enabled)}
-              aria-label={item.automation.enabled ? 'Disable automation' : 'Enable automation'}
-            />
-          </>
-        )}
+        renderItemActions={(item) => {
+          const pausedOnce = item.automation.cron_expression === null && !item.automation.enabled;
+          // The backend refuses to re-enable a one-time row whose time has passed
+          const expired = pausedOnce && Date.parse(item.automation.next_run_at) <= Date.now();
+          return (
+            <>
+              <ListItemAction
+                icon={Play}
+                label="Run now"
+                title="Run now"
+                onClick={() => void handleRunNow(item)}
+                disabled={runMutation.isPending || pausedOnce}
+              />
+              <Switch
+                size="sm"
+                className={styles.toggle}
+                checked={item.automation.enabled}
+                onCheckedChange={(enabled) => void handleToggle(item, enabled)}
+                disabled={expired}
+                title={expired ? 'Edit to set a new time' : undefined}
+                aria-label={item.automation.enabled ? 'Disable automation' : 'Enable automation'}
+              />
+            </>
+          );
+        }}
         logContext="AutomationsSettingsTab"
       />
       {isDialogOpen && (

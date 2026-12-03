@@ -1,7 +1,15 @@
 import { useCallback } from 'react';
-import { useQueries, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { automationService } from '@/services/automationService';
+import { chatService } from '@/services/chatService';
+import { channelService } from '@/services/channelService';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { createMutation } from '@/hooks/queries/createMutation';
 import { listLoadState, retryTransientOnce, type ListLoadState } from '@/hooks/queries/listLoad';
@@ -13,7 +21,9 @@ import type {
   AutomationUpdateRequest,
 } from '@/types/automation.types';
 
-function invalidateAutomations(queryClient: QueryClient, machineId: string) {
+export const TARGET_CHATS_PER_PAGE = 50;
+
+export function invalidateAutomations(queryClient: QueryClient, machineId: string) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.machine.automations(machineId) });
 }
 
@@ -99,3 +109,31 @@ export const useRunAutomationMutation = createMutation<
     });
   },
 );
+
+// Chats an automation can deliver into, sub-threads included.
+export const useTargetChatsQuery = (machineId: string, workspaceId: string, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: queryKeys.machine.chatsInWorkspace(machineId, workspaceId),
+    queryFn: ({ pageParam }) =>
+      chatService.listChats(machineId, {
+        workspace_id: workspaceId,
+        include_sub_threads: true,
+        page: pageParam,
+        per_page: TARGET_CHATS_PER_PAGE,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.pages ? lastPage.page + 1 : undefined,
+    initialPageParam: 1,
+    enabled,
+    retry: retryTransientOnce,
+  });
+
+export const useTargetChannelsQuery = (machineId: string, workspaceId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: queryKeys.channels(machineId),
+    queryFn: () => channelService.listChannels(machineId),
+    select: (channels) => channels.filter((channel) => channel.workspace_id === workspaceId),
+    enabled,
+    staleTime: 30_000,
+    retry: retryTransientOnce,
+  });

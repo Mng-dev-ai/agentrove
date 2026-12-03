@@ -18,6 +18,7 @@ import {
   buildCronExpression,
   DEFAULT_SCHEDULE,
   parseCronExpression,
+  wallClockIn,
 } from '@/utils/automationSchedule';
 import type { Model } from '@/types/chat.types';
 import type { Persona } from '@/types/user.types';
@@ -36,6 +37,10 @@ export function createDefaultForm(machineId: string): AutomationForm {
     },
     singleMemberChannel: false,
     schedule: { ...DEFAULT_SCHEDULE },
+    originalRunAt: '',
+    chatId: null,
+    channelId: null,
+    targetTitle: null,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     worktree: DEFAULT_WORKTREE,
     machineId,
@@ -76,13 +81,25 @@ export function formFromAutomation(automation: Automation, machineId: string): A
           permissionMode: automation.permission_mode,
         },
       };
+  const schedule =
+    automation.cron_expression === null
+      ? {
+          ...DEFAULT_SCHEDULE,
+          frequency: 'once' as const,
+          runAt: wallClockIn(automation.next_run_at, automation.timezone),
+        }
+      : parseCronExpression(automation.cron_expression);
   return {
     name: automation.name,
     prompt: automation.prompt,
     workspace_id: automation.workspace_id,
     ...group,
     singleMemberChannel: automation.channel_members?.length === 1,
-    schedule: parseCronExpression(automation.cron_expression),
+    schedule,
+    originalRunAt: schedule.runAt,
+    chatId: automation.chat_id ?? null,
+    channelId: automation.channel_id ?? null,
+    targetTitle: automation.target_title ?? null,
     // Keep the zone the schedule was authored in — editing from another
     // timezone must not silently shift the automation's wall-clock time.
     timezone: automation.timezone,
@@ -117,13 +134,27 @@ export function automationRequest(
   personas: Persona[],
   enabled: boolean,
 ): AutomationCreateRequest {
-  const members = isChannelForm(form)
-    ? groupMemberRequests(form.agents, form.shared, models, personas).requests
-    : null;
+  const targeted = form.chatId !== null || form.channelId !== null;
+  const members =
+    !targeted && isChannelForm(form)
+      ? groupMemberRequests(form.agents, form.shared, models, personas).requests
+      : null;
   // A channel run ignores the top-level agent fields; they follow the first member as sent,
   // so the backend's model check on create passes. A chat's model is never resolved here:
-  // the dialog only reseeds it where a swap can't be silent.
-  const modelId = members ? members[0].model_id : form.agents[0].modelId;
+  // the dialog only reseeds it where a swap can't be silent. An existing target runs with
+  // its own settings, so its model is only a snapshot, which the backend requires non-empty.
+  const modelId = members
+    ? members[0].model_id
+    : targeted
+      ? form.agents[0].modelId || (models[0]?.model_id ?? '')
+      : form.agents[0].modelId;
+  // Resending an unchanged instant would drop its seconds and reject a past one
+  const schedule =
+    form.schedule.frequency !== 'once'
+      ? { cron_expression: buildCronExpression(form.schedule) }
+      : form.schedule.runAt === form.originalRunAt
+        ? {}
+        : { run_at: form.schedule.runAt };
   // Coerce raw form settings to the model's agent, same as normal sends — a stale mode
   // from another agent family would fail at run time.
   const agentFields = buildAgentChatFields(
@@ -144,7 +175,7 @@ export function automationRequest(
     prompt: form.prompt,
     model_id: modelId,
     workspace_id: form.workspace_id,
-    cron_expression: buildCronExpression(form.schedule),
+    ...schedule,
     timezone: form.timezone,
     permission_mode: agentFields.permission_mode,
     thinking_mode: agentFields.thinking_mode || null,
@@ -152,5 +183,7 @@ export function automationRequest(
     selected_persona_name: agentFields.selected_persona_name,
     enabled,
     channel_members: members,
+    chat_id: form.chatId,
+    channel_id: form.channelId,
   };
 }
