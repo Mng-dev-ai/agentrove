@@ -703,7 +703,17 @@ def route_sandbox_client_to_app(
                 k: v for k, v in kwargs["json"].items() if k not in ignored_fields
             }
         headers = {"Authorization": f"Bearer {agent._access_token}"}
-        return await client.request(method, f"/api/v1{path}", headers=headers, **kwargs)
+        response = await client.request(
+            method, f"/api/v1{path}", headers=headers, **kwargs
+        )
+        if not ignored_fields or not response.content:
+            return response
+        # An older backend doesn't return these fields either.
+        body = response.json()
+        for row in body if isinstance(body, list) else [body]:
+            for field in ignored_fields:
+                row.pop(field, None)
+        return httpx.Response(response.status_code, json=body, request=response.request)
 
     monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
 
@@ -915,30 +925,35 @@ async def test_create_automation_tool_refuses_a_backend_without_targets(
     assert (await db_session.scalars(select(Automation))).all() == []
 
 
-async def test_update_automation_tool_names_unapplied_target(
+async def test_update_automation_tool_refuses_a_target_the_backend_lacks(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     auth_workspace: tuple[dict[str, str], Workspace],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _headers, workspace = auth_workspace
+    members = [{"model_id": "sonnet", "display_name": "reviewer"}]
+    automation = Automation(
+        user_id=workspace.user_id,
+        workspace_id=workspace.id,
+        channel_members=members,
+        name="Digest",
+        prompt="Review yesterday's changes",
+        model_id="sonnet",
+        cron_expression="0 9 * * *",
+        next_run_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+    )
+    db_session.add(automation)
+    await db_session.commit()
     route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
     authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
     target = await add_target_chat(db_session, workspace)
     async with main_module.mcp_endpoint.run():
-        created = await mcp_call_tool(
-            client,
-            authorization,
-            "create_automation",
-            name="Digest",
-            prompt="Review yesterday's changes",
-            cron_expression="0 9 * * *",
-        )
         refused = await mcp_call_tool(
             client,
             authorization,
             "update_automation",
-            automation_id=created["structuredContent"]["automation"]["id"],
+            automation_id=str(automation.id),
             name="Renamed",
             chat_id=str(target.id),
         )
@@ -946,10 +961,9 @@ async def test_update_automation_tool_names_unapplied_target(
     await db_session.commit()
 
     assert refused["isError"], refused
-    assert "chat_id was not applied" in refused["content"][0]["text"]
-    assert "kept its other changes" in refused["content"][0]["text"]
-    [automation] = (await db_session.scalars(select(Automation))).all()
-    assert (automation.name, automation.chat_id) == ("Renamed", None)
+    assert "does not support chat_id" in refused["content"][0]["text"]
+    await db_session.refresh(automation)
+    assert (automation.name, automation.channel_members) == ("Digest", members)
 
 
 async def test_automation_tools_stay_in_the_agent_workspace(

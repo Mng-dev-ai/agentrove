@@ -1913,3 +1913,21 @@ async def test_wake_failure_after_append_still_counts_as_fired(
         endpoint_cache, REDIS_KEY_CHAT_QUEUE.format(queue_id=chat.id)
     )
     assert [item["automation_id"] for item in queue] == [created["id"]]
+
+
+async def test_requeued_automation_item_replaces_a_copy_added_while_it_was_out(
+    endpoint_cache: EndpointCache,
+) -> None:
+    queue = QueueService(endpoint_cache.store)
+    automation_id = uuid4()
+    message = QueuedMessageBase(
+        content="Run me", model_id=TEST_MODEL_ID, device_ids=frozenset()
+    )
+    original = await queue.add_message_once("chat", message, automation_id)
+    popped = await queue.pop_next_message("chat")
+    assert original is not None and popped is not None
+    await queue.add_message_once("chat", message, automation_id)
+
+    await queue.requeue_message("chat", popped)
+
+    assert [item.id for item in await queue.get_queue("chat")] == [original.id]

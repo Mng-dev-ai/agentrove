@@ -1302,6 +1302,17 @@ async def update_automation(
             "Pass at most one of chat_id, channel_id and channel_members."
         )
     client, _ = _session()
+    target_field = "chat_id" if chat_id else "channel_id" if channel_id else None
+    if target_field is not None:
+        # An older backend would ignore the target yet apply the nulls that clear
+        # the current one, so check before sending anything.
+        rows = await client.list_automations()
+        row = next((a for a in rows if a["id"] == automation_id), None)
+        if row is not None and target_field not in row:
+            raise AgentroveError(
+                f"This backend does not support {target_field}; automation "
+                f"{automation_id} was not changed."
+            )
     body: dict[str, Any] = {}
     if name is not None:
         body["name"] = name
@@ -1348,16 +1359,6 @@ async def update_automation(
             "This backend does not support new-channel targets; automation "
             f"{automation['id']} kept its other changes and still starts a new chat "
             "per run."
-        )
-    unapplied = [
-        field
-        for field, value in (("chat_id", chat_id), ("channel_id", channel_id))
-        if value and automation.get(field) is None
-    ]
-    if unapplied:
-        raise AgentroveError(
-            f"This backend does not support existing targets; {unapplied[0]} was not "
-            f"applied. Automation {automation['id']} kept its other changes."
         )
     if run_at is not None and automation["cron_expression"] is not None:
         raise AgentroveError(
