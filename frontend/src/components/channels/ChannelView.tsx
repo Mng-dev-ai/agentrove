@@ -90,6 +90,7 @@ interface ChannelMessageActivityProps {
   agentKind: AgentKind;
   rollUp?: boolean;
   durationMs?: number | null;
+  mentions: ReadonlySet<string>;
 }
 
 function ChannelMessageActivity({
@@ -98,6 +99,7 @@ function ChannelMessageActivity({
   agentKind,
   rollUp,
   durationMs,
+  mentions,
 }: ChannelMessageActivityProps) {
   const { data, isPending, isError } = useChannelMessageActivityQuery(channelId, messageId);
   const events = useMemo(() => data && memberTurnTrace(data.content_render.events), [data]);
@@ -111,6 +113,7 @@ function ChannelMessageActivity({
       agentKind={agentKind}
       rollUp={rollUp}
       durationMs={durationMs}
+      mentions={mentions}
     />
   );
 }
@@ -171,6 +174,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
           chatId={turn?.chatId}
           agentKind={agentKind}
           isStreaming={!turn?.terminal}
+          mentions={mentionHandles}
         />
       ) : (
         message &&
@@ -182,6 +186,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
             agentKind={agentKind}
             rollUp
             durationMs={message.duration_ms}
+            mentions={mentionHandles}
           />
         ) : (
           (message.tool_call_count > 0 || message.has_thinking) && (
@@ -190,6 +195,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
                 channelId={message.channel_id}
                 messageId={message.id}
                 agentKind={agentKind}
+                mentions={mentionHandles}
               />
             </WorkedRollup>
           )

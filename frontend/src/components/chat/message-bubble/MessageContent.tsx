@@ -35,7 +35,7 @@ export const UserMessageContent = memo(function UserMessageContent({
         events={contentRender.events}
         isStreaming={isStreaming}
         chatId={chatId}
-        highlightMentions
+        mentions="all"
       />
     </div>
   );

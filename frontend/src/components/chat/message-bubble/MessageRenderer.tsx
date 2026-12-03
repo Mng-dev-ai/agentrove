@@ -19,7 +19,7 @@ interface MessageRendererProps {
   durationMs?: number | null;
   onSuggestionSelect?: (suggestion: string) => void;
   agentKind?: AgentKind;
-  highlightMentions?: boolean;
+  mentions?: 'all' | ReadonlySet<string>;
   // Roll up the trace even without a tail: the caller renders the answer below.
   rollUp?: boolean;
 }
@@ -43,7 +43,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   durationMs = null,
   onSuggestionSelect,
   agentKind,
-  highlightMentions = false,
+  mentions,
   rollUp = false,
 }: MessageRendererProps) {
   const prevSegmentsRef = React.useRef<Map<string, MessageSegment>>(new Map());
@@ -147,7 +147,7 @@ export const MessageRenderer = memo(function MessageRenderer({
     agentKind,
     isLastBotMessage,
     onSuggestionSelect,
-    highlightMentions,
+    mentions,
   };
   // Per-segment booleans instead of the active ids: when the active segment
   // changes, only the segments whose flag flipped lose their memo bailout.
