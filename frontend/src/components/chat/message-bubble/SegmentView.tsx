@@ -21,17 +21,17 @@ interface SegmentViewProps {
   isActiveText: boolean;
   isLastBotMessage: boolean;
   onSuggestionSelect?: (suggestion: string) => void;
-  highlightMentions?: boolean;
+  mentions?: 'all' | ReadonlySet<string>;
 }
 
 function TextSegment({
   text,
   isActive,
-  highlightMentions,
+  mentions,
 }: {
   text: string;
   isActive: boolean;
-  highlightMentions?: boolean;
+  mentions?: 'all' | ReadonlySet<string>;
 }) {
   // The segment receiving stream output reveals its text word-by-word instead
   // of jumping a flush-sized chunk at a time, and finishes what it holds at that pace
@@ -54,9 +54,9 @@ function TextSegment({
       <MarkDown
         content={smoothText}
         streaming={revealing}
-        mentions={highlightMentions ? 'all' : undefined}
-        // Mention pills mark user text; only replies take the looser prose leading
-        prose={!highlightMentions}
+        mentions={mentions}
+        // User text keeps the tighter leading; replies take the looser prose leading
+        prose={mentions !== 'all'}
       />
     </div>
   );
@@ -74,19 +74,13 @@ export const SegmentView = memo(function SegmentView({
   isActiveText,
   isLastBotMessage,
   onSuggestionSelect,
-  highlightMentions,
+  mentions,
 }: SegmentViewProps) {
   // Memoized so stream flushes only re-render segments whose object identity
   // changed — MessageRenderer keeps unchanged segments referentially stable.
   switch (segment.kind) {
     case 'text':
-      return (
-        <TextSegment
-          text={segment.text}
-          isActive={isActiveText}
-          highlightMentions={highlightMentions}
-        />
-      );
+      return <TextSegment text={segment.text} isActive={isActiveText} mentions={mentions} />;
     case 'steering':
       return (
         <div className={styles['steering-segment']}>

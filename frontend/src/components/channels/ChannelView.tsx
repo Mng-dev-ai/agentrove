@@ -90,6 +90,7 @@ interface ChannelMessageActivityProps {
   agentKind: AgentKind;
   rollUp?: boolean;
   durationMs?: number | null;
+  mentions: ReadonlySet<string>;
 }
 
 function ChannelMessageActivity({
@@ -98,6 +99,7 @@ function ChannelMessageActivity({
   agentKind,
   rollUp,
   durationMs,
+  mentions,
 }: ChannelMessageActivityProps) {
   const { data, isPending, isError } = useChannelMessageActivityQuery(channelId, messageId);
   const events = useMemo(() => data && memberTurnTrace(data.content_render.events), [data]);
@@ -111,6 +113,7 @@ function ChannelMessageActivity({
       agentKind={agentKind}
       rollUp={rollUp}
       durationMs={durationMs}
+      mentions={mentions}
     />
   );
 }
@@ -141,7 +144,12 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
   const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
-  const trace = useMemo(() => turn && memberTurnTrace(turn.events), [turn]);
+  const isLive =
+    isStreaming && turn !== undefined && !turn.terminal && message.content.trim() !== '';
+  const trace = useMemo(
+    () => turn && (isLive ? turn.events : memberTurnTrace(turn.events)),
+    [turn, isLive],
+  );
   const createdAt = message ? message.created_at : new Date(turn.startedAt).toISOString();
 
   return (
@@ -167,6 +175,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
           chatId={turn?.chatId}
           agentKind={agentKind}
           isStreaming={!turn?.terminal}
+          mentions={mentionHandles}
         />
       ) : (
         message &&
@@ -178,6 +187,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
             agentKind={agentKind}
             rollUp
             durationMs={message.duration_ms}
+            mentions={mentionHandles}
           />
         ) : (
           (message.tool_call_count > 0 || message.has_thinking) && (
@@ -186,6 +196,7 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
                 channelId={message.channel_id}
                 messageId={message.id}
                 agentKind={agentKind}
+                mentions={mentionHandles}
               />
             </WorkedRollup>
           )
@@ -193,9 +204,11 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
       )}
       {message && (
         <>
-          <MessageText>
-            <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
-          </MessageText>
+          {!isLive && (
+            <MessageText>
+              <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
+            </MessageText>
+          )}
           <MessageAttachments
             attachments={message.attachments}
             chatId={chatId}
