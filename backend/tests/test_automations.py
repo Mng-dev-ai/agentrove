@@ -93,7 +93,7 @@ class EditingChatService(FakeChatService):
 
 
 class January2027(datetime):
-    # Pins the service clock so the 2027 DST dates below stay in the future.
+    # Pins the service clock so tests can name exact future instants.
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> datetime:
         return datetime(2027, 1, 1, tzinfo=timezone.utc).astimezone(tz)
@@ -1229,8 +1229,10 @@ async def test_one_time_edited_at_the_same_instant_during_run_now_survives(
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
     field: str,
 ) -> None:
+    monkeypatch.setattr("app.services.automation.datetime", January2027)
     _headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
     )
