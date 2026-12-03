@@ -71,20 +71,42 @@ class BaseQueueService(Generic[ItemT]):
         async with self._lock(queue_id):
             key = self._queue_key(queue_id)
             queue = await self._read_queue(key)
+            return await self._append(
+                key,
+                queue,
+                {**message.model_dump(mode="json"), "attachments": attachments},
+            )
 
-            message_id = uuid4()
-            queued_at = datetime.now(timezone.utc)
-            queue.append(
+    async def add_message_once(
+        self, queue_id: str, message: BaseModel, automation_id: UUID
+    ) -> QueueAddResponse | None:
+        # At most one pending item per automation, so a stalled target can't pile
+        # up a run per slot.
+        async with self._lock(queue_id):
+            key = self._queue_key(queue_id)
+            queue = await self._read_queue(key)
+            if any(item.get("automation_id") == str(automation_id) for item in queue):
+                return None
+            return await self._append(
+                key,
+                queue,
                 {
                     **message.model_dump(mode="json"),
-                    "id": str(message_id),
-                    "queued_at": queued_at.isoformat(),
-                    "attachments": attachments,
-                }
+                    "attachments": None,
+                    "automation_id": str(automation_id),
+                },
             )
-            await self._write_queue(key, queue)
 
-            return QueueAddResponse(id=message_id, queued_at=queued_at)
+    async def _append(
+        self, key: str, queue: list[dict[str, Any]], item: dict[str, Any]
+    ) -> QueueAddResponse:
+        message_id = uuid4()
+        queued_at = datetime.now(timezone.utc)
+        queue.append(
+            {**item, "id": str(message_id), "queued_at": queued_at.isoformat()}
+        )
+        await self._write_queue(key, queue)
+        return QueueAddResponse(id=message_id, queued_at=queued_at)
 
     async def get_queue(self, queue_id: str) -> list[ItemT]:
         key = self._queue_key(queue_id)
@@ -164,6 +186,12 @@ class BaseQueueService(Generic[ItemT]):
         async with self._lock(queue_id):
             key = self._queue_key(queue_id)
             queue = await self._read_queue(key)
+            automation_id = message_data.get("automation_id")
+            if automation_id is not None:
+                # A run that landed while this item was out added its own copy.
+                queue = [
+                    item for item in queue if item.get("automation_id") != automation_id
+                ]
             queue.insert(0, message_data)
             await self._write_queue(key, queue)
 

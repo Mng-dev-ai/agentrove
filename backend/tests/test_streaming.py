@@ -4,6 +4,7 @@ import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -14,7 +15,7 @@ import uvicorn
 from acp.schema import PermissionOption, ToolCallStart, ToolCallUpdate, UsageUpdate
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import event as sa_event, select
+from sqlalchemy import event as sa_event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
@@ -25,12 +26,14 @@ from app.models.db_models.chat import Chat, Message, MessageEvent
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.memory import Memory
 from app.models.db_models.paired_device import PairedDevice
+from app.models.schemas.queue import QueuedMessageBase
 from app.models.types import AgentKind
 from app.services.acp.client import AcpClientHandler
 from app.services.acp.session import AcpSession, AcpSessionConfig
-from app.services.exceptions import ChatException
+from app.services.exceptions import AgentException, ChatException
 from app.services.git import GitService
 from app.services.message import MessageService
+from app.services.queue import QueueService
 from app.services.sandbox import SandboxService
 from app.services.session_registry import session_registry
 from app.services.chat_events import ChatEventPublisher
@@ -1667,6 +1670,110 @@ async def test_send_now_starts_immediately_when_chat_is_idle(
         f"/api/v1/chat/chats/{chat.id}/queue", headers=headers
     )
     assert queue_list_response.json() == []
+
+
+async def queued_contents(cache: EndpointCache, chat_id: UUID) -> list[str]:
+    raw = await cache.store.get(REDIS_KEY_CHAT_QUEUE.format(queue_id=chat_id))
+    return [item["content"] for item in json.loads(raw or "[]")]
+
+
+async def user_prompts(db_session: AsyncSession, chat_id: UUID) -> list[str]:
+    result = await db_session.scalars(
+        select(Message.content_text).where(
+            Message.chat_id == chat_id, Message.role == MessageRole.USER
+        )
+    )
+    return list(result)
+
+
+async def test_idle_queue_does_not_start_a_turn_in_a_deleted_chat(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    chat.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    monkeypatch.setattr(ChatStreamRuntime, "_completed_turn_chat_ids", {str(chat.id)})
+    await QueueService(endpoint_cache.store).add_message(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Queued after delete",
+            model_id=TEST_MODEL_ID,
+            device_ids=frozenset(),
+        ),
+    )
+
+    with pytest.raises(AgentException, match="not found for idle queue"):
+        await ChatStreamRuntime.process_queue_idle(str(chat.id), SessionLocal)
+
+    assert await user_prompts(db_session, chat.id) == []
+    assert await queued_contents(endpoint_cache, chat.id) == ["Queued after delete"]
+
+
+async def test_post_turn_handoff_does_not_start_a_turn_in_a_deleted_chat(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    acp_factory: FakeAcpSessionFactory,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, session_id="deleted-1")
+    acp_factory.queue(
+        FakeAcpSession(
+            [
+                [StreamEvent(type="assistant_text", text="First turn done")],
+                [StreamEvent(type="assistant_text", text="Must not run")],
+            ],
+            session_id="deleted-1",
+        )
+    )
+    process_next_queued = ChatStreamRuntime._process_next_queued
+
+    async def delete_then_process(runtime: ChatStreamRuntime, **kwargs: Any) -> bool:
+        async with SessionLocal() as db:
+            await db.execute(
+                update(Chat)
+                .where(Chat.id == chat.id)
+                .values(deleted_at=datetime.now(timezone.utc))
+            )
+            await db.commit()
+        await QueueService(endpoint_cache.store).add_message(
+            str(chat.id),
+            QueuedMessageBase(
+                content="Queued after delete",
+                model_id=TEST_MODEL_ID,
+                device_ids=frozenset(),
+            ),
+        )
+        return await process_next_queued(runtime, **kwargs)
+
+    monkeypatch.setattr(ChatStreamRuntime, "_process_next_queued", delete_then_process)
+
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    await run_background_task(chat.id)
+
+    assert ChatStreamRuntime.has_active_chat(str(chat.id)) is False
+    assert await user_prompts(db_session, chat.id) == ["First prompt"]
+    assert await queued_contents(endpoint_cache, chat.id) == ["Queued after delete"]
 
 
 async def test_active_streams_and_status_reflect_running_turn_for_owner_only(

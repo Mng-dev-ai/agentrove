@@ -10,28 +10,47 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.models.db_models.automation import Automation
+from app.models.db_models.channel import Channel
+from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.automation import (
+    Automation as AutomationSchema,
     AutomationCreate,
     AutomationRunResponse,
     AutomationUpdate,
 )
 from app.models.schemas.channel import ChannelCreate, ChannelMemberCreate
 from app.models.schemas.chat import ChatCreate, ChatRequest
+from app.models.schemas.queue import (
+    QUEUE_CONTENT_MAX_LENGTH,
+    QueuedMessageBase,
+    QueuedMessageEdit,
+)
 from app.models.types import PermissionMode
+from app.services.acp.adapters import UNSPECIFIED_PERMISSION_MODE
 from app.services.agent import AgentService
 from app.services.channels.service import ChannelService, channel_service
 from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
-from app.services.exceptions import AutomationException, ErrorCode, ServiceException
+from app.services.exceptions import (
+    AutomationException,
+    ChatException,
+    ErrorCode,
+    ServiceException,
+)
 from app.services.pairing import PairingService
+from app.services.queue import ChannelQueueService, QueueService
+from app.services.streaming.runtime import ChatStreamRuntime
+from app.services.turn_settings import resolve_turn_settings
+from app.utils.cache import cache_connection
 
 logger = logging.getLogger(__name__)
 
 # Changing these invalidates the cached next_run_at.
 SCHEDULE_FIELDS = frozenset({"cron_expression", "timezone", "enabled"})
+TARGET_FIELDS = ("chat_id", "channel_id", "channel_members")
 
 
 class AutomationService(BaseDbService[Automation]):
@@ -121,6 +140,9 @@ class AutomationService(BaseDbService[Automation]):
 
     @staticmethod
     def _run_model_ids(automation: Automation) -> list[str]:
+        # An existing target runs with its own settings; model_id is a snapshot.
+        if automation.chat_id is not None or automation.channel_id is not None:
+            return []
         if automation.channel_members is None:
             return [automation.model_id]
         return [member["model_id"] for member in automation.channel_members]
@@ -142,6 +164,63 @@ class AutomationService(BaseDbService[Automation]):
                 error_code=ErrorCode.WORKSPACE_NOT_FOUND,
                 details={"workspace_id": str(workspace_id)},
                 status_code=404,
+            )
+
+    @staticmethod
+    async def _target_chat(
+        db: AsyncSession, chat_id: UUID, workspace_id: UUID, user_id: UUID
+    ) -> Chat:
+        chat: Chat | None = await db.scalar(
+            select(Chat).where(
+                Chat.id == chat_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+                Chat.is_visible(),
+                Chat.workspace_id == workspace_id,
+            )
+        )
+        if chat is None:
+            raise AutomationException(
+                "Target chat not found in this workspace",
+                error_code=ErrorCode.CHAT_NOT_FOUND,
+                details={"chat_id": str(chat_id)},
+                status_code=404,
+            )
+        if chat.last_model_id not in MODELS:
+            raise AutomationException(
+                "Target chat has no usable model; send it a message first",
+                error_code=ErrorCode.CHAT_NOT_FOUND,
+                details={"chat_id": str(chat_id)},
+                status_code=400,
+            )
+        return chat
+
+    @staticmethod
+    async def _target_channel(
+        user: User, channel_id: UUID, workspace_id: UUID
+    ) -> Channel:
+        channel = await channel_service.get(channel_id, user)
+        if channel.workspace_id != workspace_id:
+            raise AutomationException(
+                "Target channel not found in this workspace",
+                error_code=ErrorCode.CHANNEL_NOT_FOUND,
+                details={"channel_id": str(channel_id)},
+                status_code=404,
+            )
+        return channel
+
+    @staticmethod
+    def _delivered_prompt(name: str, prompt: str) -> str:
+        # Without "@" the header can't mention a channel member.
+        return f"[Automation: {name.replace('@', '')}]\n{prompt}"
+
+    @classmethod
+    def _validate_delivered_length(cls, name: str, prompt: str) -> None:
+        if len(cls._delivered_prompt(name, prompt)) > QUEUE_CONTENT_MAX_LENGTH:
+            raise AutomationException(
+                "Name and prompt are too long to deliver into a chat or channel",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
             )
 
     async def _get_owned(
@@ -172,13 +251,59 @@ class AutomationService(BaseDbService[Automation]):
             result = await db.execute(query.order_by(Automation.created_at.desc()))
             return list(result.scalars().all())
 
+    async def with_target_titles(
+        self, automations: list[Automation]
+    ) -> list[AutomationSchema]:
+        chat_ids = {a.chat_id for a in automations if a.chat_id is not None}
+        channel_ids = {a.channel_id for a in automations if a.channel_id is not None}
+        targets: dict[UUID, Any] = {}
+        async with self.session_factory() as db:
+            for query in (
+                select(Chat.id, Chat.user_id, Chat.workspace_id, Chat.title).where(
+                    Chat.id.in_(chat_ids),
+                    Chat.deleted_at.is_(None),
+                    Chat.is_visible(),
+                ),
+                select(
+                    Channel.id,
+                    Channel.user_id,
+                    Channel.workspace_id,
+                    Channel.name.label("title"),
+                ).where(Channel.id.in_(channel_ids)),
+            ):
+                for row in await db.execute(query):
+                    targets[row.id] = row
+        titled = []
+        for automation in automations:
+            target = targets.get(automation.chat_id or automation.channel_id)
+            title = None
+            if target is not None and (target.user_id, target.workspace_id) == (
+                automation.user_id,
+                automation.workspace_id,
+            ):
+                title = target.title
+            titled.append(
+                AutomationSchema.model_validate(automation).model_copy(
+                    update={"target_title": title}
+                )
+            )
+        return titled
+
     async def create_automation(
         self, user: User, device_ids: frozenset[UUID], data: AutomationCreate
     ) -> Automation:
-        self._validate_model(data.model_id)
+        targeted = data.chat_id is not None or data.channel_id is not None
+        if not targeted:
+            self._validate_model(data.model_id)
         self.require_agent_workspace(user, data.workspace_id)
         async with self.write_session() as db:
             await self._validate_workspace(db, data.workspace_id, user.id)
+            if data.chat_id is not None:
+                await self._target_chat(db, data.chat_id, data.workspace_id, user.id)
+            if data.channel_id is not None:
+                await self._target_channel(user, data.channel_id, data.workspace_id)
+            if targeted:
+                self._validate_delivered_length(data.name, data.prompt)
             if data.channel_members is not None:
                 ChannelService.member_settings(data.channel_members)
             if data.run_at is not None:
@@ -210,16 +335,47 @@ class AutomationService(BaseDbService[Automation]):
         run_at = changes.pop("run_at", None)
         async with self.write_session() as db:
             automation = await self._get_owned(db, automation_id, user)
-            # A new-channel run never uses model_id, so a stale one must not block
-            # its edits; it is checked again when switching back to a chat target.
-            chat_target = (
-                changes.get("channel_members", automation.channel_members) is None
-            )
-            if chat_target and changes.keys() & {"model_id", "channel_members"}:
+            targets = {
+                field: changes.get(field, getattr(automation, field))
+                for field in TARGET_FIELDS
+            }
+            if sum(target is not None for target in targets.values()) > 1:
+                raise AutomationException(
+                    "An automation has one target; clear the current one",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    status_code=400,
+                )
+            # Only a new-chat run uses model_id, so a stale one must not block
+            # other edits; it is checked again when switching back to a new chat.
+            new_chat = all(target is None for target in targets.values())
+            if new_chat and changes.keys() & {"model_id", *TARGET_FIELDS}:
                 self._validate_model(changes.get("model_id", automation.model_id))
+            workspace_id = changes.get("workspace_id", automation.workspace_id)
             if "workspace_id" in changes:
-                self.require_agent_workspace(user, changes["workspace_id"])
-                await self._validate_workspace(db, changes["workspace_id"], user.id)
+                self.require_agent_workspace(user, workspace_id)
+                await self._validate_workspace(db, workspace_id, user.id)
+            if changes.keys() & {"chat_id", "channel_id", "workspace_id"}:
+                if targets["chat_id"] is not None:
+                    await self._target_chat(
+                        db, targets["chat_id"], workspace_id, user.id
+                    )
+                if targets["channel_id"] is not None:
+                    await self._target_channel(
+                        user, targets["channel_id"], workspace_id
+                    )
+            existing_target = (
+                targets["chat_id"] is not None or targets["channel_id"] is not None
+            )
+            if existing_target and changes.keys() & {
+                "name",
+                "prompt",
+                "chat_id",
+                "channel_id",
+            }:
+                self._validate_delivered_length(
+                    changes.get("name", automation.name),
+                    changes.get("prompt", automation.prompt),
+                )
             if data.channel_members is not None:
                 ChannelService.member_settings(data.channel_members)
             automation.device_ids = PairingService.edited_device_ids(
@@ -375,11 +531,9 @@ class AutomationService(BaseDbService[Automation]):
                 if automation.cron_expression is None:
                     await self._delete_fired(automation, now)
             except ServiceException as exc:
-                if exc.error_code == ErrorCode.WORKSPACE_NOT_FOUND:
-                    # Soft-deleted workspace: the run can never succeed again.
-                    await self._disable_unrunnable(
-                        automation, f"workspace {automation.workspace_id} deleted"
-                    )
+                reason = self._unrunnable_reason(automation, exc)
+                if reason is not None:
+                    await self._disable_unrunnable(automation, reason)
                 logger.exception(
                     "Automation %s (%s) failed to start",
                     automation.id,
@@ -390,6 +544,21 @@ class AutomationService(BaseDbService[Automation]):
                     "Automation %s (%s) failed to start", automation.id, automation.name
                 )
         return {}
+
+    @staticmethod
+    def _unrunnable_reason(automation: Automation, exc: ServiceException) -> str | None:
+        # A deleted workspace or target means the run can never succeed again.
+        if exc.error_code == ErrorCode.WORKSPACE_NOT_FOUND:
+            return f"workspace {automation.workspace_id} deleted"
+        # ChatException and ChannelException default to the not-found codes, so a
+        # transient start failure carries them too.
+        if not (isinstance(exc, AutomationException) or exc.status_code == 404):
+            return None
+        if exc.error_code == ErrorCode.CHAT_NOT_FOUND and automation.chat_id:
+            return f"target chat {automation.chat_id} deleted or unusable"
+        if exc.error_code == ErrorCode.CHANNEL_NOT_FOUND and automation.channel_id:
+            return f"target channel {automation.channel_id} deleted"
+        return None
 
     @staticmethod
     def _claim_one_time(automation: Automation, now: datetime) -> Update:
@@ -428,8 +597,11 @@ class AutomationService(BaseDbService[Automation]):
                 .where(
                     Automation.id == automation.id,
                     # Guard against a concurrent repair: only disable if the
-                    # row still points at the workspace and models that failed.
+                    # row still points at the workspace, target and models that
+                    # failed.
                     Automation.workspace_id == automation.workspace_id,
+                    Automation.chat_id == automation.chat_id,
+                    Automation.channel_id == automation.channel_id,
                     Automation.model_id == automation.model_id,
                     Automation.channel_members == automation.channel_members,
                 )
@@ -448,6 +620,14 @@ class AutomationService(BaseDbService[Automation]):
         await AgentService(session_factory=self.session_factory).ensure_devices_active(
             user.id, device_ids
         )
+        if automation.chat_id is not None:
+            return await self._deliver_to_chat(
+                automation, automation.chat_id, user, device_ids
+            )
+        if automation.channel_id is not None:
+            return await self._deliver_to_channel(
+                automation, automation.channel_id, user, device_ids
+            )
         if automation.channel_members is not None:
             return await self._start_channel(
                 automation, user, automation.channel_members, device_ids
@@ -484,6 +664,112 @@ class AutomationService(BaseDbService[Automation]):
                 )
             raise
         return AutomationRunResponse(chat_id=chat.id)
+
+    async def _deliver_to_chat(
+        self,
+        automation: Automation,
+        chat_id: UUID,
+        user: User,
+        device_ids: frozenset[UUID],
+    ) -> AutomationRunResponse:
+        async with self.session_factory() as db:
+            await self._validate_workspace(
+                db, automation.workspace_id, automation.user_id
+            )
+            chat = await self._target_chat(
+                db, chat_id, automation.workspace_id, automation.user_id
+            )
+        model_id = chat.last_model_id
+        assert model_id is not None
+        thinking_mode, persona_name = resolve_turn_settings(chat, model_id)
+        permission_mode = cast(
+            PermissionMode,
+            chat.last_permission_mode
+            or UNSPECIFIED_PERMISSION_MODE[MODELS[model_id].agent_kind],
+        )
+        prompt = self._delivered_prompt(automation.name, automation.prompt)
+        async with cache_connection() as cache:
+            queue = QueueService(cache)
+            if not await queue.get_queue(str(chat.id)):
+                try:
+                    await self._chat_service.initiate_chat_completion(
+                        ChatRequest(
+                            prompt=prompt,
+                            chat_id=chat.id,
+                            model_id=model_id,
+                            permission_mode=permission_mode,
+                            thinking_mode=thinking_mode,
+                            selected_persona_name=persona_name,
+                        ),
+                        user,
+                        device_ids=device_ids,
+                    )
+                    return AutomationRunResponse(chat_id=chat.id, status="started")
+                except ChatException as exc:
+                    if exc.status_code != 409:
+                        raise
+            added = await queue.add_message_once(
+                str(chat.id),
+                QueuedMessageBase(
+                    content=prompt,
+                    device_ids=device_ids,
+                    model_id=model_id,
+                    permission_mode=permission_mode,
+                    thinking_mode=thinking_mode,
+                    selected_persona_name=persona_name,
+                ),
+                automation.id,
+            )
+        if added is None:
+            return AutomationRunResponse(chat_id=chat.id, status="already_pending")
+        # The prompt is queued, so the run counts even if this wake fails.
+        try:
+            await ChatStreamRuntime.process_queue_after_turn(
+                str(chat.id), self.session_factory
+            )
+        except Exception:
+            logger.exception(
+                "Automation %s: failed to start its queued prompt in chat %s",
+                automation.id,
+                chat.id,
+            )
+        return AutomationRunResponse(chat_id=chat.id, status="queued")
+
+    async def _deliver_to_channel(
+        self,
+        automation: Automation,
+        channel_id: UUID,
+        user: User,
+        device_ids: frozenset[UUID],
+    ) -> AutomationRunResponse:
+        async with self.session_factory() as db:
+            await self._validate_workspace(
+                db, automation.workspace_id, automation.user_id
+            )
+        channel = await self._target_channel(user, channel_id, automation.workspace_id)
+        # Queued, never posted: a post interrupts the round in progress.
+        async with cache_connection() as cache:
+            added = await ChannelQueueService(cache).add_message_once(
+                str(channel.id),
+                QueuedMessageEdit(
+                    content=self._delivered_prompt(automation.name, automation.prompt),
+                    device_ids=device_ids,
+                ),
+                automation.id,
+            )
+        if added is None:
+            return AutomationRunResponse(
+                channel_id=channel.id, status="already_pending"
+            )
+        try:
+            await channel_engine.dispatch_queued(channel)
+        except Exception:
+            logger.exception(
+                "Automation %s: failed to send its queued prompt in channel %s",
+                automation.id,
+                channel.id,
+            )
+        return AutomationRunResponse(channel_id=channel.id, status="queued")
 
     @staticmethod
     def _run_title(automation: Automation) -> str:
