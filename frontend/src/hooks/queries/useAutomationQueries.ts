@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
 import {
   useInfiniteQuery,
+  useMutation,
   useQueries,
   useQuery,
+  useQueryClient,
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
@@ -21,9 +23,9 @@ import type {
   AutomationUpdateRequest,
 } from '@/types/automation.types';
 
-export const TARGET_CHATS_PER_PAGE = 50;
+const TARGET_CHATS_PER_PAGE = 50;
 
-export function invalidateAutomations(queryClient: QueryClient, machineId: string) {
+function invalidateAutomations(queryClient: QueryClient, machineId: string) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.machine.automations(machineId) });
 }
 
@@ -94,21 +96,23 @@ export const useDeleteAutomationMutation = createMutation<
   (queryClient, _data, variables) => invalidateAutomations(queryClient, variables.machineId),
 );
 
-export const useRunAutomationMutation = createMutation<
-  AutomationRunResponse,
-  Error,
-  { automationId: string; machineId: string }
->(
-  ({ automationId, machineId }) => automationService.runAutomation(automationId, machineId),
-  (queryClient, data, variables) => {
-    invalidateAutomations(queryClient, variables.machineId);
-    void queryClient.invalidateQueries({
-      queryKey: data.channel_id
-        ? queryKeys.channels(variables.machineId)
-        : queryKeys.machine.chats(variables.machineId),
-    });
-  },
-);
+// A failed one-time run leaves its row disabled ("Didn't start"), so refetch either way.
+export const useRunAutomationMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation<AutomationRunResponse, Error, { automationId: string; machineId: string }>({
+    mutationFn: ({ automationId, machineId }) =>
+      automationService.runAutomation(automationId, machineId),
+    onSuccess: (data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: data.channel_id
+          ? queryKeys.channels(variables.machineId)
+          : queryKeys.machine.chats(variables.machineId),
+      });
+    },
+    onSettled: (_data, _error, variables) =>
+      invalidateAutomations(queryClient, variables.machineId),
+  });
+};
 
 // Chats an automation can deliver into, sub-threads included.
 export const useTargetChatsQuery = (machineId: string, workspaceId: string, enabled: boolean) =>

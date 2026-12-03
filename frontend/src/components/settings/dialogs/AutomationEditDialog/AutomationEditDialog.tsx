@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Persona } from '@/types/user.types';
-import type { AutomationForm } from '@/types/automation.types';
+import type { AutomationForm, AutomationTarget } from '@/types/automation.types';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Dropdown } from '@/components/ui/primitives/Dropdown/Dropdown';
 import { Input } from '@/components/ui/primitives/Input/Input';
@@ -12,12 +12,14 @@ import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
 import { ModalHeader } from '@/components/ui/shared/ModalHeader/ModalHeader';
 import { DialogFooter } from '@/components/ui/shared/DialogFooter/DialogFooter';
 import { DialogError } from '@/components/ui/shared/DialogError/DialogError';
+import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { ThreadSettings } from '@/components/layout/NewThreadModal/ThreadSettings';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useTargetChannelsQuery, useTargetChatsQuery } from '@/hooks/queries/useAutomationQueries';
+import { listLoadState } from '@/hooks/queries/listLoad';
 import {
   groupMemberDraft,
   newGroupMember,
@@ -30,6 +32,7 @@ import { machineName } from '@/store/machineStore';
 import { isChannelForm } from '@/utils/automationForm';
 import {
   buildCronExpression,
+  DEFAULT_SCHEDULE,
   describeCron,
   WEEKDAY_LABELS,
   type ScheduleForm,
@@ -37,14 +40,7 @@ import {
 } from '@/utils/automationSchedule';
 import styles from './AutomationEditDialog.module.scss';
 
-type DeliverTo = 'new' | 'chat' | 'channel';
-
-interface TargetOption {
-  id: string;
-  name: string;
-  // The target's model, stored as the automation's snapshot model
-  modelId: string | null;
-}
+type DeliverTo = 'new' | AutomationTarget['kind'];
 
 interface AutomationEditDialogProps {
   isOpen: boolean;
@@ -59,6 +55,7 @@ interface AutomationEditDialogProps {
   onSubmit: () => void;
   onChange: <K extends keyof AutomationForm>(field: K, value: AutomationForm[K]) => void;
   onAgentsChange: (agents: GroupMember[]) => void;
+  onTargetChange: (target: AutomationTarget | null) => void;
 }
 
 export function AutomationEditDialog({
@@ -74,6 +71,7 @@ export function AutomationEditDialog({
   onSubmit,
   onChange,
   onAgentsChange,
+  onTargetChange,
 }: AutomationEditDialogProps) {
   const { data: models = [] } = useModelsQuery({ machineId: form.machineId });
   const isLocal = form.machineId === LOCAL_MACHINE_ID;
@@ -81,9 +79,13 @@ export function AutomationEditDialog({
   const machineOffline = !machineOptions.some((machine) => machine.id === form.machineId);
   const canRunOnce = useMachineCapability(form.machineId, 'automation_run_once');
   const canTarget = useMachineCapability(form.machineId, 'automation_targets');
-  const [deliverTo, setDeliverTo] = useState<DeliverTo>(
+  const [storedTarget] = useState<DeliverTo>(
     form.chatId ? 'chat' : form.channelId ? 'channel' : 'new',
   );
+  const [deliverTo, setDeliverTo] = useState(storedTarget);
+  // A backend that stores one kind of target may not know the other
+  const offerChat = canTarget || storedTarget === 'chat';
+  const offerChannel = canTarget || storedTarget === 'channel';
   const chatsQuery = useTargetChatsQuery(
     form.machineId,
     form.workspace_id,
@@ -94,24 +96,29 @@ export function AutomationEditDialog({
     form.workspace_id,
     deliverTo === 'channel' && !!form.workspace_id,
   );
-  const targetOptions: TargetOption[] =
+  const targetOptions: AutomationTarget[] =
     deliverTo === 'chat'
       ? (chatsQuery.data?.pages ?? []).flatMap((page) =>
-          // The backend refuses a chat that has never run a model
-          page.items
-            .filter((chat) => chat.last_model_id !== null)
-            .map((chat) => ({ id: chat.id, name: chat.title, modelId: chat.last_model_id })),
+          page.items.flatMap((chat) =>
+            // The backend refuses a chat that has never run a model
+            chat.last_model_id === null
+              ? []
+              : [{ kind: 'chat', id: chat.id, title: chat.title, modelId: chat.last_model_id }],
+          ),
         )
       : (channelsQuery.data ?? []).map((channel) => ({
+          kind: 'channel',
           id: channel.id,
-          name: channel.name,
-          modelId: channel.members[0]?.model_id ?? null,
+          title: channel.name,
+          // A channel always keeps at least one member
+          modelId: channel.members[0].model_id,
         }));
+  const targetQuery = deliverTo === 'chat' ? chatsQuery : channelsQuery;
+  const targetLoad = listLoadState([targetQuery]);
   const targetId = deliverTo === 'chat' ? form.chatId : form.channelId;
-  const targetsLoaded = deliverTo === 'chat' ? chatsQuery.isSuccess : channelsQuery.isSuccess;
-  const noTargets = targetsLoaded && targetOptions.length === 0 && !targetId;
-  // A stored target that no longer exists has no title
-  const targetMissing = !!targetId && form.targetTitle === null;
+  const moreTargets = deliverTo === 'chat' && chatsQuery.hasNextPage;
+  const noTargets =
+    targetQuery.isSuccess && targetOptions.length === 0 && !moreTargets && !targetId;
   const targetNoun = deliverTo === 'chat' ? 'chat' : 'channel';
   const isChannel = deliverTo === 'new' && isChannelForm(form);
   const [firstAgent] = form.agents;
@@ -128,11 +135,11 @@ export function AutomationEditDialog({
   // Seed a chat's model when missing/left registry. Effect (onChange writes parent state).
   // Never reseed remote edits — registry lag would silently swap the model on save.
   useEffect(() => {
-    if (isChannel || (isEditing && !isLocal)) return;
+    if (deliverTo !== 'new' || isChannel || (isEditing && !isLocal)) return;
     if (models.length > 0 && !models.some((m) => m.model_id === firstAgent.modelId)) {
       onAgentsChange([patchGroupMember(firstAgent, { modelId: models[0].model_id })]);
     }
-  }, [models, firstAgent, isChannel, isLocal, isEditing, onAgentsChange]);
+  }, [models, firstAgent, deliverTo, isChannel, isLocal, isEditing, onAgentsChange]);
 
   // Workspace only exists on one machine; re-seed on machine change. No remote-edit
   // guard — workspaces come from the owning machine, so missing id means deleted.
@@ -141,18 +148,6 @@ export function AutomationEditDialog({
       onChange('workspace_id', workspaces[0].id);
     }
   }, [workspaces, form.workspace_id, onChange]);
-
-  const setTarget = (target: TargetOption) => {
-    onChange('chatId', deliverTo === 'chat' ? target.id : null);
-    onChange('channelId', deliverTo === 'channel' ? target.id : null);
-    onChange('targetTitle', target.name);
-    if (target.modelId) onAgentsChange([newGroupMember(target.modelId)]);
-  };
-  const clearTarget = () => {
-    onChange('chatId', null);
-    onChange('channelId', null);
-    onChange('targetTitle', null);
-  };
 
   const agentsHint =
     form.agents.length > 1
@@ -169,7 +164,7 @@ export function AutomationEditDialog({
   const canSave =
     !!form.name.trim() &&
     !!form.prompt.trim() &&
-    (deliverTo === 'new' ? !!firstAgent.modelId : !!targetId && !targetMissing) &&
+    (deliverTo === 'new' ? !!firstAgent.modelId : !!targetId && !form.targetMissing) &&
     !!form.workspace_id &&
     (schedule.frequency !== 'custom' || !!schedule.cron.trim()) &&
     (!once || !!schedule.runAt) &&
@@ -206,8 +201,11 @@ export function AutomationEditDialog({
                   onChange={(e) => {
                     onChange('machineId', e.target.value);
                     onChange('workspace_id', '');
+                    // The new machine may not run one-time schedules
+                    if (once)
+                      onChange('schedule', { ...schedule, frequency: DEFAULT_SCHEDULE.frequency });
                     setDeliverTo('new');
-                    clearTarget();
+                    onTargetChange(null);
                     // Models are per machine: start over from its default single agent
                     onAgentsChange([newGroupMember('')]);
                   }}
@@ -232,7 +230,7 @@ export function AutomationEditDialog({
                 value={form.workspace_id}
                 onChange={(e) => {
                   onChange('workspace_id', e.target.value);
-                  clearTarget();
+                  onTargetChange(null);
                 }}
                 className={styles.select}
               >
@@ -248,7 +246,7 @@ export function AutomationEditDialog({
             )}
           </div>
 
-          {(canTarget || deliverTo !== 'new') && (
+          {(offerChat || offerChannel) && (
             <div>
               <Label className={styles.label}>Deliver to</Label>
               <div className={styles.row}>
@@ -257,29 +255,35 @@ export function AutomationEditDialog({
                     value={deliverTo}
                     onChange={(e) => {
                       setDeliverTo(e.target.value as DeliverTo);
-                      clearTarget();
+                      onTargetChange(null);
                     }}
                     className={styles.select}
                   >
                     <option value="new">New thread</option>
-                    <option value="chat">Existing chat</option>
-                    <option value="channel">Existing channel</option>
+                    {offerChat && <option value="chat">Existing chat</option>}
+                    {offerChannel && <option value="channel">Existing channel</option>}
                   </Select>
                 </div>
                 {deliverTo !== 'new' && !noTargets && (
                   <div className={styles['target-picker']}>
                     <Dropdown
                       value={{
+                        kind: deliverTo,
                         id: targetId ?? '',
-                        name:
+                        title:
                           form.targetTitle ??
-                          (targetMissing ? 'Target missing' : `Choose a ${targetNoun}`),
-                        modelId: null,
+                          (form.targetMissing
+                            ? 'Target missing'
+                            : targetId
+                              ? `Current ${targetNoun}`
+                              : `Choose a ${targetNoun}`),
+                        modelId: '',
                       }}
                       items={targetOptions}
                       getItemKey={(target) => target.id}
-                      getItemLabel={(target) => target.name}
-                      onSelect={setTarget}
+                      getItemLabel={(target) => target.title}
+                      onSelect={onTargetChange}
+                      disabled={targetQuery.isLoading || targetLoad.loadFailed}
                       triggerVariant="field"
                       width="100%"
                       dropdownPosition="bottom"
@@ -287,7 +291,7 @@ export function AutomationEditDialog({
                       searchPlaceholder="Filter..."
                       ariaLabel={deliverTo === 'chat' ? 'Chat' : 'Channel'}
                       renderFooter={
-                        deliverTo === 'chat' && chatsQuery.hasNextPage
+                        moreTargets
                           ? () => (
                               <div className={styles['picker-footer']}>
                                 <Button
@@ -307,17 +311,26 @@ export function AutomationEditDialog({
                   </div>
                 )}
               </div>
-              {deliverTo !== 'new' && (
-                <p className={styles.hint}>
-                  {noTargets
-                    ? `No ${targetNoun}s in this workspace yet.`
-                    : targetMissing
-                      ? `This ${targetNoun} no longer exists. Choose another.`
-                      : deliverTo === 'chat'
-                        ? "Uses the chat's own model and settings."
-                        : 'Members use their own settings.'}
-                </p>
-              )}
+              {deliverTo !== 'new' &&
+                (targetLoad.loadFailed ? (
+                  <LoadErrorState
+                    variant="inline"
+                    message={`Couldn't load ${targetNoun}s.`}
+                    load={targetLoad}
+                  />
+                ) : (
+                  <p className={styles.hint}>
+                    {targetQuery.isLoading
+                      ? `Loading ${targetNoun}s…`
+                      : noTargets
+                        ? `No ${targetNoun}s in this workspace yet.`
+                        : form.targetMissing
+                          ? `This ${targetNoun} no longer exists. Choose another.`
+                          : deliverTo === 'chat'
+                            ? "Uses the chat's own model and settings."
+                            : 'Members use their own settings.'}
+                  </p>
+                ))}
             </div>
           )}
 
@@ -393,7 +406,7 @@ export function AutomationEditDialog({
                   onChange={(e) => setSchedule({ frequency: e.target.value as ScheduleFrequency })}
                   className={styles.select}
                 >
-                  {(canRunOnce || once) && <option value="once">Once</option>}
+                  {(canRunOnce || form.originalRunAt !== '') && <option value="once">Once</option>}
                   <option value="hourly">Hourly interval</option>
                   <option value="daily">Daily</option>
                   <option value="weekly">Weekly</option>

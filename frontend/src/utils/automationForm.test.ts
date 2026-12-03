@@ -4,7 +4,7 @@ import type { Automation, AutomationForm } from '@/types/automation.types';
 import type { Model } from '@/types/chat.types';
 import type { Persona } from '@/types/user.types';
 import { mixedMemberSettings, withSupportedOverrides } from '@/components/channels/memberDraft';
-import { automationRequest, formFromAutomation, withAgents } from './automationForm';
+import { automationRequest, formFromAutomation, withAgents, withTarget } from './automationForm';
 
 const MODELS: Model[] = [
   {
@@ -77,6 +77,8 @@ function form(agents: AutomationForm['agents']): AutomationForm {
     chatId: null,
     channelId: null,
     targetTitle: null,
+    targetMissing: false,
+    targetModelId: '',
     timezone: 'UTC',
     worktree: false,
     machineId: 'local',
@@ -217,6 +219,57 @@ describe('automation to form to request', () => {
       channel_id: null,
       cron_expression: '0 9 * * *',
     });
+  });
+
+  it('reads a target as missing only when the backend sends a null title', () => {
+    const loaded = formFromAutomation(automation({ channel_id: 'channel-1' }), 'local');
+
+    expect(loaded.targetMissing).toBe(false);
+    expect(automationRequest(loaded, MODELS, PERSONAS, false).channel_id).toBe('channel-1');
+    expect(
+      formFromAutomation(automation({ channel_id: 'channel-1', target_title: null }), 'local')
+        .targetMissing,
+    ).toBe(true);
+  });
+
+  it('keeps every agent of a group after a target is chosen and cleared', () => {
+    const members = [
+      {
+        model_id: 'claude:opus',
+        display_name: null,
+        permission_mode: 'plan' as const,
+        persona: null,
+        thinking_mode: 'high',
+      },
+      {
+        model_id: 'claude:sonnet',
+        display_name: 'lead',
+        permission_mode: 'plan' as const,
+        persona: 'Reviewer',
+        thinking_mode: 'low',
+      },
+    ];
+    const loaded = formFromAutomation(automation({ channel_members: members }), 'local');
+    const targeted = withTarget(loaded, {
+      kind: 'chat',
+      id: 'chat-1',
+      title: 'Inbox triage',
+      modelId: 'claude:sonnet',
+    });
+
+    expect(automationRequest(targeted, MODELS, PERSONAS, false)).toMatchObject({
+      chat_id: 'chat-1',
+      channel_members: null,
+      model_id: 'claude:sonnet',
+    });
+    expect(
+      automationRequest(withTarget(targeted, null), MODELS, PERSONAS, false).channel_members,
+    ).toEqual(
+      members.map(({ display_name, ...member }) => ({
+        ...member,
+        display_name: display_name ?? undefined,
+      })),
+    );
   });
 
   it('keeps an existing chat target and sends no channel members', () => {

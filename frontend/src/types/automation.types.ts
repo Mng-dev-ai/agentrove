@@ -65,6 +65,13 @@ export interface AutomationRunResponse {
 
 export type AutomationUpdateRequest = Partial<AutomationCreateRequest>;
 
+export interface AutomationTarget {
+  kind: 'chat' | 'channel';
+  id: string;
+  title: string;
+  modelId: string;
+}
+
 // Inputbar settings an automation replays; shared edit-dialog form shape. One agent is a
 // chat automation, several a channel automation.
 export interface AutomationForm {
@@ -80,7 +87,11 @@ export interface AutomationForm {
   originalRunAt: string;
   chatId: string | null;
   channelId: string | null;
+  // Null when unknown: the target is gone, or the backend doesn't send titles
   targetTitle: string | null;
+  targetMissing: boolean;
+  // Snapshot model_id sent for an existing target, which runs with its own settings
+  targetModelId: string;
   timezone: string;
   worktree: boolean;
   machineId: string;

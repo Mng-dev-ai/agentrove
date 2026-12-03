@@ -22,7 +22,12 @@ import {
 } from '@/utils/automationSchedule';
 import type { Model } from '@/types/chat.types';
 import type { Persona } from '@/types/user.types';
-import type { Automation, AutomationCreateRequest, AutomationForm } from '@/types/automation.types';
+import type {
+  Automation,
+  AutomationCreateRequest,
+  AutomationForm,
+  AutomationTarget,
+} from '@/types/automation.types';
 
 export function createDefaultForm(machineId: string): AutomationForm {
   return {
@@ -41,6 +46,8 @@ export function createDefaultForm(machineId: string): AutomationForm {
     chatId: null,
     channelId: null,
     targetTitle: null,
+    targetMissing: false,
+    targetModelId: '',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     worktree: DEFAULT_WORKTREE,
     machineId,
@@ -100,6 +107,11 @@ export function formFromAutomation(automation: Automation, machineId: string): A
     chatId: automation.chat_id ?? null,
     channelId: automation.channel_id ?? null,
     targetTitle: automation.target_title ?? null,
+    // Backends without target titles omit the field; only an explicit null means gone
+    targetMissing:
+      (automation.chat_id ?? automation.channel_id ?? null) !== null &&
+      automation.target_title === null,
+    targetModelId: automation.model_id,
     // Keep the zone the schedule was authored in — editing from another
     // timezone must not silently shift the automation's wall-clock time.
     timezone: automation.timezone,
@@ -128,6 +140,18 @@ export function withAgents(
   };
 }
 
+// The agent list stays as it was, so switching back to a new thread keeps it.
+export function withTarget(form: AutomationForm, target: AutomationTarget | null): AutomationForm {
+  return {
+    ...form,
+    chatId: target?.kind === 'chat' ? target.id : null,
+    channelId: target?.kind === 'channel' ? target.id : null,
+    targetTitle: target?.title ?? null,
+    targetMissing: false,
+    targetModelId: target?.modelId ?? '',
+  };
+}
+
 export function automationRequest(
   form: AutomationForm,
   models: Model[],
@@ -141,12 +165,11 @@ export function automationRequest(
       : null;
   // A channel run ignores the top-level agent fields; they follow the first member as sent,
   // so the backend's model check on create passes. A chat's model is never resolved here:
-  // the dialog only reseeds it where a swap can't be silent. An existing target runs with
-  // its own settings, so its model is only a snapshot, which the backend requires non-empty.
+  // the dialog only reseeds it where a swap can't be silent.
   const modelId = members
     ? members[0].model_id
     : targeted
-      ? form.agents[0].modelId || (models[0]?.model_id ?? '')
+      ? form.targetModelId
       : form.agents[0].modelId;
   // Resending an unchanged instant would drop its seconds and reject a past one
   const schedule =

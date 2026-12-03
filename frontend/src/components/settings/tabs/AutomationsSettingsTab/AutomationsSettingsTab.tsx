@@ -1,7 +1,6 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
 import { Clock, Server, Play } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   ListItemAction,
   ListManagementTab,
@@ -13,7 +12,6 @@ import { LOCAL_MACHINE_NAME, useMachineStore } from '@/store/machineStore';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
-  invalidateAutomations,
   useAutomationsAcrossMachines,
   type MachineAutomation,
   useCreateAutomationMutation,
@@ -28,6 +26,7 @@ import {
   createDefaultForm,
   formFromAutomation,
   withAgents,
+  withTarget,
 } from '@/utils/automationForm';
 import type { GroupMember } from '@/components/channels/memberDraft';
 import { lazyNamed } from '@/utils/lazyNamed';
@@ -36,6 +35,7 @@ import type {
   AutomationCreateRequest,
   AutomationForm,
   AutomationRunResponse,
+  AutomationTarget,
   AutomationUpdateRequest,
 } from '@/types/automation.types';
 import styles from './AutomationsSettingsTab.module.scss';
@@ -69,7 +69,10 @@ function runToast(name: string, result: AutomationRunResponse): string {
 
 function targetLabel(automation: Automation): string | null {
   if (!automation.chat_id && !automation.channel_id) return null;
-  if (automation.target_title == null) return '→ target missing';
+  // Backends without target titles omit the field; only an explicit null means gone
+  if (automation.target_title === undefined)
+    return automation.channel_id ? '→ existing channel' : '→ existing chat';
+  if (automation.target_title === null) return '→ target missing';
   return automation.channel_id ? `→ #${automation.target_title}` : `→ ${automation.target_title}`;
 }
 
@@ -135,7 +138,6 @@ export function AutomationsSettingsTab() {
   const updateMutation = useUpdateAutomationMutation();
   const deleteMutation = useDeleteAutomationMutation();
   const runMutation = useRunAutomationMutation();
-  const queryClient = useQueryClient();
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<AutomationListItem | null>(null);
@@ -160,6 +162,10 @@ export function AutomationsSettingsTab() {
   const handleAgentsChange = useCallback(
     (agents: GroupMember[]) => setForm((prev) => withAgents(prev, agents, formModels)),
     [formModels],
+  );
+  const handleTargetChange = useCallback(
+    (target: AutomationTarget | null) => setForm((prev) => withTarget(prev, target)),
+    [],
   );
 
   const handleAdd = () => {
@@ -259,8 +265,6 @@ export function AutomationsSettingsTab() {
       });
       toast.success(runToast(item.automation.name, result));
     } catch (error) {
-      // A failed one-time run leaves the row disabled ("Didn't start")
-      invalidateAutomations(queryClient, item.machineId);
       toast.error(error instanceof Error ? error.message : 'Failed to run automation');
     }
   };
@@ -269,7 +273,7 @@ export function AutomationsSettingsTab() {
     <>
       <ListManagementTab<AutomationListItem>
         title="Automations"
-        description="Scheduled prompts that start a new thread with your chosen agents, workspace, and settings — e.g. check email daily or triage errors every 6 hours."
+        description="Prompts that run on a schedule or once, in a new thread or an existing chat or channel — e.g. check email daily or triage errors every 6 hours."
         items={items}
         emptyIcon={Clock}
         emptyText="No automations configured yet"
@@ -371,6 +375,7 @@ export function AutomationsSettingsTab() {
             onSubmit={() => void handleSave()}
             onChange={handleFormChange}
             onAgentsChange={handleAgentsChange}
+            onTargetChange={handleTargetChange}
           />
         </Suspense>
       )}
