@@ -1073,11 +1073,14 @@ async def test_permission_mode_change_respawns_only_launch_baked_agents(
         pytest.param(
             "sonnet",
             "default",
-            [("doc.pdf", PDF_BYTES, "application/pdf")],
-            {"resource"},
-            [],
+            [
+                ("photo.png", PNG_BYTES, "image/png"),
+                ("doc.pdf", PDF_BYTES, "application/pdf"),
+            ],
+            {"image"},
             ["doc.pdf"],
-            id="claude-embeds-pdf",
+            ["photo.png"],
+            id="claude-embeds-image-notes-pdf",
         ),
     ],
 )
