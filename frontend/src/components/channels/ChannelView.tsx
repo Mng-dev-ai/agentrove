@@ -144,7 +144,8 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const agentKind = resolveAgentKind(modelMap, member?.model_id);
   const [content, isRevealing] = useSmoothText(message?.content ?? '', isStreaming, true);
-  const isLive = isStreaming && turn !== undefined && !turn.terminal;
+  const isLive =
+    isStreaming && turn !== undefined && !turn.terminal && message.content.trim() !== '';
   const trace = useMemo(
     () => turn && (isLive ? turn.events : memberTurnTrace(turn.events)),
     [turn, isLive],

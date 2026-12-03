@@ -281,6 +281,26 @@ describe('ChannelView live member turns', () => {
     expect(screen.getByText(post)).toBeTruthy();
   });
 
+  it('leaves a withheld post out of a live row whose content is blank', () => {
+    const live = (text: string) =>
+      ({
+        ...memberEnvelope(ADA.chat_id, 'a1', 'tool_started'),
+        kind: 'assistant_text',
+        payload: { text },
+      }) as StreamEnvelope;
+    renderView();
+    deliver(activity([ADA.id]));
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'stream_started'));
+    deliver(live('Checking the build.'));
+    deliver(row({ content: 'Checking the build.' }));
+    deliver(memberEnvelope(ADA.chat_id, 'a1', 'tool_started'));
+    deliver(live('PASS'));
+    deliver(row({ version: 2, content: '' }));
+
+    expect(renderers()).toHaveLength(1);
+    expect(renderers()[0].textContent).toBe('assistant_text tool_started');
+  });
+
   it('removes the card of a member that passed', () => {
     renderView();
     deliver(activity([BOB.id]));
