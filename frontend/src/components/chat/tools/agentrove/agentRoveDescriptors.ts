@@ -86,7 +86,7 @@ const DESCRIPTORS: Record<string, AgentRoveDescriptor> = {
   list_automations: { label: 'List Automations' },
   create_automation: {
     label: 'Create Automation',
-    summary: (i) => join(value(i, 'name'), value(i, 'cron_expression')),
+    summary: (i) => join(value(i, 'name'), value(i, 'cron_expression') ?? value(i, 'run_at')),
     longFields: ['prompt'],
   },
   update_automation: {
@@ -94,7 +94,7 @@ const DESCRIPTORS: Record<string, AgentRoveDescriptor> = {
     summary: (i) =>
       join(
         value(i, 'name') ?? labeled(i, 'automation_id', 'automation'),
-        value(i, 'cron_expression'),
+        value(i, 'cron_expression') ?? value(i, 'run_at'),
       ),
     longFields: ['prompt'],
   },

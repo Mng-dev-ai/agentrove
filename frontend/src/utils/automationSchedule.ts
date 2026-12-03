@@ -1,6 +1,6 @@
 // Restricted cron shapes for the automation schedule UI; unknown → 'custom'.
 
-export type ScheduleFrequency = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'custom';
+export type ScheduleFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'custom';
 
 export interface ScheduleForm {
   frequency: ScheduleFrequency;
@@ -9,6 +9,7 @@ export interface ScheduleForm {
   dayOfWeek: number; // 0 = Sunday, matching cron
   dayOfMonth: number;
   cron: string;
+  runAt: string; // "YYYY-MM-DDTHH:MM", wall clock in the automation's timezone
 }
 
 export const WEEKDAY_LABELS = [
@@ -28,6 +29,7 @@ export const DEFAULT_SCHEDULE: ScheduleForm = {
   dayOfWeek: 1,
   dayOfMonth: 1,
   cron: '',
+  runAt: '',
 };
 
 const TIME_PATTERN = /^(\d{1,2}):(\d{2})$/;
@@ -49,6 +51,8 @@ function pad(value: number): string {
 export function buildCronExpression(schedule: ScheduleForm): string {
   const { hour, minute } = splitTime(schedule.time);
   switch (schedule.frequency) {
+    case 'once':
+      return '';
     case 'hourly':
       return `0 */${schedule.everyHours} * * *`;
     case 'daily':
@@ -60,6 +64,23 @@ export function buildCronExpression(schedule: ScheduleForm): string {
     case 'custom':
       return schedule.cron.trim();
   }
+}
+
+export function wallClockIn(isoUtc: string, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(isoUtc))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
 export function parseCronExpression(cron: string): ScheduleForm {
@@ -102,6 +123,8 @@ export function parseCronExpression(cron: string): ScheduleForm {
 export function describeCron(cron: string): string {
   const schedule = parseCronExpression(cron);
   switch (schedule.frequency) {
+    case 'once':
+      return 'Once';
     case 'hourly':
       return schedule.everyHours === 1 ? 'Every hour' : `Every ${schedule.everyHours} hours`;
     case 'daily':

@@ -87,6 +87,8 @@ export const queryKeys = {
     chatsPage: (machineId: string, page: number) =>
       ['machine', machineId, 'chats', 'page', page] as const,
     chatsTotal: (machineId: string) => ['machine', machineId, 'chats', 'total'] as const,
+    chatsInWorkspace: (machineId: string, workspaceId: string) =>
+      ['machine', machineId, 'chats', 'workspace', workspaceId] as const,
     activeStreams: (machineId: string) => ['machine', machineId, 'active-streams'] as const,
     automations: (machineId: string) => ['machine', machineId, 'automations'] as const,
     memories: (machineId: string, workspaceId: string | null) =>

@@ -4,7 +4,7 @@ import type { Automation, AutomationForm } from '@/types/automation.types';
 import type { Model } from '@/types/chat.types';
 import type { Persona } from '@/types/user.types';
 import { mixedMemberSettings, withSupportedOverrides } from '@/components/channels/memberDraft';
-import { automationRequest, formFromAutomation, withAgents } from './automationForm';
+import { automationRequest, formFromAutomation, withAgents, withTarget } from './automationForm';
 
 const MODELS: Model[] = [
   {
@@ -37,6 +37,7 @@ const SCHEDULE = {
   dayOfMonth: 1,
   time: '09:00',
   cron: '',
+  runAt: '',
 } as const;
 
 function automation(overrides: Partial<Automation>): Automation {
@@ -72,6 +73,12 @@ function form(agents: AutomationForm['agents']): AutomationForm {
     shared: { thinkingMode: 'low', persona: 'Reviewer', permissionMode: 'acceptEdits' },
     singleMemberChannel: false,
     schedule: SCHEDULE,
+    originalRunAt: '',
+    chatId: null,
+    channelId: null,
+    targetTitle: null,
+    targetMissing: false,
+    targetModelId: '',
     timezone: 'UTC',
     worktree: false,
     machineId: 'local',
@@ -100,6 +107,8 @@ describe('automation form to request', () => {
       worktree: false,
       selected_persona_name: 'Reviewer',
       enabled: true,
+      chat_id: null,
+      channel_id: null,
     });
   });
 
@@ -167,6 +176,112 @@ describe('automation to form to request', () => {
       worktree: true,
       selected_persona_name: 'Reviewer',
       enabled: false,
+      chat_id: null,
+      channel_id: null,
+    });
+  });
+
+  it('sends a one-time automation as run_at without a cron expression', () => {
+    const loaded = formFromAutomation(
+      automation({ cron_expression: null, next_run_at: '2027-01-15T08:30:00Z' }),
+      'local',
+    );
+    expect(loaded.schedule.runAt).toBe('2027-01-15T09:30');
+
+    const request = automationRequest(
+      { ...loaded, schedule: { ...loaded.schedule, runAt: '2027-01-16T09:30' } },
+      MODELS,
+      PERSONAS,
+      true,
+    );
+
+    expect(request.run_at).toBe('2027-01-16T09:30');
+    expect(request).not.toHaveProperty('cron_expression');
+  });
+
+  it('leaves the stored instant alone when only the name of a one-time row changes', () => {
+    const loaded = formFromAutomation(
+      automation({ cron_expression: null, next_run_at: '2026-11-28T08:00:30Z' }),
+      'local',
+    );
+    const request = automationRequest({ ...loaded, name: 'Renamed' }, MODELS, PERSONAS, false);
+
+    expect(request.name).toBe('Renamed');
+    expect(request).not.toHaveProperty('run_at');
+    expect(request).not.toHaveProperty('cron_expression');
+  });
+
+  it('clears the target when a targeted row goes back to a new thread', () => {
+    const loaded = formFromAutomation(automation({ chat_id: 'chat-1' }), 'local');
+
+    expect(automationRequest({ ...loaded, chatId: null }, MODELS, PERSONAS, false)).toMatchObject({
+      chat_id: null,
+      channel_id: null,
+      cron_expression: '0 9 * * *',
+    });
+  });
+
+  it('reads a target as missing only when the backend sends a null title', () => {
+    const loaded = formFromAutomation(automation({ channel_id: 'channel-1' }), 'local');
+
+    expect(loaded.targetMissing).toBe(false);
+    expect(automationRequest(loaded, MODELS, PERSONAS, false).channel_id).toBe('channel-1');
+    expect(
+      formFromAutomation(automation({ channel_id: 'channel-1', target_title: null }), 'local')
+        .targetMissing,
+    ).toBe(true);
+  });
+
+  it('keeps every agent of a group after a target is chosen and cleared', () => {
+    const members = [
+      {
+        model_id: 'claude:opus',
+        display_name: null,
+        permission_mode: 'plan' as const,
+        persona: null,
+        thinking_mode: 'high',
+      },
+      {
+        model_id: 'claude:sonnet',
+        display_name: 'lead',
+        permission_mode: 'plan' as const,
+        persona: 'Reviewer',
+        thinking_mode: 'low',
+      },
+    ];
+    const loaded = formFromAutomation(automation({ channel_members: members }), 'local');
+    const targeted = withTarget(loaded, {
+      kind: 'chat',
+      id: 'chat-1',
+      name: 'Inbox triage',
+      modelId: 'claude:sonnet',
+    });
+
+    expect(automationRequest(targeted, MODELS, PERSONAS, false)).toMatchObject({
+      chat_id: 'chat-1',
+      channel_members: null,
+      model_id: 'claude:sonnet',
+    });
+    expect(
+      automationRequest(withTarget(targeted, null), MODELS, PERSONAS, false).channel_members,
+    ).toEqual(
+      members.map(({ display_name, ...member }) => ({
+        ...member,
+        display_name: display_name ?? undefined,
+      })),
+    );
+  });
+
+  it('keeps an existing chat target and sends no channel members', () => {
+    const request = resave(
+      automation({ chat_id: 'chat-1', target_title: 'Inbox triage', model_id: 'claude:sonnet' }),
+    );
+
+    expect(request).toMatchObject({
+      chat_id: 'chat-1',
+      channel_id: null,
+      channel_members: null,
+      model_id: 'claude:sonnet',
     });
   });
 

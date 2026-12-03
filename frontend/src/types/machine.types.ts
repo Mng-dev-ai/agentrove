@@ -36,7 +36,11 @@ export interface PairedDevice {
   current: boolean;
 }
 
-export type MachineCapability = 'workspace_browser' | 'channel_member_turn';
+export type MachineCapability =
+  | 'workspace_browser'
+  | 'channel_member_turn'
+  | 'automation_run_once'
+  | 'automation_targets';
 
 export interface InstanceInfo {
   instance_id: string;

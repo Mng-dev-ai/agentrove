@@ -84,6 +84,16 @@
   width: var(--space-32);
 }
 
+.target-picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-footer {
+  border-top: 1px solid var(--theme-border);
+  padding: var(--space-1);
+}
+
 .num-input {
   @include type.type-default;
   height: var(--space-8);
@@ -94,6 +104,12 @@
   @include type.type-default;
   height: var(--space-8);
   width: var(--space-28);
+}
+
+.datetime-input {
+  @include type.type-default;
+  height: var(--space-8);
+  width: var(--space-48);
 }
 
 .cron-input {
