@@ -1,33 +1,29 @@
 import { ServiceError, AuthenticationError } from './ServiceError';
 import { invalidateSessionAndRedirect } from '@/utils/authSession';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import type { ApiResponseError } from '@/lib/api';
 
-const ERROR_MESSAGES: Record<string, string> = {
-  LOGIN_BAD_CREDENTIALS: 'Invalid email or password',
-  LOGIN_USER_NOT_VERIFIED: 'Please verify your email before logging in',
-  REGISTER_USER_ALREADY_EXISTS: 'An account with this email already exists',
-  REGISTER_INVALID_PASSWORD: 'Password does not meet requirements',
-  RESET_PASSWORD_BAD_TOKEN: 'Invalid or expired reset token',
-  RESET_PASSWORD_INVALID_PASSWORD: 'Password does not meet requirements',
-  VERIFY_USER_BAD_TOKEN: 'Invalid or expired verification token',
-  VERIFY_USER_ALREADY_VERIFIED: 'Your email is already verified',
-  VERIFY_USER_TOKEN_EXPIRED: 'Verification link has expired',
-};
+const ERROR_MESSAGES = new Map<string, string>([
+  ['LOGIN_BAD_CREDENTIALS', 'Invalid email or password'],
+  ['LOGIN_USER_NOT_VERIFIED', 'Please verify your email before logging in'],
+  ['REGISTER_USER_ALREADY_EXISTS', 'An account with this email already exists'],
+  ['REGISTER_INVALID_PASSWORD', 'Password does not meet requirements'],
+  ['RESET_PASSWORD_BAD_TOKEN', 'Invalid or expired reset token'],
+  ['RESET_PASSWORD_INVALID_PASSWORD', 'Password does not meet requirements'],
+  ['VERIFY_USER_BAD_TOKEN', 'Invalid or expired verification token'],
+  ['VERIFY_USER_ALREADY_VERIFIED', 'Your email is already verified'],
+  ['VERIFY_USER_TOKEN_EXPIRED', 'Verification link has expired'],
+]);
 
-function formatErrorMessage(error: string | undefined): string {
-  if (!error) {
-    return 'An unexpected error occurred';
+function errorCode(serverCode: string | undefined, message: string): string {
+  if (serverCode && serverCode !== 'HTTP_ERROR') {
+    return serverCode;
   }
+  return ERROR_MESSAGES.has(message) ? message : 'API_ERROR';
+}
 
-  const upperError = error.toUpperCase();
-
-  for (const [code, message] of Object.entries(ERROR_MESSAGES)) {
-    if (upperError.includes(code)) {
-      return message;
-    }
-  }
-
-  return error;
+function displayMessage(code: string | undefined, message: string): string {
+  return (code && ERROR_MESSAGES.get(code)) || message || 'An unexpected error occurred';
 }
 
 interface ServiceCallOptions {
@@ -83,22 +79,25 @@ export function ensureResponse<T>(
 
 function handleServiceError(error: unknown): ServiceError {
   if (error instanceof ServiceError) {
-    error.message = formatErrorMessage(error.message);
+    error.message = displayMessage(error.code, error.message);
     return error;
   }
 
   if (error instanceof Error) {
-    const status = (error as Error & { status?: number }).status;
+    const { status, details } = error as Partial<ApiResponseError>;
+    const { code } = error as { code?: unknown };
 
     if (status === 401) {
       return new AuthenticationError();
     }
 
-    const statusMatch = error.message.match(/status:\s*(\d+)/);
-    const derivedStatus = statusMatch ? parseInt(statusMatch[1], 10) : undefined;
-    const formattedMessage = formatErrorMessage(error.message);
-
-    return new ServiceError(formattedMessage, 'API_ERROR', error, status ?? derivedStatus);
+    const resolvedCode = errorCode(typeof code === 'string' ? code : undefined, error.message);
+    return new ServiceError(
+      displayMessage(resolvedCode, error.message),
+      resolvedCode,
+      details,
+      status,
+    );
   }
 
   return ServiceError.fromResponse(error);

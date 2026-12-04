@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useLoginMutation } from '@/hooks/queries/useAuthQueries';
 import { useAuthForm } from '@/hooks/useAuthForm';
 import { isValidEmail } from '@/utils/validation';
+import { ServiceError } from '@/services/base/ServiceError';
 import { AuthPageLayout } from '@/components/auth/AuthPageLayout/AuthPageLayout';
 import { AuthErrorBanner } from '@/components/auth/AuthErrorBanner/AuthErrorBanner';
 import styles from './LoginPage.module.scss';
@@ -107,7 +108,7 @@ export function LoginPage() {
         },
         {
           onError: (error) => {
-            if (error.message.includes('Email not verified')) {
+            if (error instanceof ServiceError && error.code === 'EMAIL_NOT_VERIFIED') {
               sessionStorage.setItem('pending_verification_email', attemptValues.email);
               navigate('/verify-email');
             }

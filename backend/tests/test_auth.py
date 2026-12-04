@@ -406,6 +406,8 @@ async def test_registration_with_required_verification_gates_login_until_verifie
     blocked = await client.post("/api/v1/auth/jwt/login", data=credentials)
     assert blocked.status_code == 400
     assert blocked.json()["detail"] == "Please verify your email before logging in"
+    assert blocked.json()["error_code"] == "EMAIL_NOT_VERIFIED"
+    assert blocked.json()["message"] == "Please verify your email before logging in"
 
     verify = await client.post(
         "/api/v1/auth/verify",
@@ -414,6 +416,25 @@ async def test_registration_with_required_verification_gates_login_until_verifie
     assert verify.status_code == 200
     allowed = await client.post("/api/v1/auth/jwt/login", data=credentials)
     assert allowed.status_code == 200
+
+
+async def test_http_errors_carry_fastapi_users_codes_only(
+    client: AsyncClient,
+) -> None:
+    bad_token = await client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": "not-a-token", "password": "newpassword123"},
+    )
+    bad_credentials = await client.post(
+        "/api/v1/auth/jwt/login",
+        data={"username": "nobody@example.com", "password": "password123"},
+    )
+
+    assert bad_token.status_code == 400
+    body = bad_token.json()
+    assert body["error_code"] == body["detail"] == body["message"]
+    assert body["error_code"] == "RESET_PASSWORD_BAD_TOKEN"
+    assert bad_credentials.json()["error_code"] == "HTTP_ERROR"
 
 
 async def test_me_returns_current_user(
