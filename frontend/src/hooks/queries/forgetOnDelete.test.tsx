@@ -74,7 +74,7 @@ describe('delete mutations forget per-chat state', () => {
     expect(hasModel('outside')).toBe(true);
   });
 
-  it("forgets a deleted workspace's listed chats, channels and diff scopes", async () => {
+  it("forgets a deleted workspace's listed chats, every cached channel copy and diff scopes", async () => {
     for (const id of ['listed-chat', 'anchor', 'member', 'other-chat']) {
       useModelStore.getState().selectModel(id, 'gpt-5');
     }
@@ -97,14 +97,12 @@ describe('delete mutations forget per-chat state', () => {
         { id: 'other-chat', workspace_id: 'ws-2', sandbox_id: 'sandbox-2' },
       ],
     });
-    queryClient.setQueryData(queryKeys.channels(LOCAL_MACHINE_ID), [
-      {
-        id: 'channel-1',
-        workspace_id: 'ws-1',
-        anchor_chat_id: 'anchor',
-        members: [{ chat_id: 'member' }],
-      },
-    ]);
+    const channel = { id: 'channel-1', workspace_id: 'ws-1', anchor_chat_id: 'anchor' };
+    queryClient.setQueryData(queryKeys.channel('channel-1'), {
+      ...channel,
+      members: [{ chat_id: 'member' }],
+    });
+    queryClient.setQueryData(queryKeys.channels(LOCAL_MACHINE_ID), [{ ...channel, members: [] }]);
     const { result } = renderHook(() => useDeleteWorkspaceMutation(), {
       wrapper: wrapperFor(queryClient),
     });

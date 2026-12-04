@@ -73,14 +73,20 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
           editingCommentId: null,
         })),
       forgetSandbox: (sandboxId) =>
-        set((state) => ({
-          commentsByScope: Object.fromEntries(
-            Object.entries(state.commentsByScope).filter(
-              ([scopeKey]) => !scopeKey.startsWith(`${sandboxId}\0`),
+        set((state) => {
+          const scopes = Object.entries(state.commentsByScope);
+          const isDropped = (scopeKey: string) => scopeKey.startsWith(`${sandboxId}\0`);
+          const editingDropped = scopes.some(
+            ([scopeKey, comments]) =>
+              isDropped(scopeKey) && comments.some((c) => c.id === state.editingCommentId),
+          );
+          return {
+            commentsByScope: Object.fromEntries(
+              scopes.filter(([scopeKey]) => !isDropped(scopeKey)),
             ),
-          ),
-          editingCommentId: null,
-        })),
+            editingCommentId: editingDropped ? null : state.editingCommentId,
+          };
+        }),
     }),
     {
       name: 'diff-comments-storage',

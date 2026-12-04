@@ -53,6 +53,16 @@ function seedChat(chatId: string): void {
   localStorage.setItem(terminalStorageKey(chatId, 'main'), '1');
 }
 
+function persistFromOtherTab(name: string, field: string, scopes: Record<string, unknown>): void {
+  const stored = JSON.parse(persisted(name));
+  stored.state[field] = { ...stored.state[field], ...scopes };
+  localStorage.setItem(name, JSON.stringify(stored));
+}
+
+function persistedScopes(name: string, field: string): string[] {
+  return Object.keys(JSON.parse(persisted(name)).state[field]);
+}
+
 function expectChatState(chatId: string, present: boolean): void {
   const settings = useChatSettingsStore.getState();
   for (const map of SETTINGS_MAPS) expect(chatId in settings[map], map).toBe(present);
@@ -200,20 +210,22 @@ describe('forgetWorkspace', () => {
         `former-${name}`,
       ],
       scopeKey: `sandbox-${name}\0/repo\0working`,
+      otherTabScopeKey: `sandbox-${name}\0/other\0working`,
+      commentId: `comment-${name}`,
       landingKey: terminalStorageKey(`landing-sandbox-${name}`, 'main'),
     }));
     const queued = [
       { id: 'q', key: 'q', content: 'x', queuedAt: 0, synced: true, sendingNow: false },
     ];
-    const comment: DiffComment = {
-      id: 'c',
+    const comment = (id: string): DiffComment => ({
+      id,
       start: 1,
       end: 1,
       path: 'a.ts',
       contentKey: 'a.ts\0h',
       snippet: 'x',
       body: 'fix',
-    };
+    });
     for (const ws of workspaces) {
       for (const id of ws.perChatIds) seedChat(id);
       assignChatsToMachine(REMOTE_ID, [ws.chatId]);
@@ -229,8 +241,21 @@ describe('forgetWorkspace', () => {
       reviewedByScope: Object.fromEntries(workspaces.map((ws) => [ws.scopeKey, ['a.ts\0h']])),
     });
     useDiffCommentsStore.setState({
-      commentsByScope: Object.fromEntries(workspaces.map((ws) => [ws.scopeKey, [comment]])),
+      commentsByScope: Object.fromEntries(
+        workspaces.map((ws) => [ws.scopeKey, [comment(ws.commentId)]]),
+      ),
+      editingCommentId: 'comment-kept',
     });
+    persistFromOtherTab(
+      'diff-review-storage',
+      'reviewedByScope',
+      Object.fromEntries(workspaces.map((ws) => [ws.otherTabScopeKey, ['b.ts\0h']])),
+    );
+    persistFromOtherTab(
+      'diff-comments-storage',
+      'commentsByScope',
+      Object.fromEntries(workspaces.map((ws) => [ws.otherTabScopeKey, [comment('other-tab')]])),
+    );
 
     const [gone, kept] = workspaces;
     forgetWorkspace(gone.sandboxId, [gone.chatId], [gone.channel]);
@@ -248,6 +273,13 @@ describe('forgetWorkspace', () => {
       expect(localStorage.getItem(ws.landingKey) !== null).toBe(present);
       expect(ws.scopeKey in useDiffReviewStore.getState().reviewedByScope).toBe(present);
       expect(ws.scopeKey in useDiffCommentsStore.getState().commentsByScope).toBe(present);
+      expect(
+        persistedScopes('diff-review-storage', 'reviewedByScope').includes(ws.otherTabScopeKey),
+      ).toBe(present);
+      expect(
+        persistedScopes('diff-comments-storage', 'commentsByScope').includes(ws.otherTabScopeKey),
+      ).toBe(present);
     }
+    expect(useDiffCommentsStore.getState().editingCommentId).toBe('comment-kept');
   });
 });

@@ -101,18 +101,14 @@ export const useDeleteWorkspaceMutation = createMutation<
         >({ queryKey: queryKeys.machine.chats(machineId) })
         .flatMap(([, data]) => listedChats(data)),
     ].filter((chat) => chat.workspace_id === workspaceId);
-    const workspaceChannels = new Map(
-      [
-        ...queryClient
-          .getQueriesData<Channel>({ queryKey: queryKeys.channelAll })
-          .flatMap(([, channel]) => (channel ? [channel] : [])),
-        ...queryClient
-          .getQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll })
-          .flatMap(([, channels]) => channels ?? []),
-      ]
-        .filter((channel) => channel.workspace_id === workspaceId)
-        .map((channel) => [channel.id, channel]),
-    );
+    const workspaceChannels = [
+      ...queryClient
+        .getQueriesData<Channel>({ queryKey: queryKeys.channelAll })
+        .flatMap(([, channel]) => (channel ? [channel] : [])),
+      ...queryClient
+        .getQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll })
+        .flatMap(([, channels]) => channels ?? []),
+    ].filter((channel) => channel.workspace_id === workspaceId);
     const sandboxId =
       queryClient
         .getQueryData<PaginatedResponse<Workspace>>(queryKeys.machine.workspaces(machineId))
@@ -122,7 +118,7 @@ export const useDeleteWorkspaceMutation = createMutation<
       forgetWorkspace(
         sandboxId,
         workspaceChats.map((chat) => chat.id),
-        [...workspaceChannels.values()],
+        workspaceChannels,
       );
     }
 

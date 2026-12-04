@@ -73,7 +73,10 @@ export function forgetWorkspace(
   forgetChats((id) => forgottenIds.has(id));
   useChannelQueueStore.getState().cleanupChats((id) => channelIds.has(id));
   for (const channelId of channelIds) forgetChannelOrigin(channelId);
+  // Synchronous on localStorage: the prune then persists other tabs' writes, not a stale copy.
+  void useDiffReviewStore.persist.rehydrate();
   useDiffReviewStore.getState().forgetSandbox(sandboxId);
+  void useDiffCommentsStore.persist.rehydrate();
   useDiffCommentsStore.getState().forgetSandbox(sandboxId);
   forgetSandboxOrigin(sandboxId);
 }
