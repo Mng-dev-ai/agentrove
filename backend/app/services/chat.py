@@ -104,6 +104,7 @@ class ChatService(BaseDbService[Chat]):
         workspace_id: UUID | None = None,
         pinned: bool | None = None,
         include_sub_threads: bool = False,
+        archived: bool = False,
     ) -> PaginatedResponse[ChatSchema]:
         # Top-level chats by default (include_sub_threads=True adds sub-threads,
         # e.g. for composer @chat mentions); pinned first, then recency.
@@ -117,6 +118,10 @@ class ChatService(BaseDbService[Chat]):
                 Chat.deleted_at.is_(None),
                 Chat.is_visible(),
             ]
+            if archived:
+                base_filters.append(Chat.archived_at.isnot(None))
+            else:
+                base_filters.append(Chat.archived_at.is_(None))
             if not include_sub_threads:
                 base_filters.append(Chat.parent_chat_id.is_(None))
             if workspace_id is not None:
@@ -569,18 +574,29 @@ class ChatService(BaseDbService[Chat]):
     async def update_chat(
         self, chat_id: UUID, chat_update: ChatUpdate, user: User
     ) -> Chat:
-        async with self.session_factory() as db:
+        async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
 
             if chat_update.title is not None:
                 chat.title = chat_update.title
 
+            if chat_update.archived:
+                await self._archive_family(db, chat)
+            elif chat_update.archived is False:
+                await db.execute(Chat.unarchive_family(chat.parent_chat_id or chat.id))
+
             if chat_update.pinned is not None:
+                if chat_update.pinned and chat.archived_at is not None:
+                    raise ChatException(
+                        "An archived chat can't be pinned",
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                        status_code=400,
+                    )
                 chat.pinned_at = (
                     datetime.now(timezone.utc) if chat_update.pinned else None
                 )
 
-            # Rename/pin isn't new content — carry read state across the
+            # Rename/pin/archive isn't new content — carry read state across the
             # updated_at bump so an already-read chat doesn't flip to unread.
             was_read = not chat.unread
             now = datetime.now(timezone.utc)
@@ -590,6 +606,51 @@ class ChatService(BaseDbService[Chat]):
             await db.commit()
 
             return chat
+
+    async def _archive_family(self, db: AsyncSession, chat: Chat) -> None:
+        if chat.parent_chat_id is not None:
+            raise ChatException(
+                "Only a top-level chat can be archived",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+            )
+        sub_thread_ids = list(
+            (
+                await db.execute(
+                    select(Chat.id).filter(
+                        Chat.parent_chat_id == chat.id, Chat.deleted_at.is_(None)
+                    )
+                )
+            ).scalars()
+        )
+        family_ids = [chat.id, *sub_thread_ids]
+        # No start slot is held: the write lock orders any later start after this
+        # commit, and that start unarchives the family.
+        if any(
+            ChatStreamRuntime.has_pending_start(str(family_id))
+            or ChatStreamRuntime.has_pending_restore(str(family_id))
+            or ChatStreamRuntime.has_active_chat(str(family_id))
+            for family_id in family_ids
+        ) or await self._has_in_progress_turn(family_ids):
+            raise ChatException(
+                "This chat can be archived when its turns finish",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=409,
+            )
+        now = datetime.now(timezone.utc)
+        chat.archived_at = now
+        chat.pinned_at = None
+        await db.execute(
+            update(Chat)
+            .where(Chat.id.in_(sub_thread_ids))
+            .values(archived_at=now, pinned_at=None, updated_at=Chat.updated_at)
+        )
+
+    async def _has_in_progress_turn(self, chat_ids: list[UUID]) -> bool:
+        for chat_id in chat_ids:
+            if await self.message_service.get_in_progress_assistant_message(chat_id):
+                return True
+        return False
 
     async def get_chat(
         self, chat_id: UUID, user: User, *, include_channel: bool = False
@@ -1307,6 +1368,7 @@ class ChatService(BaseDbService[Chat]):
                     .where(Chat.id == chat.parent_chat_id, Chat.is_visible())
                     .values(updated_at=now)
                 )
+            await db.execute(Chat.unarchive_family(chat.parent_chat_id or chat.id))
             # Record the turn's settings alongside the bump — the server-side
             # source of truth that MCP follow-ups and the UI inherit.
             await db.execute(

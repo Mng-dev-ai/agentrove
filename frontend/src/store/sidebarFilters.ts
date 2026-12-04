@@ -8,7 +8,15 @@ export type SidebarActivityKind = 'running' | 'needs-you';
 export type SidebarSourceFilter = 'all' | string;
 export type SidebarGroupBy = 'none' | 'date' | 'workspace' | 'status';
 export type SidebarThreadType = 'all' | 'single' | 'group';
-export type FilterCategory = 'status' | 'agent' | 'source' | 'workspace' | 'threadType' | 'groupBy';
+export type SidebarShow = 'active' | 'archived';
+export type FilterCategory =
+  | 'show'
+  | 'status'
+  | 'agent'
+  | 'source'
+  | 'workspace'
+  | 'threadType'
+  | 'groupBy';
 
 export const STATUS_OPTIONS: { value: SidebarStatusFilter; label: string }[] = [
   { value: 'unread', label: 'Unread' },
@@ -32,6 +40,11 @@ export const THREAD_TYPE_OPTIONS: { value: SidebarThreadType; label: string }[] 
   { value: 'group', label: 'Group' },
 ];
 
+export const SHOW_OPTIONS: { value: SidebarShow; label: string }[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'archived', label: 'Archived' },
+];
+
 export const GROUP_BY_OPTIONS: { value: SidebarGroupBy; label: string }[] = [
   { value: 'none', label: 'None' },
   { value: 'date', label: 'Date' },
@@ -46,6 +59,7 @@ export interface SidebarFilters {
   source: SidebarSourceFilter;
   workspaceId: string | null;
   threadType: SidebarThreadType;
+  show: SidebarShow;
   // Presentation only — excluded from active count, kept on clear.
   groupBy: SidebarGroupBy;
 }
@@ -57,6 +71,7 @@ export const EMPTY_SIDEBAR_FILTERS: SidebarFilters = {
   source: 'all',
   workspaceId: null,
   threadType: 'all',
+  show: 'active',
   groupBy: 'none',
 };
 
@@ -75,6 +90,7 @@ export function countActiveSidebarFilters(filters: SidebarFilters): number {
     (filters.agentKind ? 1 : 0) +
     (filters.source !== 'all' ? 1 : 0) +
     (filters.workspaceId ? 1 : 0) +
-    (filters.threadType !== 'all' ? 1 : 0)
+    (filters.threadType !== 'all' ? 1 : 0) +
+    (filters.show !== 'active' ? 1 : 0)
   );
 }

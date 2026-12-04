@@ -80,15 +80,25 @@ export function SidebarChatList({
     <LoadErrorState variant="inline" message="Couldn't load channels" load={channelsLoad} />
   );
 
-  if (!hasAnyContent) {
-    if (isLoading) return null;
+  const filterMenu = (
+    <SidebarFilterMenu
+      filters={filters}
+      onChange={onChangeFilters}
+      workspaceBadgeById={workspaceBadgeById}
+      machineOptions={machineOptions}
+    />
+  );
+  const archivedView = filters.show === 'archived';
+  if (isLoading && !hasAnyContent) return null;
+  // The Archived view keeps the Recents header so its filter menu can switch back
+  if (!hasAnyContent && !archivedView) {
     return (
       <div>
-        <SidebarSectionHeader title="Threads" />
+        <SidebarSectionHeader title="Threads">{filterMenu}</SidebarSectionHeader>
         {threadsLoad.loadFailed ? (
           <LoadErrorState variant="inline" message="Couldn't load threads" load={threadsLoad} />
         ) : (
-          !channelsLoad.loadFailed && <p className={styles.empty}>No threads yet</p>
+          !channelsLoad.loadFailed && <p className={styles.empty}>No active threads</p>
         )}
         {channelsError}
       </div>
@@ -120,12 +130,7 @@ export function SidebarChatList({
       {/* Header always renders so the filter menu stays reachable when filters empty the list. */}
       <div>
         <SidebarSectionHeader title="Recents" section="recents">
-          <SidebarFilterMenu
-            filters={filters}
-            onChange={onChangeFilters}
-            workspaceBadgeById={workspaceBadgeById}
-            machineOptions={machineOptions}
-          />
+          {filterMenu}
         </SidebarSectionHeader>
         {channelsError}
         {isRecentsCollapsed ? (
@@ -148,7 +153,9 @@ export function SidebarChatList({
         ) : !hasVisibleContent ? (
           // Filters only narrow loaded pages — Show more may still surface matches.
           <div className={styles['no-match']}>
-            <p className={styles['no-match-text']}>No threads match the current filters</p>
+            <p className={styles['no-match-text']}>
+              {archivedView ? 'No archived chats' : 'No threads match the current filters'}
+            </p>
             <Button
               variant="unstyled"
               onClick={() => onChangeFilters(clearSidebarFilters(filters))}

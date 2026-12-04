@@ -114,6 +114,33 @@ describe('useSidebarChatLists Show more', () => {
     useMachineStore.setState({ machines: [], connections: {} });
   });
 
+  it('lists archived chats only from machines that advertise chat_archive', async () => {
+    useMachineStore.setState({
+      machines: [
+        { id: REMOTE_ID, name: 'VPS', url: 'https://vps.test', pairing: null },
+        { id: 'old', name: 'Old', url: 'https://old.test', pairing: null },
+      ],
+      connections: { [REMOTE_ID]: { status: 'online' }, old: { status: 'online' } },
+    });
+    queryClient.setQueryData(queryKeys.machine.instance(REMOTE_ID), {
+      instance_id: REMOTE_ID,
+      capabilities: ['chat_archive'],
+    });
+    queryClient.setQueryData(queryKeys.machine.instance('old'), { instance_id: 'old' });
+
+    renderHook(() => useSidebarChatLists([], true, 'all', true), { wrapper });
+
+    await waitFor(() =>
+      expect(listChatsCalls(REMOTE_ID)).toEqual([
+        [REMOTE_ID, expect.objectContaining({ archived: true })],
+      ]),
+    );
+    expect(listChatsCalls(LOCAL_MACHINE_ID)).toEqual([
+      [LOCAL_MACHINE_ID, expect.objectContaining({ archived: true })],
+    ]);
+    expect(listChatsCalls('old')).toEqual([]);
+  });
+
   it('pages only the filtered source, so a dense excluded machine cannot hold rows back', async () => {
     const { result } = renderHook(() => useSidebarChatLists([], true, LOCAL_MACHINE_ID), {
       wrapper,
@@ -164,7 +191,9 @@ describe('useSidebarChatLists Show more', () => {
     laterRemotePage = () => new Promise(() => {});
     const calls = listChatsCalls(REMOTE_ID).length;
     act(() => {
-      void queryClient.refetchQueries({ queryKey: queryKeys.machine.chatsPage(REMOTE_ID, 2) });
+      void queryClient.refetchQueries({
+        queryKey: queryKeys.machine.chatsPage(REMOTE_ID, 2, false),
+      });
     });
     await waitFor(() => expect(listChatsCalls(REMOTE_ID).length).toBeGreaterThan(calls));
     await act(async () => {

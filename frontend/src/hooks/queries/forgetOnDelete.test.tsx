@@ -91,7 +91,7 @@ describe('delete mutations forget per-chat state', () => {
         { id: 'ws-2', sandbox_id: 'sandbox-2' },
       ],
     });
-    queryClient.setQueryData(queryKeys.machine.chatsPage(LOCAL_MACHINE_ID, 1), {
+    queryClient.setQueryData(queryKeys.machine.chatsPage(LOCAL_MACHINE_ID, 1, false), {
       items: [
         { id: 'listed-chat', workspace_id: 'ws-1', sandbox_id: 'sandbox-1' },
         { id: 'other-chat', workspace_id: 'ws-2', sandbox_id: 'sandbox-2' },

@@ -12,7 +12,7 @@ const CONTRACT: ReadonlyArray<readonly [string, readonly unknown[], readonly unk
   [
     'chatsInfiniteAll',
     queryKeys.machine.chatsInfiniteAll('m1'),
-    queryKeys.machine.chatsInfinite('m1', 25, 'all', null),
+    queryKeys.machine.chatsInfinite('m1', 25, 'all', null, false),
   ],
   [
     'chatsSearchAll',

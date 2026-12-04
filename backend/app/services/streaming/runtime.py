@@ -859,6 +859,7 @@ class ChatStreamRuntime:
                         updated_at=Chat.updated_at,
                     )
                 )
+                await db.execute(Chat.unarchive_family(chat.parent_chat_id or chat.id))
                 await db.commit()
             # The client repoints on this event — nothing fallible may follow it.
             await before_handoff(user_message, assistant_message, checkpoint_id)

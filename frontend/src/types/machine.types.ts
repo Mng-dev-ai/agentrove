@@ -40,7 +40,8 @@ export type MachineCapability =
   | 'workspace_browser'
   | 'channel_member_turn'
   | 'automation_run_once'
-  | 'automation_targets';
+  | 'automation_targets'
+  | 'chat_archive';
 
 export interface InstanceInfo {
   instance_id: string;

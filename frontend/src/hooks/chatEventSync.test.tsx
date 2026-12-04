@@ -218,7 +218,7 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
   it('renames a chat in place and refetches sub-thread lists holding it', async () => {
     origin.own(chatId);
     seedLists(origin);
-    const pageKey = queryKeys.machine.chatsPage(origin.machineId, 1);
+    const pageKey = queryKeys.machine.chatsPage(origin.machineId, 1, false);
     queryClient.setQueryData(pageKey, { items: [makeChat(chatId)] });
     queryClient.setQueryData(queryKeys.chat(chatId), makeChat(chatId));
     queryClient.setQueryData(queryKeys.subThreads('parent'), [makeChat(chatId)]);
@@ -249,6 +249,26 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(origin.workspacesKey)).toBe(true);
     expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
     expect(isInvalidated(queryKeys.subThreads('parent'))).toBe(true);
+  });
+
+  it('clears the archived mark on the cached parent when its sub-thread starts a turn', async () => {
+    seedLists(origin);
+    queryClient.setQueryData(
+      queryKeys.chat('parent'),
+      makeChat('parent', { archived_at: '2024-01-02T00:00:00Z' }),
+    );
+    const archivedPageKey = queryKeys.machine.chatsPage(origin.machineId, 1, true);
+    queryClient.setQueryData(archivedPageKey, {
+      items: [makeChat('parent', { archived_at: '2024-01-02T00:00:00Z' })],
+    });
+    const source = await mount(origin);
+
+    source.emit(streamStarted(chatId));
+
+    expect(queryClient.getQueryData<Chat>(queryKeys.chat('parent'))?.archived_at).toBeNull();
+    expect(queryClient.getQueryData<{ items: Chat[] }>(archivedPageKey)?.items[0].archived_at).toBe(
+      '2024-01-02T00:00:00Z',
+    );
   });
 
   it('refetches its channel list on a created channel without opening a tab', async () => {

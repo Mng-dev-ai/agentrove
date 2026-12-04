@@ -4,6 +4,7 @@ import { ProviderIcon } from '@/components/ui/icons/ProviderIcon';
 import {
   AGENT_OPTIONS,
   GROUP_BY_OPTIONS,
+  SHOW_OPTIONS,
   STATUS_OPTIONS,
   THREAD_TYPE_OPTIONS,
   type FilterCategory,
@@ -58,6 +59,17 @@ export function SidebarFilterSubmenu({
       className={styles.panel}
       style={style}
     >
+      {view === 'show' &&
+        SHOW_OPTIONS.map(({ value, label }) => (
+          <FilterOptionRow
+            key={value}
+            selected={filters.show === value}
+            onSelect={() => onSelectAndClose({ show: value })}
+          >
+            {label}
+          </FilterOptionRow>
+        ))}
+
       {view === 'status' && (
         <>
           <FilterOptionRow

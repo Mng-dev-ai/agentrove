@@ -14,6 +14,7 @@ CAPABILITIES = [
     "channel_member_turn",
     "automation_run_once",
     "automation_targets",
+    "chat_archive",
 ]
 
 router = APIRouter()

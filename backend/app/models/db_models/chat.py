@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     Update,
+    or_,
     text,
     update,
 )
@@ -57,6 +58,7 @@ class Chat(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     pinned_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_viewed_at: Mapped[datetime | None] = mapped_column(
         UTCDateTime(), nullable=True
     )
@@ -130,6 +132,18 @@ class Chat(Base):
                 last_thinking_mode=thinking_mode,
                 last_persona_name=persona_name,
             )
+        )
+
+    @classmethod
+    def unarchive_family(cls, root_id: UUID) -> Update:
+        # Keep updated_at: unarchiving reorders nothing and flags nothing unread.
+        return (
+            update(cls)
+            .where(
+                or_(cls.id == root_id, cls.parent_chat_id == root_id),
+                cls.archived_at.isnot(None),
+            )
+            .values(archived_at=None, updated_at=cls.updated_at)
         )
 
     @property

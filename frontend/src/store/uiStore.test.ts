@@ -501,6 +501,7 @@ describe('persisted sidebar state', () => {
       workspaceId: null,
       groupBy: 'workspace',
       threadType: 'all',
+      show: 'active',
     });
     expect(state().collapsedSidebarSections).toEqual(['pinned']);
   });

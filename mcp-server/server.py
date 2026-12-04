@@ -553,16 +553,21 @@ async def list_chats(
     workspace_id: str | None = None,
     page: int = 1,
     per_page: int = 20,
+    archived: bool = False,
 ) -> dict[str, Any]:
     """List existing chats for discovery, most recent first.
 
     Use a chat's id with send_message — as chat_id to continue it, or as parent_chat_id to
     add a sub-thread (only top-level chats, where parent_chat_id is null, can be parents).
-    Filter by workspace_id to scope to one workspace. Returns id, title, workspace_id,
-    parent_chat_id, sub_thread_count and updated_at, plus pagination.
+    Filter by workspace_id to scope to one workspace. Archived chats are hidden unless
+    archived=true, which lists only archived ones; send_message to an archived chat
+    unarchives it. Returns id, title, workspace_id, parent_chat_id, sub_thread_count and
+    updated_at, plus pagination.
     """
     client, _ = _session()
-    data = await client.list_chats(workspace_id, page=page, per_page=per_page)
+    data = await client.list_chats(
+        workspace_id, page=page, per_page=per_page, archived=archived
+    )
     chats = [
         {
             "id": c["id"],

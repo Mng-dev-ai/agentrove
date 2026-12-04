@@ -86,9 +86,13 @@ class AgentroveClient:
         return first_id
 
     async def list_chats(
-        self, workspace_id: str | None, page: int, per_page: int
+        self, workspace_id: str | None, page: int, per_page: int, archived: bool
     ) -> dict[str, Any]:
-        params: dict[str, Any] = {"page": page, "per_page": per_page}
+        params: dict[str, Any] = {
+            "page": page,
+            "per_page": per_page,
+            "archived": archived,
+        }
         if workspace_id:
             params["workspace_id"] = workspace_id
         return await self._request_object("GET", "/chat/chats", params=params)

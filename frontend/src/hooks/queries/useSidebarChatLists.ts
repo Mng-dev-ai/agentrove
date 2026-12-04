@@ -8,7 +8,10 @@ import {
 } from '@tanstack/react-query';
 import { MACHINE_CHATS_PER_PAGE, SHOW_MORE_MAX_PAGE_ROUNDS } from '@/config/constants';
 import { infiniteChatsQueryKey, useInfiniteChatsQuery } from '@/hooks/queries/useChatQueries';
-import { useMachinesWorkspaces } from '@/hooks/queries/useMachineQueries';
+import {
+  useMachinesWorkspaces,
+  useRemoteMachinesWithCapability,
+} from '@/hooks/queries/useMachineQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { listLoadState, retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useMachineStore, useRemoteMachineIds } from '@/store/machineStore';
@@ -87,7 +90,12 @@ function combineRemoteSources(
   return sources;
 }
 
-function useRemoteChatSources(machineIds: string[], enabled: boolean, source: SidebarSourceFilter) {
+function useRemoteChatSources(
+  machineIds: string[],
+  enabled: boolean,
+  source: SidebarSourceFilter,
+  archived: boolean,
+) {
   const onlineKey = useMachineStore((state) =>
     machineIds.map((id) => state.connections[id]?.status === 'online').join(','),
   );
@@ -123,8 +131,13 @@ function useRemoteChatSources(machineIds: string[], enabled: boolean, source: Si
   );
   const { sources, firstPages, failedPages } = useQueries({
     queries: plan.map(({ machineId, page, online }) => ({
-      queryKey: queryKeys.machine.chatsPage(machineId, page),
-      queryFn: () => chatService.listChats(machineId, { page, per_page: MACHINE_CHATS_PER_PAGE }),
+      queryKey: queryKeys.machine.chatsPage(machineId, page, archived),
+      queryFn: () =>
+        chatService.listChats(machineId, {
+          page,
+          per_page: MACHINE_CHATS_PER_PAGE,
+          archived,
+        }),
       // A failed Show more page waits for a click: disabled, no interval, focus or
       // invalidation refetches it, so the button never shows Loading on its own.
       enabled: (query: Query<PaginatedChats>) =>
@@ -161,10 +174,11 @@ export function useSidebarChatLists(
   workspaces: Workspace[],
   enabled: boolean = true,
   source: SidebarSourceFilter = 'all',
+  archived: boolean = false,
 ) {
   const queryClient = useQueryClient();
-  const pinnedQuery = useInfiniteChatsQuery({ pinned: true, enabled });
-  const localQuery = useInfiniteChatsQuery({ pinned: false, enabled });
+  const pinnedQuery = useInfiniteChatsQuery({ pinned: true, enabled: enabled && !archived });
+  const localQuery = useInfiniteChatsQuery({ pinned: false, archived, enabled });
   const { data: pinnedChatsData } = pinnedQuery;
   const {
     data: localChatsData,
@@ -197,16 +211,24 @@ export function useSidebarChatLists(
     fetchMoreLocal,
   ]);
   const remoteMachineIds = useRemoteMachineIds();
+  // An older machine ignores the archived parameter and would answer with its active chats.
+  const archiveMachineIds = useRemoteMachinesWithCapability('chat_archive', enabled && archived);
   const {
     sources: remoteSources,
     firstPages: remoteFirstPages,
     loadMore: loadMoreRemote,
     hasMoreThanFirstPage: hasMoreThanFirstRemotePage,
     showLess: showLessRemote,
-  } = useRemoteChatSources(remoteMachineIds, enabled, source);
+  } = useRemoteChatSources(
+    archived ? archiveMachineIds : remoteMachineIds,
+    enabled,
+    source,
+    archived,
+  );
   const remoteSourceList = useMemo(() => [...remoteSources.values()], [remoteSources]);
 
   const pinnedChats = useMemo(() => {
+    if (archived) return [];
     const localPinned = pinnedChatsData?.pages.flatMap((page) => page.items) ?? [];
     const remotePinned = remoteSourceList.flatMap((source) =>
       source.chats.filter((chat) => chat.pinned_at),
@@ -214,7 +236,7 @@ export function useSidebarChatLists(
     return [...localPinned, ...remotePinned].sort(
       (a, b) => Date.parse(b.pinned_at!) - Date.parse(a.pinned_at!),
     );
-  }, [pinnedChatsData?.pages, remoteSourceList]);
+  }, [archived, pinnedChatsData?.pages, remoteSourceList]);
 
   const recentChats = useMemo(() => {
     const local = localChatsData?.pages.flatMap((page) => page.items) ?? [];
@@ -252,7 +274,7 @@ export function useSidebarChatLists(
   const showLess = useCallback(() => {
     showLessRemote();
     setLocalPagesRequested(null);
-    const queryKey = infiniteChatsQueryKey({ pinned: false });
+    const queryKey = infiniteChatsQueryKey({ pinned: false, archived });
     queryClient.setQueryData<InfiniteData<PaginatedChats>>(
       queryKey,
       (data) =>
@@ -263,7 +285,7 @@ export function useSidebarChatLists(
     );
     // Cancels any in-flight page fetch that would re-append the trimmed pages.
     void queryClient.invalidateQueries({ queryKey, exact: true });
-  }, [queryClient, showLessRemote]);
+  }, [queryClient, showLessRemote, archived]);
 
   return {
     pinnedChats,

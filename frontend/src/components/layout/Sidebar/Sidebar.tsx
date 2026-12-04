@@ -127,7 +127,8 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   });
 
-  const chatLists = useSidebarChatLists(workspaces, true, filters.source);
+  const archivedView = filters.show === 'archived';
+  const chatLists = useSidebarChatLists(workspaces, true, filters.source, archivedView);
   const {
     pinnedChats,
     recentChats,
@@ -145,6 +146,10 @@ export function Sidebar({
     isLoading: isLoadingChannels,
     load: channelsLoad,
   } = useMachinesChannels(isAuthenticated);
+  const listedChannels = useMemo(
+    () => (archivedView ? [] : machineChannels),
+    [archivedView, machineChannels],
+  );
   const channelActions = useSidebarChannelActions({
     machineChannels,
     selectedChannelId,
@@ -164,7 +169,7 @@ export function Sidebar({
   });
 
   const hasAnyContent =
-    pinnedChats.length > 0 || recentChats.length > 0 || machineChannels.length > 0;
+    pinnedChats.length > 0 || recentChats.length > 0 || listedChannels.length > 0;
 
   // Status filters OR together (any selected badge state matches); source and
   // workspace AND with them. Ownership comes from the machine origin map (set at
@@ -246,8 +251,8 @@ export function Sidebar({
     [hasActiveFilters, recentChats, chatMatchesFilters],
   );
   const visibleChannels = useMemo(
-    () => (hasActiveFilters ? machineChannels.filter(channelMatchesFilters) : machineChannels),
-    [hasActiveFilters, machineChannels, channelMatchesFilters],
+    () => (hasActiveFilters ? listedChannels.filter(channelMatchesFilters) : listedChannels),
+    [hasActiveFilters, listedChannels, channelMatchesFilters],
   );
   const recentsFloor = chatLists.hasMore
     ? (recentChats[recentChats.length - 1]?.updated_at ?? null)
@@ -324,7 +329,7 @@ export function Sidebar({
           : [],
       ),
     );
-    const partition = partitionLinkedChannels(machineChannels, renderedChatMachines);
+    const partition = partitionLinkedChannels(listedChannels, renderedChatMachines);
     const topLevelIds = new Set(partition.topLevel.map(({ channel }) => channel.id));
     const isTopLevel = (thread: SidebarThread) =>
       thread.kind === 'chat' || topLevelIds.has(thread.channel.id);
@@ -333,7 +338,7 @@ export function Sidebar({
       recentRows: recentShown.filter(isTopLevel),
       linkedByParentId: partition.linkedByParentId,
     };
-  }, [merged, isPinnedCollapsed, isRecentsCollapsed, isOpenThread, machineChannels, chatOrigins]);
+  }, [merged, isPinnedCollapsed, isRecentsCollapsed, isOpenThread, listedChannels, chatOrigins]);
   // A selected nested channel opens its parent's child list, as a selected sub-thread does
   const selectedChannelParentId = [...linkedByParentId].find(([, linked]) =>
     linked.some(({ channel }) => channel.id === selectedChannelId),
@@ -460,7 +465,7 @@ export function Sidebar({
               recentsLoad={recentsLoad}
               channelsLoad={channelsLoad}
               hasAnyContent={hasAnyContent}
-              hasChannels={machineChannels.length > 0}
+              hasChannels={listedChannels.length > 0}
               hasPinned={merged.pinned.length > 0}
               hasRecents={merged.recents.length > 0}
               pinnedRows={pinnedRows}
