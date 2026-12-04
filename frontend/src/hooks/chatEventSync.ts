@@ -4,6 +4,7 @@ import {
   invalidateMachineChatLists,
   invalidateSubThreadListsContaining,
   patchChatInCache,
+  patchQueryData,
 } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
@@ -27,14 +28,18 @@ export interface ChatEventOrigin {
   claim: (event: ChatEvent) => boolean;
 }
 
-// A turn start unarchives the whole family on the server
+// A turn start unarchives the whole family on the server. Details only: list rows keep
+// their state until the invalidated lists refetch, so the Archived view stays consistent.
 function clearArchivedFamily(queryClient: QueryClient, rootId: string): void {
-  for (const [, data] of queryClient.getQueriesData<Chat | Chat[]>({
+  for (const [queryKey, data] of queryClient.getQueriesData<Chat | Chat[]>({
     queryKey: queryKeys.chatAll,
   })) {
     if (Array.isArray(data) || !data?.archived_at) continue;
     if (data.id === rootId || data.parent_chat_id === rootId) {
-      patchChatInCache(queryClient, data.id, (chat) => ({ ...chat, archived_at: null }));
+      patchQueryData(queryClient.getQueryCache().find<Chat>({ queryKey, exact: true }), (chat) => ({
+        ...chat,
+        archived_at: null,
+      }));
     }
   }
 }

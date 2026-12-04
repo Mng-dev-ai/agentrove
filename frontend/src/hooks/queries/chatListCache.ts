@@ -114,7 +114,7 @@ export async function applyCreatedChat(queryClient: QueryClient, newChat: Chat):
   queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(LOCAL_MACHINE_ID) });
 }
 
-function patchQueryData<T>(query: Query<T> | undefined, update: (data: T) => T): void {
+export function patchQueryData<T>(query: Query<T> | undefined, update: (data: T) => T): void {
   if (!query?.state.data) return;
   const prev = query.state.data;
   const next = replaceEqualDeep(prev, update(prev));

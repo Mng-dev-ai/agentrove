@@ -257,11 +257,18 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
       queryKeys.chat('parent'),
       makeChat('parent', { archived_at: '2024-01-02T00:00:00Z' }),
     );
+    const archivedPageKey = queryKeys.machine.chatsPage(origin.machineId, 1, true);
+    queryClient.setQueryData(archivedPageKey, {
+      items: [makeChat('parent', { archived_at: '2024-01-02T00:00:00Z' })],
+    });
     const source = await mount(origin);
 
     source.emit(streamStarted(chatId));
 
     expect(queryClient.getQueryData<Chat>(queryKeys.chat('parent'))?.archived_at).toBeNull();
+    expect(queryClient.getQueryData<{ items: Chat[] }>(archivedPageKey)?.items[0].archived_at).toBe(
+      '2024-01-02T00:00:00Z',
+    );
   });
 
   it('refetches its channel list on a created channel without opening a tab', async () => {
