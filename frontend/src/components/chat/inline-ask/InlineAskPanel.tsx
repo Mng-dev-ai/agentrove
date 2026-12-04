@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { Textarea } from '@/components/ui/primitives/Textarea/Textarea';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { useAskAboutCodeMutation } from '@/hooks/queries/useChatQueries';
+import { useChatMachineId } from '@/store/machineOrigin';
 import type { ComposerSelection } from '@/store/uiStore';
 import styles from './InlineAskPanel.module.scss';
 
@@ -32,6 +33,7 @@ export function InlineAskPanel({
   const [modelId, setModelId] = useState('');
   const effectiveModelId = modelId || defaultModelId;
   const askMutation = useAskAboutCodeMutation();
+  const machineId = useChatMachineId(chatId);
 
   const handleSubmit = () => {
     const trimmed = question.trim();
@@ -66,6 +68,7 @@ export function InlineAskPanel({
         <ModelSelector
           selectedModelId={effectiveModelId}
           onModelChange={setModelId}
+          machineId={machineId}
           dropdownPosition="bottom"
           dropdownAlign="right"
           compact={false}
