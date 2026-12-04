@@ -296,6 +296,14 @@ export const useArchiveChatMutation = createMutation<
     archived ? chatService.archiveChat(chatId) : chatService.unarchiveChat(chatId),
   (queryClient, updatedChat) => {
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
+    // The server archived or unarchived the sub-threads with their parent
+    for (const [queryKey, data] of queryClient.getQueriesData<Chat | Chat[]>({
+      queryKey: queryKeys.chatAll,
+    })) {
+      if (!Array.isArray(data) && data?.parent_chat_id === updatedChat.id) {
+        queryClient.setQueryData(queryKey, { ...data, archived_at: updatedChat.archived_at });
+      }
+    }
     void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
   },
 );

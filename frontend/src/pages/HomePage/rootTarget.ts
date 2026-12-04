@@ -4,7 +4,8 @@ import type { LastThread } from '@/types/ui.types';
 
 export type RootTarget = { kind: 'loading' } | { kind: 'thread'; path: string } | { kind: 'empty' };
 
-type ThreadStatus = 'exists' | 'pending' | 'gone';
+// archived: still reachable by link, so not evicted, but `/` doesn't reopen it
+type ThreadStatus = 'exists' | 'archived' | 'pending' | 'gone';
 
 interface RootTargetInput {
   lastThread: LastThread | null;
@@ -20,8 +21,12 @@ export const isNotFoundError = (error: unknown): boolean =>
 
 // Only a 404 means gone, and it outranks cached data. Any other error (a machine not yet
 // online, a 5xx) still opens the thread, whose page shows that state and recovers.
-export function recordedThreadStatus(query: { data: unknown; error: unknown }): ThreadStatus {
+export function recordedThreadStatus(query: {
+  data: object | undefined;
+  error: unknown;
+}): ThreadStatus {
   if (isNotFoundError(query.error)) return 'gone';
+  if (query.data && 'archived_at' in query.data && query.data.archived_at) return 'archived';
   return query.data || query.error ? 'exists' : 'pending';
 }
 

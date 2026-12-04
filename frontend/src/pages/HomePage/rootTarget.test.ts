@@ -104,4 +104,19 @@ describe('resolveRootTarget', () => {
       }),
     ).toEqual({ kind: 'thread', path: '/channels/newest-channel' });
   });
+
+  it('skips a recorded chat that is archived for the newest listed chat', () => {
+    expect(
+      resolveRootTarget({
+        lastThread: { kind: 'chat', id: 'archived-chat' },
+        lastThreadStatus: recordedThreadStatus({
+          data: { ...chat('archived-chat', '2026-07-04T10:00:00Z'), archived_at: '2026-07-04' },
+          error: null,
+        }),
+        chats,
+        channels,
+        isLoadingThreads: false,
+      }),
+    ).toEqual({ kind: 'thread', path: '/chat/gone-chat' });
+  });
 });

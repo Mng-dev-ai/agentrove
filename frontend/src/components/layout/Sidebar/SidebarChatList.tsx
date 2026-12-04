@@ -80,13 +80,21 @@ export function SidebarChatList({
     <LoadErrorState variant="inline" message="Couldn't load channels" load={channelsLoad} />
   );
 
+  const filterMenu = (
+    <SidebarFilterMenu
+      filters={filters}
+      onChange={onChangeFilters}
+      workspaceBadgeById={workspaceBadgeById}
+      machineOptions={machineOptions}
+    />
+  );
   const archivedView = filters.show === 'archived';
   if (isLoading && !hasAnyContent) return null;
   // The Archived view keeps the Recents header so its filter menu can switch back
   if (!hasAnyContent && !archivedView) {
     return (
       <div>
-        <SidebarSectionHeader title="Threads" />
+        <SidebarSectionHeader title="Threads">{filterMenu}</SidebarSectionHeader>
         {threadsLoad.loadFailed ? (
           <LoadErrorState variant="inline" message="Couldn't load threads" load={threadsLoad} />
         ) : (
@@ -122,12 +130,7 @@ export function SidebarChatList({
       {/* Header always renders so the filter menu stays reachable when filters empty the list. */}
       <div>
         <SidebarSectionHeader title="Recents" section="recents">
-          <SidebarFilterMenu
-            filters={filters}
-            onChange={onChangeFilters}
-            workspaceBadgeById={workspaceBadgeById}
-            machineOptions={machineOptions}
-          />
+          {filterMenu}
         </SidebarSectionHeader>
         {channelsError}
         {isRecentsCollapsed ? (
