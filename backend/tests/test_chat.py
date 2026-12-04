@@ -41,6 +41,7 @@ from tests.helpers import (
     create_chat_row,
     register_chat_turn,
     run_chat_turn,
+    wait_for_latest_assistant,
 )
 
 
@@ -807,6 +808,50 @@ async def test_starting_a_turn_unarchives_the_chat_family(
             parent["id"],
             sub_thread["id"],
         }
+
+
+async def test_send_now_on_a_queued_message_unarchives_the_chat_family(
+    client: AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+) -> None:
+    headers, workspace = auth_workspace
+    parent = await create_chat(client, headers, workspace, model_id="sonnet")
+    sub_thread = (
+        await client.post(
+            "/api/v1/chat/chats",
+            json={
+                "title": "Sub-thread",
+                "model_id": "sonnet",
+                "workspace_id": str(workspace.id),
+                "parent_chat_id": parent["id"],
+            },
+            headers=headers,
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/chat/chats/{parent['id']}", json={"archived": True}, headers=headers
+    )
+    queue_url = f"/api/v1/chat/chats/{parent['id']}/queue"
+    queued = await client.post(
+        queue_url,
+        data={"content": "back to work", "model_id": "sonnet"},
+        headers=headers,
+    )
+
+    send_now = await client.post(
+        f"{queue_url}/{queued.json()['id']}/send-now", headers=headers
+    )
+    await wait_for_latest_assistant(client, headers, parent["id"])
+    active_list = await client.get(
+        "/api/v1/chat/chats?include_sub_threads=true", headers=headers
+    )
+
+    assert send_now.status_code == 204
+    assert {item["id"] for item in active_list.json()["items"]} == {
+        parent["id"],
+        sub_thread["id"],
+    }
 
 
 async def test_mark_chat_viewed_and_update_preserve_read_state_across_bumps(

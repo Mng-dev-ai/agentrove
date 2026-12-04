@@ -3,7 +3,7 @@ import json
 import logging
 import math
 from collections.abc import AsyncIterator, Sequence
-from contextlib import AsyncExitStack, nullcontext
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from typing import Any, cast
 from uuid import UUID
@@ -574,21 +574,14 @@ class ChatService(BaseDbService[Chat]):
     async def update_chat(
         self, chat_id: UUID, chat_update: ChatUpdate, user: User
     ) -> Chat:
-        async with (
-            (
-                ChatStreamRuntime.chat_start_slot(str(chat_id))
-                if chat_update.archived
-                else nullcontext(True)
-            ) as reserved,
-            self.write_session() as db,
-        ):
+        async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
 
             if chat_update.title is not None:
                 chat.title = chat_update.title
 
             if chat_update.archived:
-                await self._archive_family(db, chat, reserved)
+                await self._archive_family(db, chat)
             elif chat_update.archived is False:
                 await db.execute(Chat.unarchive_family(chat.parent_chat_id or chat.id))
 
@@ -614,9 +607,7 @@ class ChatService(BaseDbService[Chat]):
 
             return chat
 
-    async def _archive_family(
-        self, db: AsyncSession, chat: Chat, reserved: bool
-    ) -> None:
+    async def _archive_family(self, db: AsyncSession, chat: Chat) -> None:
         if chat.parent_chat_id is not None:
             raise ChatException(
                 "Only a top-level chat can be archived",
@@ -632,17 +623,15 @@ class ChatService(BaseDbService[Chat]):
                 )
             ).scalars()
         )
-        # Sub-threads hold no start slot here; the write lock orders any
-        # later start after this commit, and that start unarchives the family.
-        if (
-            not reserved
-            or any(
-                ChatStreamRuntime.has_pending_start(str(sub_thread_id))
-                or ChatStreamRuntime.has_active_chat(str(sub_thread_id))
-                for sub_thread_id in sub_thread_ids
-            )
-            or await self._has_in_progress_turn([chat.id, *sub_thread_ids])
-        ):
+        family_ids = [chat.id, *sub_thread_ids]
+        # No start slot is held: the write lock orders any later start after this
+        # commit, and that start unarchives the family.
+        if any(
+            ChatStreamRuntime.has_pending_start(str(family_id))
+            or ChatStreamRuntime.has_pending_restore(str(family_id))
+            or ChatStreamRuntime.has_active_chat(str(family_id))
+            for family_id in family_ids
+        ) or await self._has_in_progress_turn(family_ids):
             raise ChatException(
                 "This chat can be archived when its turns finish",
                 error_code=ErrorCode.VALIDATION_ERROR,
@@ -654,7 +643,7 @@ class ChatService(BaseDbService[Chat]):
         await db.execute(
             update(Chat)
             .where(Chat.id.in_(sub_thread_ids))
-            .values(archived_at=now, updated_at=Chat.updated_at)
+            .values(archived_at=now, pinned_at=None, updated_at=Chat.updated_at)
         )
 
     async def _has_in_progress_turn(self, chat_ids: list[UUID]) -> bool:
