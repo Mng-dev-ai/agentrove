@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 
 import { createElement, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQuery, type QueryKey } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
+const { getChat, localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
+  getChat: vi.fn(),
   localSource: vi.fn(),
   localStreams: vi.fn(),
   machineSource: vi.fn(),
@@ -18,12 +25,14 @@ vi.mock('@/services/chatService', () => ({
       machineId === 'local' ? localSource() : machineSource(),
     getActiveStreams: (machineId: string) =>
       machineId === 'local' ? localStreams() : machineStreams(),
+    getChat: (chatId: string) => getChat(chatId),
   },
 }));
 
 import { useChatEvents } from './useChatEvents';
 import { useRemoteMachineSync } from './useRemoteMachineSync';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { chatQuery } from '@/hooks/queries/useChatQueries';
 import {
   assignChannelsToMachine,
   assignChatsToMachine,
@@ -48,6 +57,8 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
   channel_renamed: false,
   slash_commands_updated: false,
   pane_requested: false,
+  chat_archived: false,
+  chat_unarchived: false,
 };
 
 class FakeEventSource {
@@ -271,6 +282,67 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     );
   });
 
+  it.each(['chat_archived', 'chat_unarchived'] as const)(
+    'refetches its chat lists and the family details on %s',
+    async (kind) => {
+      const rootId = `root-${chatId}`;
+      getChat.mockImplementation(async (id: string) => makeChat(id, { title: 'server title' }));
+      seedLists(origin);
+      queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
+      queryClient.setQueryData(
+        queryKeys.chat(chatId),
+        makeChat(chatId, { parent_chat_id: rootId }),
+      );
+      queryClient.setQueryData(queryKeys.chat('unrelated'), makeChat('unrelated'));
+      const source = await mount(origin);
+
+      source.emit(JSON.stringify({ kind, chat_id: rootId }));
+
+      expect(isInvalidated(origin.chatsKey)).toBe(true);
+      await waitFor(() => {
+        for (const id of [rootId, chatId]) {
+          expect(queryClient.getQueryState(queryKeys.chat(id))).toMatchObject({
+            status: 'success',
+            fetchStatus: 'idle',
+            data: makeChat(id, { title: 'server title' }),
+          });
+        }
+      });
+      expect(getChat.mock.calls.map(([id]) => id).sort()).toEqual([chatId, rootId].sort());
+      expect(useUIStore.getState().chatTabs).toEqual([]);
+    },
+  );
+
+  it('ends on the later event when an unarchive overlaps the archive fetch', async () => {
+    const rootId = `root-${chatId}`;
+    const archived = makeChat(rootId, { archived_at: '2024-01-02T00:00:00Z' });
+    const responses: ((chat: Chat) => void)[] = [];
+    getChat.mockImplementation(() => new Promise<Chat>((resolve) => responses.push(resolve)));
+    seedLists(origin);
+    queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
+    const observer = new QueryObserver(queryClient, { ...chatQuery(rootId), staleTime: Infinity });
+    const statuses: string[] = [];
+    const unsubscribe = observer.subscribe((result) => statuses.push(result.status));
+    const source = await mount(origin);
+
+    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: rootId }));
+    await waitFor(() => expect(responses).toHaveLength(1));
+    source.emit(JSON.stringify({ kind: 'chat_unarchived', chat_id: rootId }));
+    await waitFor(() => expect(responses).toHaveLength(2));
+    responses[0](archived);
+    responses[1](makeChat(rootId));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.chat(rootId))).toMatchObject({
+        status: 'success',
+        fetchStatus: 'idle',
+        data: makeChat(rootId),
+      }),
+    );
+    expect(statuses.every((status) => status === 'success')).toBe(true);
+    unsubscribe();
+  });
+
   it('refetches its channel list on a created channel without opening a tab', async () => {
     seedLists(origin);
     queryClient.setQueryData(origin.channelsKey, []);
@@ -485,6 +557,10 @@ describe('backend chat event fixture', () => {
         break;
       case 'pane_requested':
         expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary']]);
+        break;
+      case 'chat_archived':
+      case 'chat_unarchived':
+        expect(isInvalidated(local.chatsKey)).toBe(true);
         break;
     }
   });

@@ -1,12 +1,17 @@
 import { useDraftField } from '@/hooks/useDraftField';
 import { Button } from '@/components/ui/primitives/Button/Button';
+import { Select } from '@/components/ui/primitives/Select/Select';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
 import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/SettingsCard';
 import type { ApiFieldKey, GeneralSecretFieldConfig } from '@/types/settings.types';
 import type { UserSettings } from '@/types/user.types';
 import { SecretInput } from '@/components/settings/inputs/SecretInput/SecretInput';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
+import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import styles from './GeneralSettingsTab.module.scss';
+
+const AUTO_ARCHIVE_IDLE_DAYS = [7, 14, 30, 90];
 
 interface GeneralSettingsTabProps {
   fields: GeneralSecretFieldConfig[];
@@ -17,6 +22,7 @@ interface GeneralSettingsTabProps {
   onDeleteAllChats: () => void;
   onAutoSteerQueuedMessagesChange: (enabled: boolean) => void;
   onTitleModelChange: (modelId: string) => void;
+  onAutoArchiveIdleDaysChange: (days: number | null) => void;
 }
 
 function SecretField({
@@ -60,7 +66,16 @@ export function GeneralSettingsTab({
   onDeleteAllChats,
   onAutoSteerQueuedMessagesChange,
   onTitleModelChange,
+  onAutoArchiveIdleDaysChange,
 }: GeneralSettingsTabProps) {
+  const canAutoArchive = useMachineCapability(LOCAL_MACHINE_ID, 'chat_auto_archive') === true;
+  const autoArchiveIdleDays = settings.auto_archive_idle_days ?? null;
+  // A value set through the API outside the presets still shows as itself
+  const autoArchiveOptions =
+    autoArchiveIdleDays === null || AUTO_ARCHIVE_IDLE_DAYS.includes(autoArchiveIdleDays)
+      ? AUTO_ARCHIVE_IDLE_DAYS
+      : [...AUTO_ARCHIVE_IDLE_DAYS, autoArchiveIdleDays].sort((a, b) => a - b);
+
   return (
     <div className={styles.general}>
       <h2 className={styles['page-title']}>General</h2>
@@ -97,6 +112,30 @@ export function GeneralSettingsTab({
             dropdownAlign="right"
           />
         </SettingRow>
+        {canAutoArchive && (
+          <SettingRow
+            title="Auto-archive idle chats"
+            desc="Move chats with no activity for this long to Archived. Pinned, unread and running chats are kept. A new message brings a chat back."
+          >
+            <div className={styles['auto-archive-select']}>
+              <Select
+                value={autoArchiveIdleDays ?? ''}
+                onChange={(e) =>
+                  onAutoArchiveIdleDaysChange(e.target.value ? Number(e.target.value) : null)
+                }
+                aria-label="Auto-archive idle chats"
+                className={styles['auto-archive-select-input']}
+              >
+                <option value="">Off</option>
+                {autoArchiveOptions.map((days) => (
+                  <option key={days} value={days}>
+                    {days === 1 ? '1 day' : `${days} days`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </SettingRow>
+        )}
       </SectionCard>
 
       <SectionCard title="Data Management">

@@ -42,6 +42,8 @@ export const CHAT_EVENT_KEYS = {
   channel_renamed: { kind: true, channel_id: true, name: true },
   slash_commands_updated: { kind: true, workspace_id: true, agent_kind: true },
   pane_requested: { kind: true, chat_id: true, channel_id: true, view: true },
+  chat_archived: { kind: true, chat_id: true },
+  chat_unarchived: { kind: true, chat_id: true },
 } satisfies { [K in ChatEvent['kind']]: Record<keyof Extract<ChatEvent, { kind: K }>, true> };
 
 export const CHANNEL_ACTIVITY_NOTICES = { asked: true, completed: true } satisfies Partial<

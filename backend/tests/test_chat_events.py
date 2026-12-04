@@ -197,5 +197,25 @@ async def test_pane_requested_publishes_the_fixture_entry(
     assert published.raw == [json.dumps(entry)]
 
 
+async def test_chat_archived_publishes_the_fixture_entry(
+    published: PublishedEvents,
+) -> None:
+    entry = event_of("chat_archived")
+
+    await ChatEventPublisher.publish_chat_archived(uuid4(), UUID(entry["chat_id"]))
+
+    assert published.raw == [json.dumps(entry)]
+
+
+async def test_chat_unarchived_publishes_the_fixture_entry(
+    published: PublishedEvents,
+) -> None:
+    entry = event_of("chat_unarchived")
+
+    await ChatEventPublisher.publish_chat_unarchived(uuid4(), UUID(entry["chat_id"]))
+
+    assert published.raw == [json.dumps(entry)]
+
+
 def test_fixture_covers_every_chat_event_kind() -> None:
     assert {entry["kind"] for entry in CHAT_EVENTS} == EVENT_TYPES.keys()

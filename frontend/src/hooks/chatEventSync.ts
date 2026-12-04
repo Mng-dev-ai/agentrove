@@ -7,6 +7,7 @@ import {
   patchQueryData,
 } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { chatQuery } from '@/hooks/queries/useChatQueries';
 import { insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { useStreamStore } from '@/store/streamStore';
@@ -82,6 +83,24 @@ function applyChatEvent(
     void queryClient.invalidateQueries({
       queryKey: queryKeys.machine.workspaceResources(origin.machineId, parsed.workspace_id),
     });
+    return;
+  }
+
+  if (parsed.kind === 'chat_archived' || parsed.kind === 'chat_unarchived') {
+    void invalidateMachineChatLists(queryClient, origin.machineId);
+    // Through chatQuery: mutation-seeded details have no queryFn, and the home redirect
+    // reads unobserved ones
+    for (const [, data] of queryClient.getQueriesData<Chat | Chat[]>({
+      queryKey: queryKeys.chatAll,
+    })) {
+      if (Array.isArray(data) || !data) continue;
+      if (data.id === parsed.chat_id || data.parent_chat_id === parsed.chat_id) {
+        // A fetch still in flight from an earlier event would be joined, not replaced
+        void queryClient
+          .cancelQueries({ queryKey: queryKeys.chat(data.id), exact: true })
+          .then(() => queryClient.prefetchQuery({ ...chatQuery(data.id), staleTime: 0 }));
+      }
+    }
     return;
   }
 

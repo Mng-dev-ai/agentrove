@@ -30,3 +30,14 @@
   margin-top: var(--space-0-5);
   color: var(--theme-text-secondary);
 }
+
+.auto-archive-select {
+  flex-shrink: 0;
+  width: var(--space-32);
+}
+
+.auto-archive-select-input {
+  @include type.type-default;
+  height: var(--space-8);
+  padding-block: var(--space-1-5);
+}
