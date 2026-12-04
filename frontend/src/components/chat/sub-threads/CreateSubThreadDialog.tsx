@@ -172,7 +172,9 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
             <ModelSelector
               selectedModelId={selectedModelId}
               onModelChange={setSelectedModelId}
-              dropdownPosition="bottom"
+              // Persona, the mode row and the message below always leave this much room above the footer
+              dropdownMaxHeight="var(--space-72)"
+              dropdownPosition="auto"
               compact={false}
               variant="field"
             />
