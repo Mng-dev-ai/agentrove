@@ -20,6 +20,7 @@ export interface ModelSelectorProps {
   selectedModelId: string;
   onModelChange: (modelId: string) => void;
   dropdownPosition?: DropdownPosition;
+  dropdownMaxHeight?: string;
   disabled?: boolean;
   compact?: boolean;
   variant?: 'default' | 'text' | 'field' | 'pill';
@@ -39,6 +40,7 @@ export const ModelSelector = memo(function ModelSelector({
   selectedModelId,
   onModelChange,
   dropdownPosition = 'bottom',
+  dropdownMaxHeight,
   dropdownAlign,
   disabled = false,
   compact = true,
@@ -148,6 +150,7 @@ export const ModelSelector = memo(function ModelSelector({
       // Wide enough for the agents hint on one line
       width={agents ? '18rem' : '16rem'}
       dropdownPosition={dropdownPosition}
+      maxHeight={dropdownMaxHeight}
       disabled={disabled}
       compact={compact}
       searchable

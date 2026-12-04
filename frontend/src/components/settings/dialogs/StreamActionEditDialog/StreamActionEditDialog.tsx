@@ -114,7 +114,9 @@ export function StreamActionEditDialog({
             <ModelSelector
               selectedModelId={action.model_id}
               onModelChange={(modelId) => onActionChange('model_id', modelId)}
-              dropdownPosition="bottom"
+              // Persona, the mode row and Command below always leave this much room above the footer
+              dropdownMaxHeight="var(--space-72)"
+              dropdownPosition="auto"
               compact={false}
               variant="field"
               machineId={action.machineId}

@@ -16,6 +16,7 @@ import { usePanelFit, usePanelInlineShift } from '@/hooks/usePanelFit';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useIsSplitMode } from '@/hooks/useIsSplitMode';
 import { Button } from '@/components/ui/primitives/Button/Button';
+import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { SelectItem } from '@/components/ui/primitives/SelectItem/SelectItem';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { fuzzySearch } from '@/utils/fuzzySearch';
@@ -50,6 +51,8 @@ export interface DropdownProps<T> {
   triggerIcon?: ReactNode;
   // CSS width for the panel (e.g. '10rem'), not a class name
   width?: string;
+  // CSS max-height for the panel; the option list scrolls within it
+  maxHeight?: string;
   itemClassName?: string;
   dropdownPosition?: DropdownPosition;
   disabled?: boolean;
@@ -61,6 +64,9 @@ export interface DropdownProps<T> {
   selectionStyle?: 'check' | 'accent' | 'background';
   renderHeader?: () => ReactNode;
   renderFooter?: () => ReactNode;
+  // Popover only: called while the list's end is in view, until isLoadingMore turns true
+  onEndReached?: () => void;
+  isLoadingMore?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
   // 'pill' is the New thread modal's footer control (icon always shown, no chevron);
   // 'field' is a full-width bordered control matching Select in forms.
@@ -162,6 +168,8 @@ type DropdownOptionsProps<T> = Pick<
   | 'selectionStyle'
   | 'renderHeader'
   | 'renderFooter'
+  | 'onEndReached'
+  | 'isLoadingMore'
   | 'onItemHighlight'
 > & {
   onPick: (item: T) => void;
@@ -180,11 +188,15 @@ function DropdownOptions<T>({
   selectionStyle = 'check',
   renderHeader,
   renderFooter,
+  onEndReached,
+  isLoadingMore = false,
   onItemHighlight,
   onPick,
 }: DropdownOptionsProps<T>) {
   const [searchQuery, setSearchQuery] = useState('');
   const isMobile = useIsMobile();
+  const itemsRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
   // An empty query lets Escape through to useDropdown, which closes the panel.
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -197,6 +209,20 @@ function DropdownOptions<T>({
   };
 
   const displayItems = normalizeToGrouped(items, searchQuery);
+
+  // A new observer reports the current intersection at once, so recreating it after each
+  // page keeps loading while the end stays in view (short pages, a narrow filter).
+  useEffect(() => {
+    if (!onEndReached || isLoadingMore || !itemsRef.current || !endRef.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) onEndReached();
+      },
+      { root: itemsRef.current, rootMargin: '0px 0px 25% 0px' },
+    );
+    observer.observe(endRef.current);
+    return () => observer.disconnect();
+  }, [onEndReached, isLoadingMore, displayItems.length]);
 
   return (
     <>
@@ -226,7 +252,7 @@ function DropdownOptions<T>({
           )}
         </div>
       )}
-      <div className={styles.items}>
+      <div ref={itemsRef} className={styles.items}>
         {displayItems.map((entry, index) => {
           if (entry.type === 'divider') {
             return <div key={`divider-${index}`} role="separator" className={styles.divider} />;
@@ -291,6 +317,13 @@ function DropdownOptions<T>({
             </SelectItem>
           );
         })}
+        {isLoadingMore && (
+          <div role="status" className={styles['items-loading']}>
+            <Spinner size="xs" />
+            Loading…
+          </div>
+        )}
+        {onEndReached && <div ref={endRef} />}
       </div>
       {renderFooter?.()}
     </>
@@ -308,6 +341,7 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
     triggerIcon,
     keepOpenOnSelect = false,
     width = '10rem',
+    maxHeight,
     dropdownPosition = 'bottom',
     disabled = false,
     compact = false,
@@ -322,6 +356,8 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
   const fit = usePanelFit(dropdownRef, panelRef, isOpen && !disabled, dropdownPosition === 'auto');
   const panelTransform = usePanelInlineShift(panelRef, isOpen && !disabled);
   const panelSide = dropdownPosition === 'auto' ? (fit?.side ?? 'bottom') : dropdownPosition;
+  // usePanelFit measures the panel under maxHeight, so its cap is always the tighter one
+  const panelMaxHeight = fit?.maxHeight ?? maxHeight;
   const isSplitMode = useIsSplitMode();
 
   useEffect(() => {
@@ -391,14 +427,14 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
           role="listbox"
           style={{
             width,
-            maxHeight: fit?.maxHeight,
+            maxHeight: panelMaxHeight,
             transform: panelTransform,
           }}
           className={clsx(
             styles.panel,
             styles[`panel--${panelSide}`],
             styles[`panel--${dropdownAlign}`],
-            fit?.maxHeight !== undefined && styles['panel--capped'],
+            panelMaxHeight !== undefined && styles['panel--capped'],
           )}
         >
           <DropdownOptions
@@ -422,6 +458,7 @@ const Dropdown = memo(function Dropdown<T>(props: DropdownProps<T>) {
       <DropdownOptions
         {...props}
         selectionStyle="check"
+        onEndReached={undefined}
         onPick={(item) => {
           onSelect(item);
           onInlineSelect();

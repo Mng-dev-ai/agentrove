@@ -89,9 +89,11 @@
   min-width: 0;
 }
 
+// LoadErrorState's inline row pads only its bottom
 .picker-footer {
-  border-top: 1px solid var(--theme-border);
-  padding: var(--space-1);
+  display: flex;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2) 0;
 }
 
 .num-input {
