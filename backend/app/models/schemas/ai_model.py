@@ -22,3 +22,8 @@ class AIModelResponse(BaseModel):
     supports_usage_updates: bool = False
     # Mode the MCP server gives the chats, members and automations it creates.
     unattended_permission_mode: PermissionMode
+    # False when the user turned off this model's agent kind or OpenCode provider.
+    enabled: bool = True
+    # The agent kind, or "opencode:<provider>" for OpenCode models.
+    provider: str
+    provider_label: str | None = None

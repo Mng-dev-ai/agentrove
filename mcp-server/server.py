@@ -216,8 +216,9 @@ async def list_models(
     tiers the model accepts for send_message's thinking_mode, ordered lowest to highest
     (empty when the model has no reasoning dial). An explicit tier the model doesn't
     support fails the turn, so pick thinking_mode from these.
-    Pass a model_id as `model_id` to send_message to use it; otherwise a Claude model is
-    used. An instance can expose many models, so filter by agent_kind to narrow the list.
+    Pass a model_id as `model_id` to send_message to use it; otherwise the first enabled
+    model, Claude first, is used. An instance can expose many models, so filter by
+    agent_kind to narrow the list.
     """
     client, _ = _session()
     models = await client.list_models(agent_kind)
@@ -708,11 +709,11 @@ async def send_message(
 ) -> dict[str, Any]:
     """Send a prompt to AgentRove and start the agent turn.
 
-    Omit chat_id to create a new chat first (auto-resolving the workspace and a Claude
-    model unless given, titled from `title` or the prompt) and send the prompt to it;
-    pass chat_id to continue an existing chat. Set parent_chat_id (when creating) to make
-    the new chat a sub-thread of that parent — it inherits the parent's workspace, and the
-    parent must be a top-level chat (sub-threads can't nest).
+    Omit chat_id to create a new chat first (auto-resolving the workspace and the first
+    enabled model, Claude first, unless given, titled from `title` or the prompt) and
+    send the prompt to it; pass chat_id to continue an existing chat. Set parent_chat_id
+    (when creating) to make the new chat a sub-thread of that parent — it inherits the
+    parent's workspace, and the parent must be a top-level chat (sub-threads can't nest).
 
     Per-turn options: thinking_mode sets reasoning effort (a tier the chosen model
     doesn't support fails the turn; pick one from list_models' thinking_modes);
@@ -1188,8 +1189,8 @@ async def create_automation(
     name like "America/New_York"). run_at is an ISO 8601 time that must be in the
     future: with an offset it is that instant, without one it is wall-clock time in
     `timezone`. A one-time automation runs once and is then deleted; if its run fails
-    to start it stays, paused. Omit model_id to use
-    a Claude model and workspace_id to use the most recently active workspace. Per-run
+    to start it stays, paused. Omit model_id to use the first enabled model, Claude
+    first, and workspace_id to use the most recently active workspace. Per-run
     options (thinking_mode, worktree, persona) match send_message. Set
     enabled=false to create it paused.
 

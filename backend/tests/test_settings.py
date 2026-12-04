@@ -162,6 +162,25 @@ async def test_patch_settings_normalizes_string_json_lists(
     assert body["personas"] == []
 
 
+async def test_patch_settings_dedupes_and_keeps_disabled_providers(
+    client: AsyncClient,
+    headers: dict[str, str],
+) -> None:
+    response = await client.patch(
+        "/api/v1/settings/",
+        json={"disabled_providers": ["grok", "opencode:gone", "grok"]},
+        headers=headers,
+    )
+    assert response.json()["disabled_providers"] == ["grok", "opencode:gone"]
+
+    response = await client.patch(
+        "/api/v1/settings/",
+        json={"custom_instructions": "Unrelated."},
+        headers=headers,
+    )
+    assert response.json()["disabled_providers"] == ["grok", "opencode:gone"]
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -169,6 +188,8 @@ async def test_patch_settings_normalizes_string_json_lists(
         {"title_model_id": "not-a-registered-model"},
         {"auto_archive_idle_days": 0},
         {"auto_archive_idle_days": 366},
+        {"disabled_providers": ["OpenCode:x"]},
+        {"disabled_providers": [f"provider-{i}" for i in range(65)]},
     ],
 )
 async def test_patch_settings_rejects_invalid_values(
