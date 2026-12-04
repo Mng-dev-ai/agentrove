@@ -37,7 +37,7 @@ from app.models.schemas.auth import (
 )
 from app.services.device_revocation import DeviceRevocationService
 from app.services.email import email_service
-from app.services.exceptions import AuthException
+from app.services.exceptions import AuthException, ErrorCode
 from app.services.instance import get_instance_id
 from app.services.pairing import PairingService
 from app.services.refresh_token import RefreshTokenService
@@ -71,9 +71,10 @@ async def login(
         )
 
     if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified:
-        raise HTTPException(
+        raise AuthException(
+            "Please verify your email before logging in",
+            error_code=ErrorCode.EMAIL_NOT_VERIFIED,
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please verify your email before logging in",
         )
 
     strategy = get_jwt_strategy(db)

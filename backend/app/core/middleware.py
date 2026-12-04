@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security.utils import get_authorization_scheme_param
+from fastapi_users.router.common import ErrorCode as FastAPIUsersErrorCode
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.errors import ServerErrorMiddleware
@@ -195,12 +196,15 @@ async def _http_exception_handler(
     request: Request, exc: StarletteHTTPException
 ) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
+    is_fastapi_users_code = (
+        isinstance(exc.detail, str) and exc.detail in FastAPIUsersErrorCode
+    )
 
     return JSONResponse(
         status_code=exc.status_code,
         content={
             "detail": exc.detail,
-            "error_code": "HTTP_ERROR",
+            "error_code": exc.detail if is_fastapi_users_code else "HTTP_ERROR",
             "message": exc.detail,
             "details": {},
             "request_id": request_id,
