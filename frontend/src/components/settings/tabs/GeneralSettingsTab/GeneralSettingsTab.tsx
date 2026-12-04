@@ -124,6 +124,7 @@ export function GeneralSettingsTab({
                   onAutoArchiveIdleDaysChange(e.target.value ? Number(e.target.value) : null)
                 }
                 aria-label="Auto-archive idle chats"
+                className={styles['auto-archive-select-input']}
               >
                 <option value="">Off</option>
                 {autoArchiveOptions.map((days) => (

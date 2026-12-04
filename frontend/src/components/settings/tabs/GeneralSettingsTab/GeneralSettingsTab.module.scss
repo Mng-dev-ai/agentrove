@@ -33,5 +33,11 @@
 
 .auto-archive-select {
   flex-shrink: 0;
-  width: calc(var(--space-10) * 3);
+  width: var(--space-32);
+}
+
+.auto-archive-select-input {
+  @include type.type-default;
+  height: var(--space-8);
+  padding-block: var(--space-1-5);
 }
