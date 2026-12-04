@@ -51,6 +51,8 @@ export interface DropdownProps<T> {
   triggerIcon?: ReactNode;
   // CSS width for the panel (e.g. '10rem'), not a class name
   width?: string;
+  // CSS max-height for the panel; the option list scrolls within it
+  maxHeight?: string;
   itemClassName?: string;
   dropdownPosition?: DropdownPosition;
   disabled?: boolean;
@@ -339,6 +341,7 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
     triggerIcon,
     keepOpenOnSelect = false,
     width = '10rem',
+    maxHeight,
     dropdownPosition = 'bottom',
     disabled = false,
     compact = false,
@@ -353,6 +356,8 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
   const fit = usePanelFit(dropdownRef, panelRef, isOpen && !disabled, dropdownPosition === 'auto');
   const panelTransform = usePanelInlineShift(panelRef, isOpen && !disabled);
   const panelSide = dropdownPosition === 'auto' ? (fit?.side ?? 'bottom') : dropdownPosition;
+  // usePanelFit measures the panel under maxHeight, so its cap is always the tighter one
+  const panelMaxHeight = fit?.maxHeight ?? maxHeight;
   const isSplitMode = useIsSplitMode();
 
   useEffect(() => {
@@ -422,14 +427,14 @@ function DropdownPopover<T>(props: DropdownProps<T>) {
           role="listbox"
           style={{
             width,
-            maxHeight: fit?.maxHeight,
+            maxHeight: panelMaxHeight,
             transform: panelTransform,
           }}
           className={clsx(
             styles.panel,
             styles[`panel--${panelSide}`],
             styles[`panel--${dropdownAlign}`],
-            fit?.maxHeight !== undefined && styles['panel--capped'],
+            panelMaxHeight !== undefined && styles['panel--capped'],
           )}
         >
           <DropdownOptions

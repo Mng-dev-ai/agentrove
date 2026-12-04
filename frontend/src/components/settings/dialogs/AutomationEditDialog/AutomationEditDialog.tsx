@@ -285,7 +285,9 @@ export function AutomationEditDialog({
                       disabled={targetQuery.isLoading || targetLoad.loadFailed}
                       triggerVariant="field"
                       width="100%"
-                      dropdownPosition="bottom"
+                      // Schedule and Prompt below always leave this much room above the footer
+                      maxHeight="var(--space-64)"
+                      dropdownPosition="auto"
                       searchable={targetOptions.length >= 6}
                       searchPlaceholder="Filter..."
                       selectionStyle="background"
@@ -350,7 +352,9 @@ export function AutomationEditDialog({
                   onModelChange={(modelId) =>
                     onAgentsChange([patchGroupMember(firstAgent, { modelId })])
                   }
-                  dropdownPosition="bottom"
+                  // Schedule and Prompt below always leave this much room above the footer
+                  dropdownMaxHeight="var(--space-80)"
+                  dropdownPosition="auto"
                   compact={false}
                   variant="field"
                   agents={{
