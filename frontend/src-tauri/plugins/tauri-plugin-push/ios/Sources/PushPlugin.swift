@@ -165,3 +165,5 @@ class PushPlugin: Plugin, UNUserNotificationCenterDelegate {
 func initPlugin() -> Plugin {
   return PushPlugin()
 }
+
+let proofBreak: Int = "swift"
