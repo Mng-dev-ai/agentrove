@@ -79,6 +79,7 @@ frontend/src-tauri/bin/
 frontend/src-tauri/gen/schemas/
 frontend/src-tauri/icons/android/
 frontend/src-tauri/icons/ios/
+frontend/src-tauri/plugins/tauri-plugin-push/.tauri/
 frontend/backend-sidecar/
 backend/desktop/.venv-build/
 backend/desktop/.pyinstaller/
