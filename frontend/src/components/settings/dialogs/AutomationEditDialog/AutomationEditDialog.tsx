@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Persona } from '@/types/user.types';
 import type { AutomationForm, AutomationTarget } from '@/types/automation.types';
-import { Button } from '@/components/ui/primitives/Button/Button';
 import { Dropdown } from '@/components/ui/primitives/Dropdown/Dropdown';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Label } from '@/components/ui/primitives/Label/Label';
@@ -289,20 +288,27 @@ export function AutomationEditDialog({
                       dropdownPosition="bottom"
                       searchable={targetOptions.length >= 6}
                       searchPlaceholder="Filter..."
+                      selectionStyle="background"
                       ariaLabel={deliverTo === 'chat' ? 'Chat' : 'Channel'}
+                      onEndReached={
+                        moreTargets && !chatsQuery.isFetchNextPageError
+                          ? chatsQuery.fetchNextPage
+                          : undefined
+                      }
+                      isLoadingMore={chatsQuery.isFetchingNextPage}
                       renderFooter={
-                        moreTargets
+                        moreTargets && chatsQuery.isFetchNextPageError
                           ? () => (
                               <div className={styles['picker-footer']}>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  isLoading={chatsQuery.isFetchingNextPage}
-                                  onClick={() => void chatsQuery.fetchNextPage()}
-                                >
-                                  Load more
-                                </Button>
+                                <LoadErrorState
+                                  variant="inline"
+                                  message="Couldn't load more chats."
+                                  load={{
+                                    loadFailed: true,
+                                    isRetrying: chatsQuery.isFetchingNextPage,
+                                    retry: chatsQuery.fetchNextPage,
+                                  }}
+                                />
                               </div>
                             )
                           : undefined
