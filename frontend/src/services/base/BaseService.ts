@@ -84,13 +84,14 @@ function handleServiceError(error: unknown): ServiceError {
   }
 
   if (error instanceof Error) {
-    const { status, code, details } = error as Partial<ApiResponseError>;
+    const { status, details } = error as Partial<ApiResponseError>;
+    const { code } = error as { code?: unknown };
 
     if (status === 401) {
       return new AuthenticationError();
     }
 
-    const resolvedCode = errorCode(code, error.message);
+    const resolvedCode = errorCode(typeof code === 'string' ? code : undefined, error.message);
     return new ServiceError(
       displayMessage(resolvedCode, error.message),
       resolvedCode,

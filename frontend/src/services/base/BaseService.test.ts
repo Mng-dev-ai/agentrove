@@ -49,6 +49,26 @@ describe('serviceCall', () => {
     });
   });
 
+  it('maps an older backend code sent as the message', async () => {
+    const error = Object.assign(new Error('RESET_PASSWORD_BAD_TOKEN'), {
+      status: 400,
+      code: 'HTTP_ERROR',
+    });
+
+    await expect(serviceCall(() => Promise.reject(error))).rejects.toMatchObject({
+      message: 'Invalid or expired reset token',
+      code: 'RESET_PASSWORD_BAD_TOKEN',
+    });
+  });
+
+  it('ignores the numeric code of a DOMException', async () => {
+    const error = new DOMException('Aborted', 'AbortError');
+
+    await expect(serviceCall(() => Promise.reject(error))).rejects.toMatchObject({
+      code: 'API_ERROR',
+    });
+  });
+
   it('turns a 401 into AuthenticationError', async () => {
     const error = Object.assign(new Error('Not authenticated'), {
       status: 401,
