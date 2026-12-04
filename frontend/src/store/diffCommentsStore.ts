@@ -22,6 +22,7 @@ interface DiffCommentsState {
   updateComment: (scopeKey: string, id: string, body: string) => void;
   removeComment: (scopeKey: string, id: string) => void;
   clearScope: (scopeKey: string) => void;
+  forgetSandbox: (sandboxId: string) => void;
 }
 
 function withScope(
@@ -69,6 +70,15 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
       clearScope: (scopeKey) =>
         set((state) => ({
           ...withScope(state.commentsByScope, scopeKey, []),
+          editingCommentId: null,
+        })),
+      forgetSandbox: (sandboxId) =>
+        set((state) => ({
+          commentsByScope: Object.fromEntries(
+            Object.entries(state.commentsByScope).filter(
+              ([scopeKey]) => !scopeKey.startsWith(`${sandboxId}\0`),
+            ),
+          ),
           editingCommentId: null,
         })),
     }),

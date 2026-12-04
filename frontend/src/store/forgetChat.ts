@@ -1,21 +1,33 @@
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
+import { useDiffCommentsStore } from '@/store/diffCommentsStore';
+import { useDiffReviewStore } from '@/store/diffReviewStore';
 import {
   channelMachineId,
   chatMachineId,
+  forgetChannelOrigin,
   forgetChatOrigins,
+  forgetSandboxOrigin,
   sandboxMachineId,
 } from '@/store/machineOrigin';
-import { useMessageQueueStore } from '@/store/messageQueueStore';
+import { useChannelQueueStore, useMessageQueueStore } from '@/store/messageQueueStore';
 import { useModelStore } from '@/store/modelStore';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { LANDING_TERMINAL_SCOPE_PREFIX } from '@/utils/terminal';
 
-interface SurvivingChannel {
+interface ChannelChats {
   id: string;
   anchor_chat_id: string;
   members: { chat_id: string }[];
   former_members?: { chat_id: string }[];
+}
+
+function channelChatIds(channel: ChannelChats): string[] {
+  return [
+    channel.id,
+    channel.anchor_chat_id,
+    ...[...channel.members, ...(channel.former_members ?? [])].map((member) => member.chat_id),
+  ];
 }
 
 function forgetChats(isForgotten: (chatId: string) => boolean): void {
@@ -41,16 +53,27 @@ export function forgetChat(chatId: string): void {
 }
 
 // A machine wipe keeps channels and their member chats.
-export function forgetChatsForMachine(
-  machineId: string,
-  survivingChannels: SurvivingChannel[],
-): void {
-  const survivingIds = new Set(
-    survivingChannels.flatMap((channel) => [
-      channel.id,
-      channel.anchor_chat_id,
-      ...[...channel.members, ...(channel.former_members ?? [])].map((member) => member.chat_id),
-    ]),
-  );
+export function forgetChatsForMachine(machineId: string, survivingChannels: ChannelChats[]): void {
+  const survivingIds = new Set(survivingChannels.flatMap(channelChatIds));
   forgetChats((id) => !survivingIds.has(id) && ownerMachineId(id) === machineId);
+}
+
+// The server deletes every chat, channel and worktree of the workspace with its sandbox.
+export function forgetWorkspace(
+  sandboxId: string,
+  chatIds: Iterable<string>,
+  channels: ChannelChats[],
+): void {
+  const channelIds = new Set(channels.map((channel) => channel.id));
+  const forgottenIds = new Set([
+    ...chatIds,
+    ...channels.flatMap(channelChatIds),
+    `${LANDING_TERMINAL_SCOPE_PREFIX}${sandboxId}`,
+  ]);
+  forgetChats((id) => forgottenIds.has(id));
+  useChannelQueueStore.getState().cleanupChats((id) => channelIds.has(id));
+  for (const channelId of channelIds) forgetChannelOrigin(channelId);
+  useDiffReviewStore.getState().forgetSandbox(sandboxId);
+  useDiffCommentsStore.getState().forgetSandbox(sandboxId);
+  forgetSandboxOrigin(sandboxId);
 }

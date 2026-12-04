@@ -51,19 +51,26 @@ vi.mock('@/services/workspaceService', () => ({
 
 function seededClient(): QueryClient {
   const queryClient = new QueryClient();
-  for (const key of Object.values(KEYS)) queryClient.setQueryData(key, {});
+  for (const key of Object.values(KEYS)) {
+    queryClient.setQueryData(key, key[0] === 'channels' ? [] : { items: [] });
+  }
   queryClient.setQueryData(queryKeys.chat('chat-in'), {
     id: 'chat-in',
     workspace_id: WORKSPACE_ID,
+    sandbox_id: 'sandbox-in',
   });
   queryClient.setQueryData(queryKeys.chat('chat-out'), { id: 'chat-out', workspace_id: 'ws-2' });
   queryClient.setQueryData(queryKeys.channel('channel-in'), {
     id: 'channel-in',
     workspace_id: WORKSPACE_ID,
+    anchor_chat_id: 'chat-in',
+    members: [],
   });
   queryClient.setQueryData(queryKeys.channel('channel-out'), {
     id: 'channel-out',
     workspace_id: 'ws-2',
+    anchor_chat_id: 'chat-out',
+    members: [],
   });
   for (const chatId of ['chat-in', 'chat-out']) {
     queryClient.setQueryData(queryKeys.messages(chatId), {});

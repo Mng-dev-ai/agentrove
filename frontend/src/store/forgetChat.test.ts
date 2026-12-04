@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CHAT_SETTINGS_KEY, useChatSettingsStore } from '@/store/chatSettingsStore';
-import { forgetChat, forgetChatsForMachine } from '@/store/forgetChat';
+import { useDiffCommentsStore, type DiffComment } from '@/store/diffCommentsStore';
+import { useDiffReviewStore } from '@/store/diffReviewStore';
+import { forgetChat, forgetChatsForMachine, forgetWorkspace } from '@/store/forgetChat';
 import {
+  assignChannelsToMachine,
   assignChatsToMachine,
+  assignSandboxesToMachine,
+  channelMachineId,
   chatMachineId,
   claimRemovedMachineOrigins,
   forgetChatOrigins,
   recordRemovedMachine,
+  sandboxMachineId,
 } from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
+import { useChannelQueueStore, useMessageQueueStore } from '@/store/messageQueueStore';
 import { DEFAULT_MODEL_KEY, useModelStore } from '@/store/modelStore';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -171,5 +178,76 @@ describe('forgetChatsForMachine', () => {
     expect(chatMachineId('chat-remote')).toBe(REMOTE_ID);
     expect(persisted('machine-chat-origins')).not.toContain('chat-local');
     expect(persisted('machine-chat-origins')).toContain('chat-member');
+  });
+});
+
+describe('forgetWorkspace', () => {
+  it("removes the workspace's chat, channel and sandbox state and keeps another workspace's", () => {
+    const workspaces = ['gone', 'kept'].map((name) => ({
+      sandboxId: `sandbox-${name}`,
+      chatId: `chat-${name}`,
+      channel: {
+        id: `channel-${name}`,
+        anchor_chat_id: `anchor-${name}`,
+        members: [{ chat_id: `member-${name}` }],
+        former_members: [{ chat_id: `former-${name}` }],
+      },
+      perChatIds: [
+        `chat-${name}`,
+        `channel-${name}`,
+        `anchor-${name}`,
+        `member-${name}`,
+        `former-${name}`,
+      ],
+      scopeKey: `sandbox-${name}\0/repo\0working`,
+      landingKey: terminalStorageKey(`landing-sandbox-${name}`, 'main'),
+    }));
+    const queued = [
+      { id: 'q', key: 'q', content: 'x', queuedAt: 0, synced: true, sendingNow: false },
+    ];
+    const comment: DiffComment = {
+      id: 'c',
+      start: 1,
+      end: 1,
+      path: 'a.ts',
+      contentKey: 'a.ts\0h',
+      snippet: 'x',
+      body: 'fix',
+    };
+    for (const ws of workspaces) {
+      for (const id of ws.perChatIds) seedChat(id);
+      assignChatsToMachine(REMOTE_ID, [ws.chatId]);
+      assignChannelsToMachine(REMOTE_ID, [ws.channel]);
+      assignSandboxesToMachine(REMOTE_ID, [ws.sandboxId]);
+      localStorage.setItem(ws.landingKey, '1');
+    }
+    useMessageQueueStore.setState({ queues: new Map(workspaces.map((ws) => [ws.chatId, queued])) });
+    useChannelQueueStore.setState({
+      queues: new Map(workspaces.map((ws) => [ws.channel.id, queued])),
+    });
+    useDiffReviewStore.setState({
+      reviewedByScope: Object.fromEntries(workspaces.map((ws) => [ws.scopeKey, ['a.ts\0h']])),
+    });
+    useDiffCommentsStore.setState({
+      commentsByScope: Object.fromEntries(workspaces.map((ws) => [ws.scopeKey, [comment]])),
+    });
+
+    const [gone, kept] = workspaces;
+    forgetWorkspace(gone.sandboxId, [gone.chatId], [gone.channel]);
+
+    for (const ws of workspaces) {
+      const present = ws === kept;
+      for (const id of ws.perChatIds) expectChatState(id, present);
+      expect(useMessageQueueStore.getState().queues.has(ws.chatId)).toBe(present);
+      expect(useChannelQueueStore.getState().queues.has(ws.channel.id)).toBe(present);
+      expect(chatMachineId(ws.chatId) === REMOTE_ID).toBe(present);
+      expect(channelMachineId(ws.channel.id) === REMOTE_ID).toBe(present);
+      expect(sandboxMachineId(ws.sandboxId) === REMOTE_ID).toBe(present);
+      expect(persisted('machine-channel-origins').includes(ws.channel.id)).toBe(present);
+      expect(persisted('machine-sandbox-origins').includes(ws.sandboxId)).toBe(present);
+      expect(localStorage.getItem(ws.landingKey) !== null).toBe(present);
+      expect(ws.scopeKey in useDiffReviewStore.getState().reviewedByScope).toBe(present);
+      expect(ws.scopeKey in useDiffCommentsStore.getState().commentsByScope).toBe(present);
+    }
   });
 });

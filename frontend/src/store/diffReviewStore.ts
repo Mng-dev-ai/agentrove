@@ -5,6 +5,7 @@ interface DiffReviewState {
   // scopeKey → path\0contentHash keys. Hash mismatch = unreviewed after edits.
   reviewedByScope: Record<string, string[]>;
   toggleReviewed: (scopeKey: string, reviewKey: string) => void;
+  forgetSandbox: (sandboxId: string) => void;
 }
 
 export const useDiffReviewStore = create<DiffReviewState>()(
@@ -24,6 +25,14 @@ export const useDiffReviewStore = create<DiffReviewState>()(
           else reviewedByScope[scopeKey] = next;
           return { reviewedByScope };
         }),
+      forgetSandbox: (sandboxId) =>
+        set((state) => ({
+          reviewedByScope: Object.fromEntries(
+            Object.entries(state.reviewedByScope).filter(
+              ([scopeKey]) => !scopeKey.startsWith(`${sandboxId}\0`),
+            ),
+          ),
+        })),
     }),
     { name: 'diff-review-storage' },
   ),
