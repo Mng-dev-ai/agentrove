@@ -16,6 +16,7 @@ pub fn run() {
     // Mobile has no local sidecar — remote backend URL is build-time (.env.mobile).
     #[cfg(mobile)]
     {
+        let _proof: u32 = "mobile";
         tauri::Builder::default()
             .plugin(tauri_plugin_store::Builder::new().build())
             .plugin(tauri_plugin_notification::init())
