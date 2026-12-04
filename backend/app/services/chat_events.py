@@ -63,6 +63,16 @@ class PaneRequestedEvent(TypedDict):
     view: Literal["browser"]
 
 
+class ChatArchivedEvent(TypedDict):
+    kind: Literal["chat_archived"]
+    chat_id: str
+
+
+class ChatUnarchivedEvent(TypedDict):
+    kind: Literal["chat_unarchived"]
+    chat_id: str
+
+
 ChatEvent = (
     ChatCreatedEvent
     | StreamStartedEvent
@@ -71,6 +81,8 @@ ChatEvent = (
     | ChannelRenamedEvent
     | SlashCommandsUpdatedEvent
     | PaneRequestedEvent
+    | ChatArchivedEvent
+    | ChatUnarchivedEvent
 )
 
 
@@ -150,3 +162,11 @@ class ChatEventPublisher:
                 "view": "browser",
             },
         )
+
+    @classmethod
+    async def publish_chat_archived(cls, user_id: UUID, chat_id: UUID) -> None:
+        await cls.publish(user_id, {"kind": "chat_archived", "chat_id": str(chat_id)})
+
+    @classmethod
+    async def publish_chat_unarchived(cls, user_id: UUID, chat_id: UUID) -> None:
+        await cls.publish(user_id, {"kind": "chat_unarchived", "chat_id": str(chat_id)})

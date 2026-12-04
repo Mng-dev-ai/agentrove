@@ -41,7 +41,8 @@ class MaintenanceService:
     def __init__(self) -> None:
         self._stop_event = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
-        self._automation_service = AutomationService(ChatService(UserService()))
+        self._chat_service = ChatService(UserService())
+        self._automation_service = AutomationService(self._chat_service)
 
     async def start(self) -> None:
         self._tasks = [
@@ -49,6 +50,7 @@ class MaintenanceService:
             asyncio.create_task(self._run_job_loop(self._idle_session_cleanup_job())),
             asyncio.create_task(self._run_job_loop(self._automation_dispatch_job())),
             asyncio.create_task(self._run_job_loop(self._push_send_job())),
+            asyncio.create_task(self._run_job_loop(self._idle_chat_archive_job())),
         ]
 
     async def stop(self) -> None:
@@ -72,6 +74,13 @@ class MaintenanceService:
             name="automation_dispatch",
             interval_seconds=AUTOMATION_DISPATCH_INTERVAL_SECONDS,
             run=self._automation_service.run_due_automations,
+        )
+
+    def _idle_chat_archive_job(self) -> MaintenanceJob:
+        return MaintenanceJob(
+            name="idle_chat_archive",
+            interval_seconds=3600.0,
+            run=self._chat_service.archive_idle_chats,
         )
 
     @staticmethod

@@ -42,6 +42,7 @@ class UserSettingsBase(BaseModel):
     notify_inbox_messages: bool = True
     notify_sub_threads: bool = True
     auto_steer_queued_messages: bool = False
+    auto_archive_idle_days: int | None = None
     title_model_id: str = Field(
         default=DEFAULT_TITLE_MODEL_ID, min_length=1, max_length=128
     )
@@ -67,6 +68,7 @@ class UserSettingsBase(BaseModel):
 # must still read back so the user can pick a new one.
 class UserSettingsUpdate(UserSettingsBase):
     expected_version: int | None = Field(default=None, ge=0, le=2**63 - 1)
+    auto_archive_idle_days: int | None = Field(default=None, ge=1, le=365)
 
     @field_validator("title_model_id")
     @classmethod

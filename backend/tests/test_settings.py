@@ -167,6 +167,8 @@ async def test_patch_settings_normalizes_string_json_lists(
     [
         {"custom_env_vars": 123},
         {"title_model_id": "not-a-registered-model"},
+        {"auto_archive_idle_days": 0},
+        {"auto_archive_idle_days": 366},
     ],
 )
 async def test_patch_settings_rejects_invalid_values(

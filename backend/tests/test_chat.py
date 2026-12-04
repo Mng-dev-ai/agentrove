@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,12 +16,13 @@ from app.core.deps import get_agent_service
 from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
-from app.models.db_models.user import User
+from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
 from app.services import chat as chat_service_module
 from app.models.schemas.queue import QueuedMessageBase
 from app.services.agent import AgentService
 from app.services.chat import ChatService
+from app.services.chat_events import ChatEvent, ChatEventPublisher
 from app.services.exceptions import AgentException, ChatException, SandboxException
 from app.services.queue import QueueService
 from app.services.sandbox_providers.base import SandboxProvider
@@ -177,6 +178,52 @@ async def create_message_row(
     await db_session.commit()
     await db_session.refresh(message)
     return message
+
+
+class RecordedChatEvents:
+    def __init__(self) -> None:
+        self.events: list[tuple[UUID, ChatEvent]] = []
+
+    async def publish(self, user_id: UUID, event: ChatEvent) -> None:
+        self.events.append((user_id, event))
+
+
+async def create_idle_chat(
+    db_session: AsyncSession,
+    user: User,
+    workspace: Workspace,
+    *,
+    idle_days: int,
+    read: bool = True,
+    pinned: bool = False,
+    parent: Chat | None = None,
+) -> Chat:
+    updated_at = datetime.now(timezone.utc) - timedelta(days=idle_days)
+    chat = Chat(
+        title="Idle",
+        user_id=user.id,
+        workspace_id=workspace.id,
+        parent_chat_id=parent.id if parent else None,
+        updated_at=updated_at,
+        last_viewed_at=updated_at if read else updated_at - timedelta(hours=1),
+        pinned_at=updated_at if pinned else None,
+    )
+    db_session.add(chat)
+    await db_session.commit()
+    await db_session.refresh(chat)
+    return chat
+
+
+async def set_auto_archive_idle_days(
+    db_session: AsyncSession, user: User, days: int | None
+) -> None:
+    settings = (
+        await db_session.execute(
+            select(UserSettings).where(UserSettings.user_id == user.id)
+        )
+    ).scalar_one()
+    settings.auto_archive_idle_days = days
+    await db_session.commit()
 
 
 async def create_checkpoint_row(
@@ -722,6 +769,7 @@ async def test_archiving_a_chat_archives_its_sub_threads_and_clears_its_pin(
     db_session: AsyncSession,
     create_user: UserFactory,
     login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     headers, user, workspace = await create_authenticated_workspace(
         db_session, create_user, login
@@ -742,6 +790,8 @@ async def test_archiving_a_chat_archives_its_sub_threads_and_clears_its_pin(
     await client.patch(
         f"/api/v1/chat/chats/{parent.id}", json={"pinned": True}, headers=headers
     )
+    recorded = RecordedChatEvents()
+    monkeypatch.setattr(ChatEventPublisher, "publish", recorded.publish)
 
     archive_response = await client.patch(
         f"/api/v1/chat/chats/{parent.id}", json={"archived": True}, headers=headers
@@ -770,6 +820,119 @@ async def test_archiving_a_chat_archives_its_sub_threads_and_clears_its_pin(
         str(parent.id),
         sub_thread["id"],
     }
+    assert recorded.events == [
+        (user.id, {"kind": "chat_archived", "chat_id": str(parent.id)})
+    ]
+
+    recorded.events.clear()
+    unarchive_response = await client.patch(
+        f"/api/v1/chat/chats/{sub_thread['id']}",
+        json={"archived": False},
+        headers=headers,
+    )
+    repeat_response = await client.patch(
+        f"/api/v1/chat/chats/{parent.id}", json={"archived": False}, headers=headers
+    )
+
+    assert unarchive_response.status_code == 200
+    assert repeat_response.status_code == 200
+    assert recorded.events == [
+        (user.id, {"kind": "chat_unarchived", "chat_id": str(parent.id)})
+    ]
+
+
+async def test_archive_idle_chats_archives_only_idle_read_unpinned_families(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    _, other_user, other_workspace = await create_other_user(
+        db_session, create_user, login
+    )
+    await set_auto_archive_idle_days(db_session, user, 30)
+    idle = await create_idle_chat(db_session, user, workspace, idle_days=40)
+    sub_thread = await create_idle_chat(
+        db_session, user, workspace, idle_days=45, parent=idle
+    )
+    kept_ids = [
+        (
+            await create_idle_chat(
+                db_session, user, workspace, idle_days=40, pinned=True
+            )
+        ).id,
+        (
+            await create_idle_chat(
+                db_session, user, workspace, idle_days=40, read=False
+            )
+        ).id,
+        (await create_idle_chat(db_session, user, workspace, idle_days=20)).id,
+        (
+            await create_idle_chat(
+                db_session, other_user, other_workspace, idle_days=40
+            )
+        ).id,
+    ]
+    idle_id, user_id = idle.id, user.id
+    family_timestamps = {
+        chat.id: (chat.updated_at, chat.last_viewed_at) for chat in (idle, sub_thread)
+    }
+    recorded = RecordedChatEvents()
+    monkeypatch.setattr(ChatEventPublisher, "publish", recorded.publish)
+
+    result = await ChatService(
+        UserService(), session_factory=SessionLocal
+    ).archive_idle_chats()
+
+    db_session.expire_all()
+    family = (
+        await db_session.execute(select(Chat).where(Chat.id.in_(family_timestamps)))
+    ).scalars()
+    kept_rows = (
+        await db_session.execute(select(Chat).where(Chat.id.in_(kept_ids)))
+    ).scalars()
+    assert result == {"archived": 1, "skipped": 0}
+    for chat in family:
+        assert chat.archived_at is not None
+        assert (chat.updated_at, chat.last_viewed_at) == family_timestamps[chat.id]
+    assert [chat.archived_at for chat in kept_rows] == [None] * len(kept_ids)
+    assert recorded.events == [
+        (user_id, {"kind": "chat_archived", "chat_id": str(idle_id)})
+    ]
+
+
+async def test_archive_idle_chats_skips_a_family_with_a_turn_in_progress(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    await set_auto_archive_idle_days(db_session, user, 30)
+    busy = await create_idle_chat(db_session, user, workspace, idle_days=50)
+    await create_message_row(
+        db_session,
+        busy,
+        content="Still running",
+        role=MessageRole.ASSISTANT,
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    idle = await create_idle_chat(db_session, user, workspace, idle_days=40)
+
+    result = await ChatService(
+        UserService(), session_factory=SessionLocal
+    ).archive_idle_chats()
+
+    db_session.expire_all()
+    await db_session.refresh(busy)
+    await db_session.refresh(idle)
+    assert result == {"archived": 1, "skipped": 1}
+    assert busy.archived_at is None
+    assert idle.archived_at is not None
 
 
 async def test_starting_a_turn_unarchives_the_chat_family(

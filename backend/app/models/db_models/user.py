@@ -125,6 +125,7 @@ class UserSettings(Base):
     auto_steer_queued_messages: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    auto_archive_idle_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     title_model_id: Mapped[str] = mapped_column(
         String(128),
         default=DEFAULT_TITLE_MODEL_ID,

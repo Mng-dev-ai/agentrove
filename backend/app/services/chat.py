@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from app.constants import REDIS_KEY_USER_CHATS_LIVE, REDIS_KEY_USER_STREAMS_LIVE
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, StreamEventKind
-from app.models.db_models.user import User
+from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.chat import Chat as ChatSchema
 from app.models.schemas.chat import (
@@ -574,8 +574,10 @@ class ChatService(BaseDbService[Chat]):
     async def update_chat(
         self, chat_id: UUID, chat_update: ChatUpdate, user: User
     ) -> Chat:
+        unarchived = False
         async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
+            root_id = chat.parent_chat_id or chat.id
 
             if chat_update.title is not None:
                 chat.title = chat_update.title
@@ -583,7 +585,8 @@ class ChatService(BaseDbService[Chat]):
             if chat_update.archived:
                 await self._archive_family(db, chat)
             elif chat_update.archived is False:
-                await db.execute(Chat.unarchive_family(chat.parent_chat_id or chat.id))
+                result = await db.execute(Chat.unarchive_family(root_id))
+                unarchived = result.rowcount > 0
 
             if chat_update.pinned is not None:
                 if chat_update.pinned and chat.archived_at is not None:
@@ -605,7 +608,11 @@ class ChatService(BaseDbService[Chat]):
                 chat.last_viewed_at = now
             await db.commit()
 
-            return chat
+        if chat_update.archived:
+            await ChatEventPublisher.publish_chat_archived(user.id, root_id)
+        elif unarchived:
+            await ChatEventPublisher.publish_chat_unarchived(user.id, root_id)
+        return chat
 
     async def _archive_family(self, db: AsyncSession, chat: Chat) -> None:
         if chat.parent_chat_id is not None:
@@ -637,14 +644,101 @@ class ChatService(BaseDbService[Chat]):
                 error_code=ErrorCode.VALIDATION_ERROR,
                 status_code=409,
             )
-        now = datetime.now(timezone.utc)
-        chat.archived_at = now
-        chat.pinned_at = None
         await db.execute(
             update(Chat)
-            .where(Chat.id.in_(sub_thread_ids))
-            .values(archived_at=now, pinned_at=None, updated_at=Chat.updated_at)
+            .where(Chat.id.in_(family_ids))
+            .values(
+                archived_at=datetime.now(timezone.utc),
+                pinned_at=None,
+                updated_at=Chat.updated_at,
+            )
         )
+
+    async def archive_idle_chats(self) -> dict[str, Any]:
+        async with self.session_factory() as db:
+            opted_in = (
+                await db.execute(
+                    select(
+                        UserSettings.user_id, UserSettings.auto_archive_idle_days
+                    ).where(UserSettings.auto_archive_idle_days.isnot(None))
+                )
+            ).all()
+        now = datetime.now(timezone.utc)
+        archived = skipped = 0
+        for user_id, idle_days in opted_in:
+            try:
+                user_archived, user_skipped = await self._archive_idle_chats_of(
+                    user_id, now - timedelta(days=idle_days)
+                )
+            except Exception:
+                logger.exception("Idle chat archive failed for user %s", user_id)
+                continue
+            archived += user_archived
+            skipped += user_skipped
+        return {"archived": archived, "skipped": skipped}
+
+    async def _archive_idle_chats_of(
+        self, user_id: UUID, cutoff: datetime
+    ) -> tuple[int, int]:
+        idle = self._idle_chat_filters(user_id, cutoff)
+        async with self.session_factory() as db:
+            chat_ids = list(
+                (
+                    await db.execute(
+                        select(Chat.id).where(*idle).order_by(Chat.updated_at)
+                    )
+                ).scalars()
+            )
+        archived = skipped = 0
+        for chat_id in chat_ids:
+            async with self.write_session() as db:
+                chat = (
+                    await db.execute(select(Chat).where(Chat.id == chat_id, *idle))
+                ).scalar_one_or_none()
+                if chat is None:
+                    continue
+                try:
+                    await self._archive_family(db, chat)
+                except ChatException as e:
+                    if e.status_code != 409:
+                        raise
+                    skipped += 1
+                    continue
+                await db.commit()
+            archived += 1
+            await ChatEventPublisher.publish_chat_archived(user_id, chat_id)
+        return archived, skipped
+
+    @staticmethod
+    def _idle_chat_filters(
+        user_id: UUID, cutoff: datetime
+    ) -> list[ColumnElement[bool]]:
+        # "Read" is the SQL mirror of Chat.unread, as in the sub-thread turn bump.
+        SubThread = aliased(Chat)
+        unread_sub_thread = (
+            select(SubThread.id)
+            .where(
+                SubThread.parent_chat_id == Chat.id,
+                SubThread.deleted_at.is_(None),
+                SubThread.is_visible(),
+                or_(
+                    SubThread.last_viewed_at.is_(None),
+                    SubThread.last_viewed_at < SubThread.updated_at,
+                ),
+            )
+            .exists()
+        )
+        return [
+            Chat.user_id == user_id,
+            Chat.parent_chat_id.is_(None),
+            Chat.is_visible(),
+            Chat.deleted_at.is_(None),
+            Chat.archived_at.is_(None),
+            Chat.pinned_at.is_(None),
+            Chat.last_viewed_at >= Chat.updated_at,
+            Chat.updated_at < cutoff,
+            ~unread_sub_thread,
+        ]
 
     async def _has_in_progress_turn(self, chat_ids: list[UUID]) -> bool:
         for chat_id in chat_ids:
