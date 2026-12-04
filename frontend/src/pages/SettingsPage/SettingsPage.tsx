@@ -31,6 +31,10 @@ const PersonasSettingsTab = lazyNamed(
   () => import('@/components/settings/tabs/PersonasSettingsTab/PersonasSettingsTab'),
   'PersonasSettingsTab',
 );
+const ProvidersSettingsTab = lazyNamed(
+  () => import('@/components/settings/tabs/ProvidersSettingsTab/ProvidersSettingsTab'),
+  'ProvidersSettingsTab',
+);
 const MemorySettingsTab = lazyNamed(
   () => import('@/components/settings/tabs/MemorySettingsTab/MemorySettingsTab'),
   'MemorySettingsTab',
@@ -327,6 +331,14 @@ export function SettingsPage() {
                         <div role="tabpanel" id="personas-panel" aria-labelledby="personas-tab">
                           <Suspense fallback={tabLoadingFallback}>
                             <PersonasSettingsTab />
+                          </Suspense>
+                        </div>
+                      )}
+
+                      {activeTab === 'providers' && (
+                        <div role="tabpanel" id="providers-panel" aria-labelledby="providers-tab">
+                          <Suspense fallback={tabLoadingFallback}>
+                            <ProvidersSettingsTab />
                           </Suspense>
                         </div>
                       )}

@@ -1,0 +1,68 @@
+@use '@/styles/globals/typography' as type;
+@use '@/styles/globals/responsive' as responsive;
+
+.providers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.page-title {
+  @include type.type-body(500);
+  color: var(--theme-text-primary);
+
+  @include responsive.media('mobile') {
+    display: none;
+  }
+}
+
+.description,
+.note {
+  @include type.type-default;
+  color: var(--theme-text-secondary);
+}
+
+.note {
+  padding-inline: var(--space-4);
+  color: var(--theme-text-tertiary);
+}
+
+.count {
+  @include type.type-default;
+  color: var(--theme-text-tertiary);
+}
+
+.expand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chevron {
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--theme-text-tertiary);
+  transition: transform 150ms ease;
+}
+
+.chevron--open {
+  transform: rotate(90deg);
+}
+
+.subrows {
+  padding-left: var(--space-6);
+  border-top: 1px solid var(--theme-border);
+
+  > * + * {
+    border-top: 1px solid var(--theme-border);
+  }
+}

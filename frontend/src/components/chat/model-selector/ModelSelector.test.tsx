@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Model } from '@/types/chat.types';
 import { useAuthStore } from '@/store/authStore';
 import { useModelStore } from '@/store/modelStore';
-import { ModelSelector } from './ModelSelector';
+import { ModelSelector, type ModelSelectorProps } from './ModelSelector';
 
 const models: Model[] = [
   {
@@ -24,14 +24,26 @@ const models: Model[] = [
     legacy: true,
     thinking_modes: [],
   },
+  {
+    model_id: 'opencode:openrouter/router-x',
+    name: 'Router X',
+    agent_kind: 'opencode',
+    context_window: 128_000,
+    thinking_modes: [],
+    enabled: false,
+  },
 ];
-const [current, legacy] = models;
+const [current, legacy, disabled] = models;
 
 vi.mock('@/services/modelService', () => ({
   modelService: { getModels: () => Promise.resolve(models) },
 }));
 
-async function openSelector(selectedModelId: string, onSubmit?: () => void) {
+async function openSelector(
+  selectedModelId: string,
+  onSubmit?: () => void,
+  agents?: ModelSelectorProps['agents'],
+) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <form
@@ -40,7 +52,7 @@ async function openSelector(selectedModelId: string, onSubmit?: () => void) {
           onSubmit?.();
         }}
       >
-        <ModelSelector selectedModelId={selectedModelId} onModelChange={vi.fn()} />
+        <ModelSelector selectedModelId={selectedModelId} onModelChange={vi.fn()} agents={agents} />
       </form>
     </QueryClientProvider>,
   );
@@ -69,6 +81,32 @@ describe('ModelSelector legacy models', () => {
     useModelStore.setState({ favoriteModelIds: [legacy.model_id] });
     const list = await openSelector(current.model_id);
     expect(list.getByText(legacy.name)).toBeTruthy();
+  });
+});
+
+describe('ModelSelector disabled providers', () => {
+  it('hides a disabled model even when favorited', async () => {
+    useModelStore.setState({ favoriteModelIds: [disabled.model_id] });
+    const list = await openSelector(current.model_id);
+    expect(list.queryByText(disabled.name)).toBeNull();
+  });
+
+  it('lists a disabled model while it is the selected model', async () => {
+    const list = await openSelector(disabled.model_id);
+    expect(list.getByText(disabled.name)).toBeTruthy();
+  });
+
+  it('lists a disabled agent without a + to add it again', async () => {
+    const list = await openSelector(current.model_id, undefined, {
+      modelIds: [current.model_id, disabled.model_id],
+      onAdd: vi.fn(),
+      onRemove: vi.fn(),
+    });
+    expect(list.getByText(disabled.name)).toBeTruthy();
+    expect(list.getByRole('button', { name: `Add ${current.name} as another agent` })).toBeTruthy();
+    expect(
+      list.queryByRole('button', { name: `Add ${disabled.name} as another agent` }),
+    ).toBeNull();
   });
 });
 

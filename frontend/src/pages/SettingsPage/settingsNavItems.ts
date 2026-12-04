@@ -11,6 +11,7 @@ import {
   Server,
   Smartphone,
   Palette,
+  Plug,
 } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 
@@ -19,6 +20,7 @@ export type TabKey =
   | 'appearance'
   | 'notifications'
   | 'personas'
+  | 'providers'
   | 'memory'
   | 'stream_actions'
   | 'automations'
@@ -38,6 +40,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'personas', label: 'Personas', icon: UserCircle },
+  { id: 'providers', label: 'Providers', icon: Plug },
   { id: 'memory', label: 'Memory', icon: Brain },
   { id: 'stream_actions', label: 'Stream Actions', icon: GitBranch },
   { id: 'automations', label: 'Automations', icon: Clock },
@@ -55,7 +58,7 @@ const MOBILE_GROUP_IDS: { title: string; ids: TabKey[] }[] = [
   { title: 'App', ids: ['general', 'appearance', 'notifications'] },
   {
     title: 'Agents',
-    ids: ['personas', 'instructions', 'automations', 'stream_actions', 'memory'],
+    ids: ['personas', 'providers', 'instructions', 'automations', 'stream_actions', 'memory'],
   },
   { title: 'Infrastructure', ids: ['machines', 'devices', 'env_vars'] },
 ];

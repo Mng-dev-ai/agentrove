@@ -67,6 +67,7 @@ export interface UserSettings {
   auto_steer_queued_messages: boolean;
   // Absent from machines without the chat_auto_archive capability
   auto_archive_idle_days?: number | null;
+  disabled_providers?: string[];
   title_model_id: string;
   created_at: string;
   updated_at: string;

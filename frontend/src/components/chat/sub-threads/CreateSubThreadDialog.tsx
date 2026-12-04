@@ -22,7 +22,7 @@ import {
   getPermissionModeOption,
 } from '@/components/chat/permission-mode-selector/permissionModes';
 import type { PermissionMode } from '@/store/chatSettingsStore';
-import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { resolveModelId, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
 import { useCreateSubThreadMutation } from '@/hooks/queries/useChatQueries';
 import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
@@ -52,7 +52,7 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
   const { data: settings } = useSettingsForChatQuery(parentChat.id, isAuthenticated);
   const personas = settings?.personas ?? [];
 
-  const [selectedModelId, setSelectedModelId] = useState(models[0]?.model_id ?? '');
+  const [selectedModelId, setSelectedModelId] = useState(() => resolveModelId(models, ''));
   const [personaName, setPersonaName] = useState(DEFAULT_PERSONA);
   const [message, setMessage] = useState('');
   const [thinkingMode, setThinkingMode] = useState<ThinkingModeOption>({
@@ -118,8 +118,9 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
   const prevModelsRef = useRef(models);
   if (prevModelsRef.current !== models) {
     prevModelsRef.current = models;
-    if (!selectedModelId && models.length > 0) {
-      setSelectedModelId(models[0].model_id);
+    if (models.length > 0) {
+      const next = resolveModelId(models, selectedModelId);
+      if (next !== selectedModelId) setSelectedModelId(next);
     }
   }
 

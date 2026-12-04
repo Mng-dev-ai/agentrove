@@ -240,6 +240,9 @@ export interface Model {
   supports_persona?: boolean;
   supports_fast_mode?: boolean;
   supports_usage_updates?: boolean;
+  enabled?: boolean;
+  provider?: string;
+  provider_label?: string | null;
 }
 
 const CODEX_MODEL_IDS = new Set([
@@ -283,7 +286,7 @@ export function resolveAgentKind(
   return modelMap.get(modelId ?? '')?.agent_kind ?? getAgentKindForModelId(modelId);
 }
 
-function isAgentKind(value: string): value is AgentKind {
+export function isAgentKind(value: string): value is AgentKind {
   return Object.prototype.hasOwnProperty.call(AGENT_LABELS, value);
 }
 

@@ -175,21 +175,30 @@ class AgentroveClient:
 
     async def list_models(self, agent_kind: str | None) -> list[dict[str, Any]]:
         params = {"agent_kind": agent_kind} if agent_kind else None
-        return await self._request_list("GET", "/models/", params=params)
+        models = await self._request_list("GET", "/models/", params=params)
+        return [m for m in models if m.get("enabled", True)]
 
     async def resolve_model(self, model_id: str | None) -> dict[str, Any]:
+        if model_id is None:
+            enabled = await self.list_models(None)
+            if not enabled:
+                raise AgentroveError(
+                    "No enabled models: turn a provider on in Settings → Providers "
+                    "or pass model_id."
+                )
+            current = [m for m in enabled if not m["legacy"]]
+            return next(
+                (m for m in current if m["agent_kind"] == "claude"),
+                current[0] if current else enabled[0],
+            )
         if self._models_cache is None:
             resp = await self.request("GET", "/models/")
             self._models_cache = resp.json()
-        models = self._models_cache
-        if not models:
-            raise AgentroveError("No models available.")
-        if model_id is None:
-            chosen = next((m for m in models if m["agent_kind"] == "claude"), models[0])
-        else:
-            chosen = next((m for m in models if m["model_id"] == model_id), None)
-            if chosen is None:
-                raise AgentroveError(f"Unknown model_id: {model_id}")
+        chosen = next(
+            (m for m in self._models_cache if m["model_id"] == model_id), None
+        )
+        if chosen is None:
+            raise AgentroveError(f"Unknown model_id: {model_id}")
         return chosen
 
     async def create_chat(

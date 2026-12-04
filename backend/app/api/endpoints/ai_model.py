@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.catalog import MODELS, OPENCODE_PROVIDER_LABELS, provider_key
+from app.core.deps import get_user_service
 from app.core.security import get_current_user
 from app.models.db_models.user import User
 from app.models.schemas.ai_model import AIModelResponse
-from app.catalog import MODELS
 from app.models.types import AgentKind
 from app.services.acp.adapters import (
     AGENT_ADAPTERS,
@@ -11,6 +12,9 @@ from app.services.acp.adapters import (
     THINKING_MODE_ORDER,
     UNATTENDED_PERMISSION_MODE,
 )
+from app.services.exceptions import UserException
+from app.services.user import UserService
+from app.utils.cache import cache_connection
 
 router = APIRouter()
 
@@ -19,6 +23,7 @@ router = APIRouter()
 async def list_models(
     current_user: User = Depends(get_current_user),
     agent_kind: str | None = Query(None, max_length=32),
+    user_service: UserService = Depends(get_user_service),
 ) -> list[AIModelResponse]:
     kind: AgentKind | None = None
     if agent_kind:
@@ -29,6 +34,15 @@ async def list_models(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid agent_kind: {agent_kind}",
             )
+
+    try:
+        async with cache_connection() as cache:
+            settings = await user_service.get_user_settings_response(
+                current_user.id, cache=cache
+            )
+        disabled = set(settings.disabled_providers)
+    except UserException:
+        disabled = set()
 
     return [
         AIModelResponse(
@@ -53,6 +67,10 @@ async def list_models(
                 AGENT_ADAPTERS[info.agent_kind].supports_usage_updates
             ),
             unattended_permission_mode=UNATTENDED_PERMISSION_MODE[info.agent_kind],
+            enabled=info.agent_kind.value not in disabled
+            and provider_key(mid, info) not in disabled,
+            provider=provider_key(mid, info),
+            provider_label=OPENCODE_PROVIDER_LABELS.get(provider_key(mid, info)),
         )
         for mid, info in MODELS.items()
         if kind is None or info.agent_kind == kind

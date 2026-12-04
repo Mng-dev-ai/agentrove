@@ -16,6 +16,7 @@ CAPABILITIES = [
     "automation_targets",
     "chat_archive",
     "chat_auto_archive",
+    "provider_toggles",
 ]
 
 router = APIRouter()

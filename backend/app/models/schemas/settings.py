@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from uuid import UUID
 
@@ -6,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.catalog import MODELS
 from app.constants import DEFAULT_TITLE_MODEL_ID
 from app.prompts.system_prompt import DEFAULT_PERSONA_NAME
+
+MAX_DISABLED_PROVIDERS = 64
+PROVIDER_KEY_PATTERN = re.compile(r"[a-z0-9-]+(:[a-z0-9.-]+)?")
 
 
 class CustomEnvVar(BaseModel):
@@ -35,6 +39,7 @@ class UserSettingsBase(BaseModel):
     custom_env_vars: list[CustomEnvVar] | None = None
     personas: list[Persona] | None = None
     stream_actions: list[StreamAction] | None = None
+    disabled_providers: list[str] = []
     notifications_enabled: bool = True
     notify_permission_requests: bool = True
     notify_questions: bool = True
@@ -63,6 +68,11 @@ class UserSettingsBase(BaseModel):
             return []
         raise ValueError(f"Expected list or None, got {type(value).__name__}")
 
+    @field_validator("disabled_providers", mode="before")
+    @classmethod
+    def _normalize_disabled_providers(cls, value: object) -> object:
+        return [] if value is None else value
+
 
 # Validated on write only: a stored id may leave MODELS in a later release and
 # must still read back so the user can pick a new one.
@@ -76,6 +86,19 @@ class UserSettingsUpdate(UserSettingsBase):
         if value not in MODELS:
             raise ValueError(f"Unknown model: {value}")
         return value
+
+    @field_validator("disabled_providers")
+    @classmethod
+    def _validate_disabled_providers(cls, value: list[str]) -> list[str]:
+        keys = sorted(set(value))
+        if len(keys) > MAX_DISABLED_PROVIDERS:
+            raise ValueError(
+                f"At most {MAX_DISABLED_PROVIDERS} disabled providers are allowed"
+            )
+        for key in keys:
+            if not PROVIDER_KEY_PATTERN.fullmatch(key):
+                raise ValueError(f"Invalid provider key: {key!r}")
+        return keys
 
 
 class UserSettingsResponse(UserSettingsBase):

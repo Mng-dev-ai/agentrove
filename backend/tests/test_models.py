@@ -1,7 +1,11 @@
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 from httpx import AsyncClient
 
-from app.catalog import MODELS
+from app.catalog import MODELS, OPENCODE_PROVIDER_LABELS
 from app.models.types import AgentKind
 from app.services.acp.adapters import (
     AGENT_ADAPTERS,
@@ -101,3 +105,49 @@ async def test_list_models_rejects_invalid_agent_kind(
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid agent_kind: invalid"
+
+
+@pytest.mark.parametrize(
+    ("disabled", "is_disabled"),
+    [
+        (
+            ["copilot", "opencode:openrouter"],
+            lambda mid: (
+                MODELS[mid].agent_kind == AgentKind.COPILOT
+                or mid.startswith("opencode:openrouter/")
+            ),
+        ),
+        (["opencode:opencode"], lambda mid: mid.startswith("opencode:opencode/")),
+        (["opencode"], lambda mid: MODELS[mid].agent_kind == AgentKind.OPENCODE),
+    ],
+)
+async def test_list_models_flags_disabled_providers(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    disabled: list[str],
+    is_disabled: Callable[[str], bool],
+) -> None:
+    await client.patch(
+        "/api/v1/settings/",
+        json={"disabled_providers": disabled},
+        headers=auth_headers,
+    )
+
+    response = await client.get("/api/v1/models/", headers=auth_headers)
+
+    body = response.json()
+    assert [item["model_id"] for item in body] == list(MODELS)
+    for item in body:
+        assert item["enabled"] is not is_disabled(item["model_id"])
+
+
+def test_opencode_provider_labels_follow_the_overrides() -> None:
+    overrides_path = (
+        Path(__file__).resolve().parents[2] / "scripts/opencode_catalog_overrides.toml"
+    )
+    overrides = tomllib.loads(overrides_path.read_text())
+
+    assert list(OPENCODE_PROVIDER_LABELS.items()) == [
+        (f"opencode:{provider}", label)
+        for provider, label in overrides["providers"].items()
+    ]

@@ -1348,6 +1348,7 @@ async def test_instance_advertises_machine_capabilities(client: AsyncClient) -> 
         "automation_targets",
         "chat_archive",
         "chat_auto_archive",
+        "provider_toggles",
     ]
 
 

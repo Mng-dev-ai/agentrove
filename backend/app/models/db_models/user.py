@@ -104,6 +104,7 @@ class UserSettings(Base):
     stream_actions: Mapped[list[StreamActionDict] | None] = mapped_column(
         JSON, nullable=True
     )
+    disabled_providers: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     notifications_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="true", nullable=False
     )

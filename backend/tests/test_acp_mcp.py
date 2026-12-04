@@ -32,7 +32,7 @@ from app.services.agent import AgentService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.session_registry import SessionRegistry
-from server import _SandboxClient
+from server import AgentroveError, _SandboxClient
 from tests.conftest import (
     FakeAgentHandle,
     FakeBrowserWorker,
@@ -1665,3 +1665,49 @@ async def test_mcp_follow_up_inherits_only_a_tier_the_model_accepts(
         body["last_thinking_mode"],
         body["last_permission_mode"],
     ) == expected
+
+
+async def test_mcp_models_follow_disabled_providers_within_one_session(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, workspace = auth_workspace
+    user = await db_session.get_one(User, workspace.user_id)
+    token = create_mcp_access_token(
+        str(user.id), user.hashed_password, frozenset(), None
+    )
+
+    async def send_via_app(
+        agent: _SandboxClient, method: str, path: str, **kwargs: Any
+    ) -> httpx.Response:
+        return await client.request(
+            method,
+            f"/api/v1{path}",
+            headers={"Authorization": f"Bearer {agent._access_token}"},
+            **kwargs,
+        )
+
+    monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
+    agent = _SandboxClient("http://unused", token)
+
+    async def disable(providers: list[str]) -> None:
+        response = await client.patch(
+            "/api/v1/settings/",
+            json={"disabled_providers": providers},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+
+    assert (await agent.resolve_model("sonnet"))["model_id"] == "sonnet"
+    await disable(["claude"])
+
+    assert all(m["agent_kind"] != "claude" for m in await agent.list_models(None))
+    assert (await agent.resolve_model(None))["agent_kind"] != "claude"
+    assert (await agent.resolve_model("sonnet"))["model_id"] == "sonnet"
+
+    await disable([kind.value for kind in AgentKind])
+    assert await agent.list_models(None) == []
+    with pytest.raises(AgentroveError, match="No enabled models"):
+        await agent.resolve_model(None)
