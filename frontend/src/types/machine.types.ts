@@ -42,7 +42,8 @@ export type MachineCapability =
   | 'automation_run_once'
   | 'automation_targets'
   | 'chat_archive'
-  | 'chat_auto_archive';
+  | 'chat_auto_archive'
+  | 'provider_toggles';
 
 export interface InstanceInfo {
   instance_id: string;

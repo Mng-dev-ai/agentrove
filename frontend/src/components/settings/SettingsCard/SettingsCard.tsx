@@ -10,8 +10,8 @@ export function SectionCard({ title, children }: { title: string; children: Reac
 }
 
 interface SettingRowProps {
-  title: string;
-  desc?: string;
+  title: React.ReactNode;
+  desc?: React.ReactNode;
   children: React.ReactNode;
 }
 

@@ -14,7 +14,7 @@ import { DialogError } from '@/components/ui/shared/DialogError/DialogError';
 import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { ThreadSettings } from '@/components/layout/NewThreadModal/ThreadSettings';
-import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { resolveModelId, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useTargetChannelsQuery, useTargetChatsQuery } from '@/hooks/queries/useAutomationQueries';
@@ -135,8 +135,10 @@ export function AutomationEditDialog({
   // Never reseed remote edits — registry lag would silently swap the model on save.
   useEffect(() => {
     if (deliverTo !== 'new' || isChannel || (isEditing && !isLocal)) return;
-    if (models.length > 0 && !models.some((m) => m.model_id === firstAgent.modelId)) {
-      onAgentsChange([patchGroupMember(firstAgent, { modelId: models[0].model_id })]);
+    if (models.length === 0) return;
+    const next = resolveModelId(models, firstAgent.modelId);
+    if (next !== firstAgent.modelId) {
+      onAgentsChange([patchGroupMember(firstAgent, { modelId: next })]);
     }
   }, [models, firstAgent, deliverTo, isChannel, isLocal, isEditing, onAgentsChange]);
 

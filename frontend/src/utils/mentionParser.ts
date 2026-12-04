@@ -119,6 +119,7 @@ export const matchModelMentions = (query: string, models: Model[]): Model[] => {
     : null;
   return models
     .filter((model) => {
+      if (model.enabled === false) return false;
       const name = model.name.toLowerCase();
       const id = model.model_id.toLowerCase();
       if (hasWordPrefix(name, needle) || hasWordPrefix(id, needle)) return true;

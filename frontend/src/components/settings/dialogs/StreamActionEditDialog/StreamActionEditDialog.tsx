@@ -19,7 +19,7 @@ import {
   MODES_BY_AGENT,
   getPermissionModeOption,
 } from '@/components/chat/permission-mode-selector/permissionModes';
-import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { resolveModelId, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { DEFAULT_PERSONA } from '@/store/chatSettingsStore';
 import styles from './StreamActionEditDialog.module.scss';
 
@@ -52,9 +52,9 @@ export function StreamActionEditDialog({
 
   // Seed model when missing/left registry. Effect: onActionChange writes parent state.
   useEffect(() => {
-    if (models.length > 0 && !models.some((m) => m.model_id === action.model_id)) {
-      onActionChange('model_id', models[0].model_id);
-    }
+    if (models.length === 0) return;
+    const next = resolveModelId(models, action.model_id);
+    if (next !== action.model_id) onActionChange('model_id', next);
   }, [models, action.model_id, onActionChange]);
 
   const selectedModel = models.find((m) => m.model_id === action.model_id);

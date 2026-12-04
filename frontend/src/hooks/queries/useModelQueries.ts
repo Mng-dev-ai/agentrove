@@ -53,7 +53,7 @@ export const useMachinesModelMaps = (enabled: boolean) => {
 export function resolveModelId(models: Model[], modelId: string): string {
   return models.some((m) => m.model_id === modelId)
     ? modelId
-    : (models.find((m) => !m.legacy)?.model_id ?? '');
+    : (models.find((m) => !m.legacy && m.enabled !== false)?.model_id ?? '');
 }
 
 export const useModelSelection = (options?: {
@@ -78,7 +78,9 @@ export const useModelSelection = (options?: {
 
   const storedModelId = useModelStore((state) => state.modelByChat[chatId] ?? '');
 
-  const storedIsValid = models.some((m) => m.model_id === storedModelId);
+  const storedIsValid = models.some(
+    (m) => m.model_id === storedModelId && (chatId !== DEFAULT_MODEL_KEY || m.enabled !== false),
+  );
 
   const fallbackModelId =
     initialModelId === null ? '' : resolveModelId(models, initialModelId ?? '');

@@ -9,9 +9,10 @@ import type { StreamActionForm } from '@/types/user.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { StreamActionEditDialog } from './StreamActionEditDialog';
 
-const { listWorkspaces, getWorkspaceResources } = vi.hoisted(() => ({
+const { listWorkspaces, getWorkspaceResources, getModels } = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   getWorkspaceResources: vi.fn(),
+  getModels: vi.fn(),
 }));
 
 const MODELS: Model[] = [
@@ -35,7 +36,7 @@ const ACTION: StreamActionForm = {
 };
 
 vi.mock('@/services/modelService', () => ({
-  modelService: { getModels: () => Promise.resolve(MODELS) },
+  modelService: { getModels },
 }));
 
 vi.mock('@/services/workspaceService', () => ({
@@ -62,6 +63,7 @@ function Harness() {
 
 describe('StreamActionEditDialog command field', () => {
   it('offers no slash suggestions and requests no workspace resources', async () => {
+    getModels.mockResolvedValue(MODELS);
     listWorkspaces.mockResolvedValue({
       items: [{ id: 'w1' }],
       page: 1,
@@ -88,5 +90,49 @@ describe('StreamActionEditDialog command field', () => {
 
     expect(screen.queryByText('Compact the chat')).toBeNull();
     expect(getWorkspaceResources).not.toHaveBeenCalled();
+  });
+});
+
+describe('StreamActionEditDialog model seed', () => {
+  it('keeps a saved model whose provider is disabled, also while models load', async () => {
+    let resolveModels: (models: Model[]) => void = () => {};
+    getModels.mockReturnValue(new Promise((resolve) => (resolveModels = resolve)));
+    listWorkspaces.mockResolvedValue({ items: [], page: 1, per_page: 20, total: 0, pages: 0 });
+    const onActionChange = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StreamActionEditDialog
+          isOpen
+          isEditing
+          action={{ ...ACTION, model_id: 'grok-off' }}
+          machineOptions={[]}
+          personas={[]}
+          error={null}
+          isSaving={false}
+          onClose={vi.fn()}
+          onSubmit={vi.fn()}
+          onActionChange={onActionChange}
+        />
+      </QueryClientProvider>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(onActionChange).not.toHaveBeenCalled();
+
+    await act(async () =>
+      resolveModels([
+        ...MODELS,
+        {
+          model_id: 'grok-off',
+          name: 'Grok Off',
+          agent_kind: 'grok',
+          context_window: null,
+          thinking_modes: [],
+          enabled: false,
+        },
+      ]),
+    );
+
+    expect(await screen.findByText('Grok Off')).toBeTruthy();
+    expect(onActionChange).not.toHaveBeenCalled();
   });
 });

@@ -62,7 +62,9 @@ export const ModelSelector = memo(function ModelSelector({
   const filteredModels = useMemo(() => {
     const inUseIds = agentModelIds ?? [selectedModelId];
     return models.filter(
-      (m) => !m.legacy || inUseIds.includes(m.model_id) || favoriteModelIds.includes(m.model_id),
+      (m) =>
+        inUseIds.includes(m.model_id) ||
+        (m.enabled !== false && (!m.legacy || favoriteModelIds.includes(m.model_id))),
     );
   }, [models, agentModelIds, selectedModelId, favoriteModelIds]);
 
@@ -205,7 +207,7 @@ export const ModelSelector = memo(function ModelSelector({
                 {formatNumberCompact(model.context_window)}
               </span>
             )}
-            {agents && (
+            {agents && model.enabled !== false && (
               <Button
                 type="button"
                 variant="unstyled"

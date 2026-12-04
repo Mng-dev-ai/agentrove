@@ -240,6 +240,9 @@ export interface Model {
   supports_persona?: boolean;
   supports_fast_mode?: boolean;
   supports_usage_updates?: boolean;
+  enabled?: boolean;
+  provider?: string;
+  provider_label?: string | null;
 }
 
 const CODEX_MODEL_IDS = new Set([
