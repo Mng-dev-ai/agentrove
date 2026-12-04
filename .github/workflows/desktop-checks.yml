@@ -37,7 +37,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: frontend/src-tauri -> target
-          shared-key: desktop-pr-check-${{ hashFiles('rust-toolchain.toml', 'frontend/src-tauri/Cargo.lock') }}
+          shared-key: desktop-pr-check-${{ hashFiles('rust-toolchain.toml', 'frontend/src-tauri/Cargo.lock', '.github/workflows/desktop-checks.yml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # tauri.conf.json's frontendDist and bundle resources must exist at compile time.
@@ -48,3 +48,14 @@ jobs:
         run: |
           cd frontend/src-tauri
           cargo test --locked
+
+      # Run inside frontend/src-tauri so rustup adds the target to the rust-toolchain.toml channel, not stable.
+      - name: Add iOS target
+        run: |
+          cd frontend/src-tauri
+          rustup target add aarch64-apple-ios
+
+      - name: Run cargo check for iOS
+        run: |
+          cd frontend/src-tauri
+          cargo check --locked --target aarch64-apple-ios
