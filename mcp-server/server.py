@@ -4,7 +4,6 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
-from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -1246,20 +1245,6 @@ async def create_automation(
     if channel_id:
         body["channel_id"] = channel_id
     automation = await client.create_automation(body)
-    if channel_members and automation.get("channel_members") is None:
-        await client.delete_automation(automation["id"])
-        raise AgentroveError(
-            "This backend does not support new-channel targets; the automation was "
-            "not created."
-        )
-    if (chat_id and automation.get("chat_id") is None) or (
-        channel_id and automation.get("channel_id") is None
-    ):
-        await client.delete_automation(automation["id"])
-        raise AgentroveError(
-            "This backend does not support existing targets; the automation was not "
-            "created."
-        )
     return {"automation": _automation_summary(automation)}
 
 
@@ -1303,23 +1288,6 @@ async def update_automation(
             "Pass at most one of chat_id, channel_id and channel_members."
         )
     client, _ = _session()
-    target_field = "chat_id" if chat_id else "channel_id" if channel_id else None
-    if target_field is not None:
-        # An older backend would ignore the target yet apply the nulls that clear
-        # the current one, so check before sending anything.
-        try:
-            wanted = UUID(automation_id)
-        except ValueError:
-            wanted = None
-        rows = await client.list_automations()
-        row = next((a for a in rows if UUID(a["id"]) == wanted), None)
-        if row is None:
-            raise AgentroveError(f"Automation {automation_id} not found.")
-        if target_field not in row:
-            raise AgentroveError(
-                f"This backend does not support {target_field}; automation "
-                f"{automation_id} was not changed."
-            )
     body: dict[str, Any] = {}
     if name is not None:
         body["name"] = name
@@ -1361,18 +1329,6 @@ async def update_automation(
     if channel_id:
         body.update(chat_id=None, channel_members=None)
     automation = await client.update_automation(automation_id, body)
-    if channel_members and automation.get("channel_members") is None:
-        raise AgentroveError(
-            "This backend does not support new-channel targets; automation "
-            f"{automation['id']} kept its other changes and still starts a new chat "
-            "per run."
-        )
-    if run_at is not None and automation["cron_expression"] is not None:
-        raise AgentroveError(
-            "This backend does not support one-time schedules; run_at was not "
-            f"applied. Automation {automation['id']} kept its other changes and its "
-            "cron schedule."
-        )
     return {"automation": _automation_summary(automation)}
 
 

@@ -691,29 +691,13 @@ async def test_mcp_reaches_member_chats_only_of_channels_linked_to_the_caller(
 
 
 def route_sandbox_client_to_app(
-    monkeypatch: pytest.MonkeyPatch,
-    client: httpx.AsyncClient,
-    ignored_fields: frozenset[str] = frozenset(),
+    monkeypatch: pytest.MonkeyPatch, client: httpx.AsyncClient
 ) -> None:
     async def send_via_app(
         agent: _SandboxClient, method: str, path: str, **kwargs: Any
     ) -> httpx.Response:
-        if "json" in kwargs:
-            kwargs["json"] = {
-                k: v for k, v in kwargs["json"].items() if k not in ignored_fields
-            }
         headers = {"Authorization": f"Bearer {agent._access_token}"}
-        response = await client.request(
-            method, f"/api/v1{path}", headers=headers, **kwargs
-        )
-        if not ignored_fields or not response.content:
-            return response
-        # An older backend doesn't return these fields either.
-        body = response.json()
-        for row in body if isinstance(body, list) else [body]:
-            for field in ignored_fields:
-                row.pop(field, None)
-        return httpx.Response(response.status_code, json=body, request=response.request)
+        return await client.request(method, f"/api/v1{path}", headers=headers, **kwargs)
 
     monkeypatch.setattr(_SandboxClient, "_send", send_via_app)
 
@@ -831,33 +815,6 @@ async def test_mcp_tools_send_the_unattended_mode_the_models_route_serves(
     ]
 
 
-async def test_create_automation_tool_refuses_a_backend_without_new_channels(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    auth_workspace: tuple[dict[str, str], Workspace],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _headers, workspace = auth_workspace
-    route_sandbox_client_to_app(monkeypatch, client, frozenset({"channel_members"}))
-    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
-    async with main_module.mcp_endpoint.run():
-        refused = await mcp_call_tool(
-            client,
-            authorization,
-            "create_automation",
-            name="Digest",
-            prompt="Review yesterday's changes",
-            cron_expression="0 9 * * *",
-            channel_members=[{"model_id": "sonnet"}],
-        )
-    workspace.sandbox_provider = "host"
-    await db_session.commit()
-
-    assert refused["isError"], refused
-    assert "does not support new-channel targets" in refused["content"][0]["text"]
-    assert (await db_session.scalars(select(Automation))).all() == []
-
-
 async def test_create_automation_tool_with_run_at_and_chat_id(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -897,92 +854,29 @@ async def test_create_automation_tool_with_run_at_and_chat_id(
     )
 
 
-async def test_create_automation_tool_refuses_a_backend_without_targets(
+async def test_update_automation_tool_reports_an_unknown_automation(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     auth_workspace: tuple[dict[str, str], Workspace],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _headers, workspace = auth_workspace
-    route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
+    route_sandbox_client_to_app(monkeypatch, client)
     authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
     target = await add_target_chat(db_session, workspace)
     async with main_module.mcp_endpoint.run():
-        refused = await mcp_call_tool(
-            client,
-            authorization,
-            "create_automation",
-            name="Digest",
-            prompt="Review yesterday's changes",
-            cron_expression="0 9 * * *",
-            chat_id=str(target.id),
-        )
-    workspace.sandbox_provider = "host"
-    await db_session.commit()
-
-    assert refused["isError"], refused
-    assert "does not support existing targets" in refused["content"][0]["text"]
-    assert (await db_session.scalars(select(Automation))).all() == []
-
-
-async def test_update_automation_tool_refuses_a_target_the_backend_lacks(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    auth_workspace: tuple[dict[str, str], Workspace],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _headers, workspace = auth_workspace
-    members = [{"model_id": "sonnet", "display_name": "reviewer"}]
-    automation = Automation(
-        user_id=workspace.user_id,
-        workspace_id=workspace.id,
-        channel_members=members,
-        name="Digest",
-        prompt="Review yesterday's changes",
-        model_id="sonnet",
-        cron_expression="0 9 * * *",
-        next_run_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
-    )
-    db_session.add(automation)
-    await db_session.commit()
-    route_sandbox_client_to_app(monkeypatch, client, frozenset({"chat_id"}))
-    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
-    target = await add_target_chat(db_session, workspace)
-    unknown_id = uuid4()
-    async with main_module.mcp_endpoint.run():
-        refused = await mcp_call_tool(
-            client,
-            authorization,
-            "update_automation",
-            automation_id=str(automation.id),
-            name="Renamed",
-            chat_id=str(target.id),
-        )
-        uppercase = await mcp_call_tool(
-            client,
-            authorization,
-            "update_automation",
-            automation_id=str(automation.id).upper(),
-            name="Renamed",
-            chat_id=str(target.id),
-        )
         missing = await mcp_call_tool(
             client,
             authorization,
             "update_automation",
-            automation_id=str(unknown_id),
+            automation_id=str(uuid4()),
             chat_id=str(target.id),
         )
     workspace.sandbox_provider = "host"
     await db_session.commit()
 
-    for result in (refused, uppercase):
-        assert result["isError"], result
-        assert "does not support chat_id" in result["content"][0]["text"]
     assert missing["isError"], missing
-    assert f"Automation {unknown_id} not found." in missing["content"][0]["text"]
-    await db_session.refresh(automation)
-    assert (automation.name, automation.channel_members) == ("Digest", members)
+    assert "Automation not found" in missing["content"][0]["text"]
 
 
 async def test_automation_tools_stay_in_the_agent_workspace(
@@ -1043,43 +937,6 @@ async def test_automation_tools_stay_in_the_agent_workspace(
     assert moved["isError"] and limited in moved["content"][0]["text"]
     [automation] = (await db_session.scalars(select(Automation))).all()
     assert automation.workspace_id == workspace.id
-
-
-async def test_update_automation_tool_names_unapplied_run_at(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    auth_workspace: tuple[dict[str, str], Workspace],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _headers, workspace = auth_workspace
-    route_sandbox_client_to_app(monkeypatch, client, frozenset({"run_at"}))
-    authorization = await docker_chat_authorization(db_session, workspace, monkeypatch)
-    async with main_module.mcp_endpoint.run():
-        created = await mcp_call_tool(
-            client,
-            authorization,
-            "create_automation",
-            name="Digest",
-            prompt="Review yesterday's changes",
-            cron_expression="0 9 * * *",
-        )
-        refused = await mcp_call_tool(
-            client,
-            authorization,
-            "update_automation",
-            automation_id=created["structuredContent"]["automation"]["id"],
-            name="Renamed",
-            run_at="2099-01-02T03:04:00+00:00",
-        )
-    workspace.sandbox_provider = "host"
-    await db_session.commit()
-
-    assert refused["isError"], refused
-    assert "run_at was not applied" in refused["content"][0]["text"]
-    assert "kept its other changes" in refused["content"][0]["text"]
-    [automation] = (await db_session.scalars(select(Automation))).all()
-    assert automation.name == "Renamed"
-    assert automation.cron_expression == "0 9 * * *"
 
 
 async def route_sandbox_client_to_app_as_host(
