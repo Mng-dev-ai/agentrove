@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 
 interface UseInputStateParams {
   chatId: string | undefined;
@@ -13,9 +20,14 @@ interface UseInputStateResult {
 }
 
 const unsentMessages = new Map<string, string>();
+const chatsWithUnsentFiles = new Set<string>();
 
 function unsentMessage(chatId: string | undefined): string {
   return (chatId && unsentMessages.get(chatId)) || '';
+}
+
+export function hasUnsentInput(chatId: string): boolean {
+  return unsentMessages.has(chatId) || chatsWithUnsentFiles.has(chatId);
 }
 
 export function useInputState({ chatId }: UseInputStateParams): UseInputStateResult {
@@ -43,6 +55,14 @@ export function useInputState({ chatId }: UseInputStateParams): UseInputStateRes
     },
     [chatId],
   );
+
+  useEffect(() => {
+    if (!chatId || inputFiles.length === 0) return;
+    chatsWithUnsentFiles.add(chatId);
+    return () => {
+      chatsWithUnsentFiles.delete(chatId);
+    };
+  }, [chatId, inputFiles]);
 
   const clearInput = useCallback(() => {
     setInputMessage('');

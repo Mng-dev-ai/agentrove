@@ -291,6 +291,14 @@ async function updateChat(chatId: string, updateData: { title?: string }): Promi
   });
 }
 
+async function discardUnusedChat(chatId: string): Promise<void> {
+  validateId(chatId, 'Chat ID');
+
+  await serviceCall(async () => {
+    await resolveChatClient(chatId).post(`/chat/chats/${chatId}/discard-unused`);
+  });
+}
+
 async function deleteChat(chatId: string): Promise<void> {
   validateId(chatId, 'Chat ID');
 
@@ -498,6 +506,7 @@ export const chatService = {
   forkChat,
   promoteChat,
   updateChat,
+  discardUnusedChat,
   deleteChat,
   deleteAllChats,
   getContextUsage,

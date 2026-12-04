@@ -10,7 +10,7 @@ import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { PaneSessionPanel } from '@/components/chat/session-panel/PaneSessionPanel';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { useUIStore } from '@/store/uiStore';
+import { closeSplitChatPane } from '@/utils/sideQuestion';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import type { AgentTileId } from '@/types/ui.types';
@@ -41,7 +41,7 @@ export const AgentPane = memo(function AgentPane({ chatId, agentTile }: AgentPan
             variant="ghost"
             size="icon"
             className={styles['close-button']}
-            onClick={() => useUIStore.getState().closeSplitChat(chatId)}
+            onClick={() => closeSplitChatPane(chatId)}
             aria-label="Close split"
           >
             <X className={styles['close-icon']} />

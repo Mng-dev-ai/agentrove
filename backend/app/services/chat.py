@@ -782,52 +782,83 @@ class ChatService(BaseDbService[Chat]):
         await self._delete_linked_channels(user.id, [chat_id])
         async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
+            await self._delete_live_chat(db, chat, user)
 
-            sandbox_id = chat.sandbox_id
-            sandbox = self.sandbox_for_workspace(chat.workspace)
-            now = datetime.now(timezone.utc)
-            chat.deleted_at = now
-
-            sub_thread_result = await db.execute(
-                select(Chat.id, Chat.worktree_cwd).filter(
-                    Chat.parent_chat_id == chat_id,
-                    Chat.user_id == user.id,
-                    Chat.deleted_at.is_(None),
-                    Chat.is_visible(),
-                )
+    async def discard_unused_sub_thread_fork(
+        self, chat_id: UUID, user: User, queue_service: QueueService
+    ) -> None:
+        # Holding the start slot through the commit means a turn either reserved
+        # it first (refused here) or reads the chat after it is deleted.
+        async with (
+            ChatStreamRuntime.chat_start_slot(str(chat_id)) as reserved,
+            self.write_session() as db,
+        ):
+            chat = await self._live_chat(db, chat_id, user)
+            has_message = await db.scalar(
+                select(Message.id).filter(Message.chat_id == chat_id).limit(1)
             )
-            sub_threads = sub_thread_result.all()
-            sub_thread_ids = [row[0] for row in sub_threads]
-
-            deleted_ids = [chat_id, *sub_thread_ids]
-
-            if sub_thread_ids:
-                await db.execute(
-                    update(Chat)
-                    .where(Chat.id.in_(sub_thread_ids))
-                    .values(deleted_at=now, updated_at=now)
+            queued = await queue_service.get_queue(str(chat_id))
+            if (
+                not reserved
+                or chat.parent_chat_id is None
+                or chat.forked_from_chat_id is None
+                or has_message is not None
+                or queued
+            ):
+                raise ChatException(
+                    "Only an unused sub-thread fork can be discarded",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    status_code=409,
                 )
-            await self.soft_delete_messages(db, deleted_ids, now)
+            await self._delete_live_chat(db, chat, user)
 
-            await db.flush()
-            worktrees = await AgentService.unreferenced_worktrees(
-                db,
-                [
-                    (chat.workspace_id, cwd)
-                    for cwd in (chat.worktree_cwd, *(row[1] for row in sub_threads))
-                ],
+    async def _delete_live_chat(self, db: AsyncSession, chat: Chat, user: User) -> None:
+        chat_id = chat.id
+        sandbox_id = chat.sandbox_id
+        sandbox = self.sandbox_for_workspace(chat.workspace)
+        now = datetime.now(timezone.utc)
+        chat.deleted_at = now
+
+        sub_thread_result = await db.execute(
+            select(Chat.id, Chat.worktree_cwd).filter(
+                Chat.parent_chat_id == chat_id,
+                Chat.user_id == user.id,
+                Chat.deleted_at.is_(None),
+                Chat.is_visible(),
             )
-            await db.commit()
-            await self.release_deleted_chats(deleted_ids)
-            # A channel linked since the first sweep committed before the delete.
-            await self._delete_linked_channels(user.id, [chat_id])
+        )
+        sub_threads = sub_thread_result.all()
+        sub_thread_ids = [row[0] for row in sub_threads]
 
-            if sandbox_id:
-                git_service = GitService(sandbox)
-                for _, worktree_cwd in worktrees:
-                    asyncio.create_task(
-                        git_service.remove_worktree(sandbox_id, worktree_cwd)
-                    )
+        deleted_ids = [chat_id, *sub_thread_ids]
+
+        if sub_thread_ids:
+            await db.execute(
+                update(Chat)
+                .where(Chat.id.in_(sub_thread_ids))
+                .values(deleted_at=now, updated_at=now)
+            )
+        await self.soft_delete_messages(db, deleted_ids, now)
+
+        await db.flush()
+        worktrees = await AgentService.unreferenced_worktrees(
+            db,
+            [
+                (chat.workspace_id, cwd)
+                for cwd in (chat.worktree_cwd, *(row[1] for row in sub_threads))
+            ],
+        )
+        await db.commit()
+        await self.release_deleted_chats(deleted_ids)
+        # A channel linked since the first sweep committed before the delete.
+        await self._delete_linked_channels(user.id, [chat_id])
+
+        if sandbox_id:
+            git_service = GitService(sandbox)
+            for _, worktree_cwd in worktrees:
+                asyncio.create_task(
+                    git_service.remove_worktree(sandbox_id, worktree_cwd)
+                )
 
     async def delete_all_chats(self, user: User) -> int:
         async with self.session_factory() as db:

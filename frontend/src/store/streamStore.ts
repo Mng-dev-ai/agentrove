@@ -24,6 +24,9 @@ interface StreamState {
   addStreamMetadataIfAbsent: (metadata: StreamMetadata) => void;
 }
 
+// Set before a send clears its draft; cleared once the stream is registered or the send fails.
+export const turnStartingChatIds = new Set<string>();
+
 function getChatMessageKey(chatId: string, messageId: string): string {
   return `${chatId}:${messageId}`;
 }

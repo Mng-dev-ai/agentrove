@@ -1,5 +1,6 @@
 import asyncio
 import subprocess
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -521,3 +522,69 @@ async def test_promote_is_refused_while_a_turn_is_starting(
     assert reserved
     assert refused.status_code == 409, refused.text
     assert promoted.status_code == 200, promoted.text
+
+
+async def test_discard_deletes_an_empty_sub_thread_fork(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    parent = await create_chat_row(db_session, user, workspace, title="Parent")
+    side = await create_chat_row(db_session, user, workspace, title="Side")
+    side.parent_chat_id = side.forked_from_chat_id = parent.id
+    await db_session.commit()
+
+    discarded = await client.post(
+        f"/api/v1/chat/chats/{side.id}/discard-unused", headers=headers
+    )
+    detail = await client.get(f"/api/v1/chat/chats/{side.id}", headers=headers)
+
+    assert discarded.status_code == 204, discarded.text
+    assert detail.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "case", ["message", "turn_starting", "plain_sub_thread", "plain_fork"]
+)
+async def test_discard_refuses_a_chat_that_is_not_an_unused_sub_thread_fork(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    case: str,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    parent = await create_chat_row(db_session, user, workspace, title="Parent")
+    side = await create_chat_row(db_session, user, workspace, title="Side")
+    if case != "plain_fork":
+        side.parent_chat_id = parent.id
+    if case != "plain_sub_thread":
+        side.forked_from_chat_id = parent.id
+    if case == "message":
+        db_session.add(
+            Message(
+                chat_id=side.id,
+                role=MessageRole.USER,
+                content_text="question",
+                stream_status=MessageStreamStatus.COMPLETED,
+            )
+        )
+    await db_session.commit()
+    url = f"/api/v1/chat/chats/{side.id}/discard-unused"
+
+    async with AsyncExitStack() as turn:
+        if case == "turn_starting":
+            await turn.enter_async_context(
+                ChatStreamRuntime.chat_start_slot(str(side.id))
+            )
+        refused = await client.post(url, headers=headers)
+    detail = await client.get(f"/api/v1/chat/chats/{side.id}", headers=headers)
+
+    assert refused.status_code == 409, refused.text
+    assert detail.status_code == 200
