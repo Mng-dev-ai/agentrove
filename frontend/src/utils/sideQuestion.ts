@@ -130,17 +130,6 @@ function openForkedSideChat(sideChatId: string, askingChatId: string): void {
   );
 }
 
-async function forkSideChat(
-  chat: Chat,
-  title: string,
-  { startsTurn }: { startsTurn: boolean },
-): Promise<Chat> {
-  const sideChat = await chatService.forkChat(chat.id, { asSubThread: true, title });
-  await applyCreatedChat(queryClient, sideChat);
-  if (startsTurn) turnStartingChatIds.add(sideChat.id);
-  return sideChat;
-}
-
 // The route chat of a mounted chat page, or a chat in one of its split panes.
 export function isChatOnScreen(chatId: string): boolean {
   const { mountedSurfaceId, splitChatIds } = useUIStore.getState();
@@ -172,7 +161,12 @@ export async function openSideChat(chat: Chat): Promise<void> {
   try {
     let sideChatId = openSplitSideChatId(chat);
     if (!sideChatId) {
-      sideChatId = (await forkSideChat(chat, SIDE_CHAT_TITLE, { startsTurn: false })).id;
+      const sideChat = await chatService.forkChat(chat.id, {
+        asSubThread: true,
+        title: SIDE_CHAT_TITLE,
+      });
+      await applyCreatedChat(queryClient, sideChat);
+      sideChatId = sideChat.id;
       if (!isChatOnScreen(chat.id)) return;
       openForkedSideChat(sideChatId, chat.id);
     }
@@ -192,8 +186,14 @@ export async function startSideQuestion(
   { prompt, attachedFiles }: SideQuestionInput,
   fallback: SideQuestionSettings,
 ): Promise<void> {
-  const sideChat = await forkSideChat(chat, sideChatTitle(question), { startsTurn: true });
+  const sideChat = await chatService.forkChat(chat.id, {
+    asSubThread: true,
+    title: sideChatTitle(question),
+  });
+  // Marked before the fork reaches any cache, where its pane could be opened and closed.
+  turnStartingChatIds.add(sideChat.id);
   try {
+    await applyCreatedChat(queryClient, sideChat);
     openForkedSideChat(sideChat.id, chat.id);
     await startChatTurn({
       prompt,

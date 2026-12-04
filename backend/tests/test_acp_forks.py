@@ -588,3 +588,68 @@ async def test_discard_refuses_a_chat_that_is_not_an_unused_sub_thread_fork(
 
     assert refused.status_code == 409, refused.text
     assert detail.status_code == 200
+
+
+async def test_turn_start_during_a_discard_is_refused_as_not_found(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    side = await create_chat_row(db_session, user, workspace, title="Side")
+
+    with ChatStreamRuntime.discard_record(str(side.id)) as recorded:
+        started = await send_message(
+            client, headers, chat_id=str(side.id), model_id="sonnet", prompt="hi"
+        )
+
+    assert recorded
+    assert started.status_code == 404, started.text
+
+
+async def test_refused_discard_leaves_turn_start_state_untouched(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    parent = await create_chat_row(db_session, user, workspace, title="Parent")
+    side = await create_chat_row(db_session, user, workspace, title="Side")
+    side.parent_chat_id = side.forked_from_chat_id = parent.id
+    db_session.add(
+        Message(
+            chat_id=side.id,
+            role=MessageRole.USER,
+            content_text="question",
+            stream_status=MessageStreamStatus.COMPLETED,
+        )
+    )
+    await db_session.commit()
+    touched: list[str] = []
+
+    class RecordingDict(dict[str, asyncio.Event]):
+        def __setitem__(self, key: str, value: asyncio.Event) -> None:
+            touched.append(key)
+            super().__setitem__(key, value)
+
+    class RecordingSet(set[str]):
+        def add(self, item: str) -> None:
+            touched.append(item)
+            super().add(item)
+
+    monkeypatch.setattr(ChatStreamRuntime, "_starting_chat_ids", RecordingDict())
+    monkeypatch.setattr(ChatStreamRuntime, "_discarding_chat_ids", RecordingSet())
+
+    refused = await client.post(
+        f"/api/v1/chat/chats/{side.id}/discard-unused", headers=headers
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert touched == []

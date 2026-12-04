@@ -691,15 +691,19 @@ class ChatService(BaseDbService[Chat]):
         chat: Chat | None = result.scalar_one_or_none()
 
         if not chat:
-            raise ChatException(
-                "Chat not found or you don't have permission to access it",
-                error_code=ErrorCode.CHAT_NOT_FOUND,
-                details={"chat_id": str(chat_id)},
-                status_code=404,
-            )
+            raise self._chat_not_found(chat_id)
         self.require_agent_workspace(user, chat.workspace_id)
 
         return chat
+
+    @staticmethod
+    def _chat_not_found(chat_id: UUID) -> ChatException:
+        return ChatException(
+            "Chat not found or you don't have permission to access it",
+            error_code=ErrorCode.CHAT_NOT_FOUND,
+            details={"chat_id": str(chat_id)},
+            status_code=404,
+        )
 
     async def mark_chat_viewed(self, chat_id: UUID) -> None:
         # Explicitly keep updated_at in place — the Base onupdate would otherwise
@@ -787,30 +791,30 @@ class ChatService(BaseDbService[Chat]):
     async def discard_unused_sub_thread_fork(
         self, chat_id: UUID, user: User, queue_service: QueueService
     ) -> None:
-        # Holding the start slot through the commit means a turn either reserved
-        # it first (refused here) or reads the chat after it is deleted.
-        async with (
-            ChatStreamRuntime.chat_start_slot(str(chat_id)) as reserved,
-            self.write_session() as db,
-        ):
+        not_discardable = ChatException(
+            "Only an unused sub-thread fork can be discarded",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=409,
+        )
+        async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
             has_message = await db.scalar(
                 select(Message.id).filter(Message.chat_id == chat_id).limit(1)
             )
             queued = await queue_service.get_queue(str(chat_id))
             if (
-                not reserved
-                or chat.parent_chat_id is None
+                chat.parent_chat_id is None
                 or chat.forked_from_chat_id is None
                 or has_message is not None
                 or queued
             ):
-                raise ChatException(
-                    "Only an unused sub-thread fork can be discarded",
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    status_code=409,
-                )
-            await self._delete_live_chat(db, chat, user)
+                raise not_discardable
+            # Recorded only after the checks, so a used chat never looks busy; a
+            # turn start that sees the record answers 404 instead of queueing.
+            with ChatStreamRuntime.discard_record(str(chat_id)) as recorded:
+                if not recorded:
+                    raise not_discardable
+                await self._delete_live_chat(db, chat, user)
 
     async def _delete_live_chat(self, db: AsyncSession, chat: Chat, user: User) -> None:
         chat_id = chat.id
@@ -1329,6 +1333,8 @@ class ChatService(BaseDbService[Chat]):
         member_turn: ChannelMemberTurn | None = None,
         user_app_notice: str | None = None,
     ) -> ChatCompletionResult:
+        if ChatStreamRuntime.has_pending_discard(str(request.chat_id)):
+            raise self._chat_not_found(request.chat_id)
         async with ChatStreamRuntime.chat_start_slot(str(request.chat_id)) as reserved:
             if not reserved:
                 raise ChatException(

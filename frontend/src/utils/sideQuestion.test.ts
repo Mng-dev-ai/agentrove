@@ -5,6 +5,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
 import { ServiceError } from '@/services/base/ServiceError';
 import { chatService } from '@/services/chatService';
+import { DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
 import { turnStartingChatIds } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat, Model } from '@/types/chat.types';
@@ -14,6 +15,7 @@ import {
   openSideChat,
   sideQuestionIntent,
   sideQuestionUnavailableReason,
+  startSideQuestion,
   withSideQuestionCommand,
 } from './sideQuestion';
 
@@ -191,6 +193,35 @@ describe('closeSplitChatPane', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(queryClient.getQueryData(queryKeys.chat(sideChat.id))).toEqual(sideChat);
+  });
+});
+
+describe('startSideQuestion', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    turnStartingChatIds.clear();
+  });
+
+  it('marks the fork as starting a turn before the fork is cached', async () => {
+    vi.spyOn(chatService, 'forkChat').mockResolvedValue(sideChat);
+    vi.spyOn(chatService, 'startCompletion').mockResolvedValue({ messageId: 'm-1' });
+    const setQueryData = queryClient.setQueryData.bind(queryClient);
+    let markedWhenCached = false;
+    vi.spyOn(queryClient, 'setQueryData').mockImplementation((key, updater) => {
+      if (JSON.stringify(key) === JSON.stringify(queryKeys.chat(sideChat.id))) {
+        markedWhenCached = turnStartingChatIds.has(sideChat.id);
+      }
+      return setQueryData(key, updater);
+    });
+
+    await startSideQuestion(
+      { kind: 'ask', chat: claudeChat, model: sonnet, question: 'why?' },
+      { prompt: 'why?', attachedFiles: null },
+      { permissionMode: DEFAULT_PERMISSION_MODE, thinkingMode: '', personaName: 'default' },
+    );
+
+    expect(markedWhenCached).toBe(true);
   });
 });
 
