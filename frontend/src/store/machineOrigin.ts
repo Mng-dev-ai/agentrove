@@ -132,6 +132,10 @@ export function assignSandboxesToMachine(machineId: string, sandboxIds: Iterable
   assign(SANDBOXES_KEY, machineId, sandboxIds);
 }
 
+export function forgetSandboxOrigin(sandboxId: string): void {
+  update(SANDBOXES_KEY, (origins) => origins.delete(sandboxId));
+}
+
 export function assignChatRecordsToMachine(
   machineId: string,
   chats: { id: string; sandbox_id: string; channel_id: string | null }[],

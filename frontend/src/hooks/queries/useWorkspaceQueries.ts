@@ -1,14 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type InfiniteData } from '@tanstack/react-query';
 import { workspaceService } from '@/services/workspaceService';
 import type {
   Workspace,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
 } from '@/types/workspace.types';
-import type { PaginatedResponse } from '@/types/api.types';
-import type { Chat } from '@/types/chat.types';
+import type { PaginatedChats, PaginatedResponse } from '@/types/api.types';
+import type { Chat, ChatSearchResponse } from '@/types/chat.types';
 import type { Channel } from '@/types/channel.types';
 import { useChannelStore } from '@/store/channelStore';
+import { forgetWorkspace } from '@/store/forgetChat';
 import { useMachineOnline } from '@/store/machineStore';
 import { LOCAL_MACHINE_ID, type MachineQueryOptions } from '@/types/machine.types';
 import { createMutation } from './createMutation';
@@ -17,6 +18,16 @@ import { queryKeys } from './queryKeys';
 const EMPTY_WORKSPACES: Workspace[] = [];
 
 const selectWorkspaces = (data: PaginatedResponse<Workspace>) => data.items;
+
+// Search results carry no Chat records; every other machine chat cache is a page or pages.
+function listedChats(
+  data: InfiniteData<PaginatedChats> | PaginatedChats | ChatSearchResponse | undefined,
+): Chat[] {
+  if (!data) return [];
+  if ('items' in data) return data.items;
+  if ('pageParams' in data) return data.pages.flatMap((page) => page.items);
+  return [];
+}
 
 export const workspacesQuery = (machineId: string) => ({
   queryKey: queryKeys.machine.workspaces(machineId),
@@ -80,6 +91,37 @@ export const useDeleteWorkspaceMutation = createMutation<
 >(
   ({ machineId, workspaceId }) => workspaceService.deleteWorkspace(machineId, workspaceId),
   async (queryClient, _data, { machineId, workspaceId }) => {
+    const workspaceChats = [
+      ...queryClient
+        .getQueriesData<Chat | Chat[]>({ queryKey: queryKeys.chatAll })
+        .flatMap(([, data]) => (Array.isArray(data) ? data : data ? [data] : [])),
+      ...queryClient
+        .getQueriesData<
+          InfiniteData<PaginatedChats> | PaginatedChats | ChatSearchResponse
+        >({ queryKey: queryKeys.machine.chats(machineId) })
+        .flatMap(([, data]) => listedChats(data)),
+    ].filter((chat) => chat.workspace_id === workspaceId);
+    const workspaceChannels = [
+      ...queryClient
+        .getQueriesData<Channel>({ queryKey: queryKeys.channelAll })
+        .flatMap(([, channel]) => (channel ? [channel] : [])),
+      ...queryClient
+        .getQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll })
+        .flatMap(([, channels]) => channels ?? []),
+    ].filter((channel) => channel.workspace_id === workspaceId);
+    const sandboxId =
+      queryClient
+        .getQueryData<PaginatedResponse<Workspace>>(queryKeys.machine.workspaces(machineId))
+        ?.items.find((workspace) => workspace.id === workspaceId)?.sandbox_id ??
+      workspaceChats[0]?.sandbox_id;
+    if (sandboxId) {
+      forgetWorkspace(
+        sandboxId,
+        workspaceChats.map((chat) => chat.id),
+        workspaceChannels,
+      );
+    }
+
     const allCachedChats = queryClient.getQueriesData<Chat>({ queryKey: queryKeys.chatAll });
     for (const [, chat] of allCachedChats) {
       if (chat?.workspace_id === workspaceId) {

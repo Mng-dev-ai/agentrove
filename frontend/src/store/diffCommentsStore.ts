@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { SelectedLineRange } from '@pierre/diffs';
 
+const STORAGE_KEY = 'diff-comments-storage';
+
 export interface DiffComment extends SelectedLineRange {
   id: string;
   // Diff-relative file name; the workspace path is resolved at send time.
@@ -22,6 +24,7 @@ interface DiffCommentsState {
   updateComment: (scopeKey: string, id: string, body: string) => void;
   removeComment: (scopeKey: string, id: string) => void;
   clearScope: (scopeKey: string) => void;
+  forgetSandbox: (sandboxId: string) => void;
 }
 
 function withScope(
@@ -71,10 +74,32 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
           ...withScope(state.commentsByScope, scopeKey, []),
           editingCommentId: null,
         })),
+      forgetSandbox: (sandboxId) =>
+        set((state) => {
+          const scopes = Object.entries(state.commentsByScope);
+          const isDropped = (scopeKey: string) => scopeKey.startsWith(`${sandboxId}\0`);
+          const editingDropped = scopes.some(
+            ([scopeKey, comments]) =>
+              isDropped(scopeKey) && comments.some((c) => c.id === state.editingCommentId),
+          );
+          return {
+            commentsByScope: Object.fromEntries(
+              scopes.filter(([scopeKey]) => !isDropped(scopeKey)),
+            ),
+            editingCommentId: editingDropped ? null : state.editingCommentId,
+          };
+        }),
     }),
     {
-      name: 'diff-comments-storage',
+      name: STORAGE_KEY,
       partialize: (state) => ({ commentsByScope: state.commentsByScope }),
     },
   ),
 );
+
+// Persist writes the whole map, so a tab must pick up other tabs' writes before its next one.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) void useDiffCommentsStore.persist.rehydrate();
+  });
+}
