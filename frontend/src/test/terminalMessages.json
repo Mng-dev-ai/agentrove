@@ -1,0 +1,15 @@
+{
+  "client": [
+    { "type": "auth", "token": "terminal-token" },
+    { "type": "init", "rows": 40, "cols": 120 },
+    { "type": "resize", "rows": 30, "cols": 100 },
+    { "type": "refresh" },
+    { "type": "detach" },
+    { "type": "close" }
+  ],
+  "server": [
+    { "type": "init", "id": "pty-1", "rows": 40, "cols": 120 },
+    { "type": "stdout", "data": "restored screen" },
+    { "type": "ping" }
+  ]
+}

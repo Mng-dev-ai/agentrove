@@ -10,18 +10,10 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 from app.constants import (
-    DEFAULT_PTY_COLS,
-    DEFAULT_PTY_ROWS,
     DEFAULT_TERMINAL_ID,
     WS_CLOSE_AUTH_FAILED,
     WS_CLOSE_INVALID_CWD,
     WS_CLOSE_SLOW_VIEWER,
-    WS_MSG_CLOSE,
-    WS_MSG_DETACH,
-    WS_MSG_INIT,
-    WS_MSG_PING,
-    WS_MSG_REFRESH,
-    WS_MSG_RESIZE,
 )
 from app.core.security import (
     resolve_websocket_sandbox_access,
@@ -35,6 +27,13 @@ from app.models.schemas.browser import (
     BrowserErrorBody,
     BrowserPingMessage,
 )
+from app.models.schemas.terminal import (
+    InitMessage,
+    ResizeMessage,
+    TerminalClientMessage,
+    TerminalInitMessage,
+    TerminalPingMessage,
+)
 from app.services.browser.registry import (
     BrowserSandbox,
     BrowserViewer,
@@ -43,7 +42,6 @@ from app.services.browser.registry import (
 from app.services.device_session import DeviceSession
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.terminal import TerminalSessionRecord, terminal_session_registry
-from app.utils.parsing import parse_pty_dimension
 from app.utils.sandbox import normalize_relative_path
 
 router = APIRouter()
@@ -52,6 +50,9 @@ logger = logging.getLogger(__name__)
 WS_RECEIVE_TIMEOUT_SECONDS = 30.0
 BROWSER_CLIENT_MESSAGE: TypeAdapter[BrowserClientMessage] = TypeAdapter(
     BrowserClientMessage
+)
+TERMINAL_CLIENT_MESSAGE: TypeAdapter[TerminalClientMessage] = TypeAdapter(
+    TerminalClientMessage
 )
 MAX_BROWSER_MESSAGE_BYTES = 2 * 1024 * 1024
 COOKIE_MESSAGE_TYPES = frozenset({"cookies_import", "cookies_clear"})
@@ -149,7 +150,7 @@ async def serve_terminal(
             )
         except asyncio.TimeoutError:
             try:
-                await websocket.send_text(json.dumps({"type": WS_MSG_PING}))
+                await websocket.send_text(TerminalPingMessage().model_dump_json())
             except (RuntimeError, OSError):
                 # Dead peer: return so the caller detaches instead of raising.
                 return True
@@ -168,69 +169,31 @@ async def serve_terminal(
             continue
 
         try:
-            data = json.loads(message["text"])
-        except json.JSONDecodeError:
+            parsed = TERMINAL_CLIENT_MESSAGE.validate_json(message["text"])
+        except ValidationError:
             continue
 
-        if not isinstance(data, dict):
-            continue
-
-        data_type = data.get("type")
-        if not data_type:
-            continue
-
-        if data_type == WS_MSG_INIT:
-            rows = parse_pty_dimension(
-                data.get("rows"),
-                default=DEFAULT_PTY_ROWS,
-                min_value=1,
-                max_value=500,
-            )
-            cols = parse_pty_dimension(
-                data.get("cols"),
-                default=DEFAULT_PTY_COLS,
-                min_value=1,
-                max_value=500,
-            )
-
-            await session.ensure_started(rows, cols)
+        if isinstance(parsed, InitMessage):
+            await session.ensure_started(parsed.rows, parsed.cols)
             await session.attach(websocket)
 
             await websocket.send_text(
-                json.dumps(
-                    {
-                        "type": WS_MSG_INIT,
-                        "id": session.pty_id,
-                        "rows": rows,
-                        "cols": cols,
-                    }
-                )
+                TerminalInitMessage(
+                    id=session.pty_id, rows=parsed.rows, cols=parsed.cols
+                ).model_dump_json()
             )
 
-        elif data_type == WS_MSG_REFRESH:
+        elif isinstance(parsed, ResizeMessage):
+            if parsed.rows > 0 and parsed.cols > 0:
+                await session.resize(parsed.rows, parsed.cols)
+        elif parsed.type == "refresh":
             # Client-driven repaint once xterm is sized (not at init — race
             # with reconnect). Via tmux, not pane stdin (TUI would swallow keys).
             await session.refresh_tmux_client()
-
-        elif data_type == WS_MSG_RESIZE:
-            rows = parse_pty_dimension(
-                data.get("rows"),
-                default=0,
-                min_value=0,
-                max_value=500,
-            )
-            cols = parse_pty_dimension(
-                data.get("cols"),
-                default=0,
-                min_value=0,
-                max_value=500,
-            )
-            if rows > 0 and cols > 0:
-                await session.resize(rows, cols)
-        elif data_type == WS_MSG_CLOSE:
+        elif parsed.type == "close":
             await session.terminate()
             return True
-        elif data_type == WS_MSG_DETACH:
+        elif parsed.type == "detach":
             return True
 
 

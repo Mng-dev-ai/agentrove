@@ -15,7 +15,11 @@ import {
 
 import { useXterm } from '@/hooks/useXterm';
 import { TerminalSearch } from '@/components/sandbox/terminal/TerminalSearch/TerminalSearch';
-import type { TerminalSize } from '@/types/sandbox.types';
+import type {
+  TerminalClientMessage,
+  TerminalServerMessage,
+  TerminalSize,
+} from '@/types/sandbox.types';
 import styles from './TerminalTab.module.scss';
 
 export interface TerminalTabProps {
@@ -77,7 +81,13 @@ export function TerminalTab({
       return;
     }
 
-    ws.send(JSON.stringify({ type: 'resize', rows: size.rows, cols: size.cols }));
+    ws.send(
+      JSON.stringify({
+        type: 'resize',
+        rows: size.rows,
+        cols: size.cols,
+      } satisfies TerminalClientMessage),
+    );
     lastSentSizeRef.current = size;
   }, []);
 
@@ -134,7 +144,7 @@ export function TerminalTab({
       lastSentSizeRef.current = null;
 
       const handleOpen = () => {
-        ws.send(JSON.stringify({ type: 'auth', token }));
+        ws.send(JSON.stringify({ type: 'auth', token } satisfies TerminalClientMessage));
 
         const size =
           fitTerminal() ??
@@ -142,7 +152,13 @@ export function TerminalTab({
             ? { rows: terminalRef.current.rows, cols: terminalRef.current.cols }
             : { rows: 24, cols: 80 });
 
-        ws.send(JSON.stringify({ type: 'init', rows: size.rows, cols: size.cols }));
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            rows: size.rows,
+            cols: size.cols,
+          } satisfies TerminalClientMessage),
+        );
         hasSentInitRef.current = true;
         lastSentSizeRef.current = size;
       };
@@ -178,9 +194,9 @@ export function TerminalTab({
           return;
         }
 
-        let message: Record<string, unknown>;
+        let message: TerminalServerMessage;
         try {
-          message = JSON.parse(event.data) as Record<string, unknown>;
+          message = JSON.parse(event.data) as TerminalServerMessage;
         } catch {
           logger.error('Malformed terminal frame', 'TerminalTab', event.data);
           return;
@@ -204,7 +220,7 @@ export function TerminalTab({
           // so ask tmux for a repaint now that this socket can display it —
           // an earlier connection torn down mid-handshake may have consumed
           // the previous repaint.
-          ws.send(JSON.stringify({ type: 'refresh' }));
+          ws.send(JSON.stringify({ type: 'refresh' } satisfies TerminalClientMessage));
           setSessionState('ready');
         }
       };
@@ -239,7 +255,7 @@ export function TerminalTab({
 
       const handleBeforeUnload = () => {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'detach' }));
+          ws.send(JSON.stringify({ type: 'detach' } satisfies TerminalClientMessage));
         }
         ws.close();
       };
@@ -258,7 +274,7 @@ export function TerminalTab({
         ws.removeEventListener('close', handleClose);
 
         if (!shouldCloseRef.current && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'detach' }));
+          ws.send(JSON.stringify({ type: 'detach' } satisfies TerminalClientMessage));
         }
         ws.close();
         resetWsRefs();
@@ -301,7 +317,7 @@ export function TerminalTab({
     isClosingRef.current = true;
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'close' }));
+      ws.send(JSON.stringify({ type: 'close' } satisfies TerminalClientMessage));
     }
     ws?.close();
     resetWsRefs();

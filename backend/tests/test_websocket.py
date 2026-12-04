@@ -13,16 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.endpoints import websocket as websocket_endpoint
 from app.constants import (
+    DEFAULT_PTY_COLS,
+    DEFAULT_PTY_ROWS,
     PTY_OUTPUT_QUEUE_SIZE,
     WS_CLOSE_AUTH_FAILED,
     WS_CLOSE_INVALID_CWD,
     WS_CLOSE_SANDBOX_NOT_FOUND,
     WS_MSG_AUTH,
-    WS_MSG_CLOSE,
-    WS_MSG_DETACH,
-    WS_MSG_INIT,
-    WS_MSG_REFRESH,
-    WS_MSG_RESIZE,
 )
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.base import SandboxProvider
@@ -251,10 +248,10 @@ async def attach_then_detach_terminal(
     websocket, task = start_terminal(
         sandbox_id, token, query_params={"terminalId": terminal_id}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
     pty_id = json.loads(websocket.sent_text[0])["id"]
-    websocket.push_text(json.dumps({"type": WS_MSG_DETACH}))
+    websocket.push_text(json.dumps({"type": "detach"}))
     await asyncio.wait_for(task, timeout=5.0)
     return pty_id
 
@@ -282,7 +279,7 @@ async def assert_terminal_terminated(
     "first_frame",
     [
         pytest.param({"type": WS_MSG_AUTH, "token": "invalid"}, id="bad-token"),
-        pytest.param({"type": WS_MSG_INIT, "rows": 24, "cols": 80}, id="no-auth"),
+        pytest.param({"type": "init", "rows": 24, "cols": 80}, id="no-auth"),
     ],
 )
 async def test_terminal_websocket_rejects_unauthenticated_client(
@@ -320,7 +317,7 @@ async def test_terminal_websocket_rejects_other_users_sandbox(
     )
     token = intruder_headers["Authorization"].removeprefix("Bearer ")
     websocket, task = start_terminal(workspace.sandbox_id, token)
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
 
     await asyncio.wait_for(task, timeout=5.0)
 
@@ -366,11 +363,11 @@ async def test_terminal_websocket_real_session_lifecycle(
     websocket, task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-live"}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 30, "cols": 100}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 30, "cols": 100}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
 
     init_payload = json.loads(websocket.sent_text[0])
-    assert init_payload["type"] == WS_MSG_INIT
+    assert init_payload["type"] == "init"
     pty_id = init_payload["id"]
     assert len(pty_provider.created_ptys) == 1
     _pty_id, _sandbox_id, rows, cols, tmux_session, cwd = pty_provider.created_ptys[0]
@@ -380,7 +377,7 @@ async def test_terminal_websocket_real_session_lifecycle(
     await wait_until(lambda: len(pty_provider.sent_inputs) >= 1)
     assert pty_provider.sent_inputs == [(workspace.sandbox_id, pty_id, b"echo hi\n")]
 
-    websocket.push_text(json.dumps({"type": WS_MSG_RESIZE, "rows": 40, "cols": 120}))
+    websocket.push_text(json.dumps({"type": "resize", "rows": 40, "cols": 120}))
     await wait_until(lambda: len(pty_provider.resizes) >= 1)
     assert pty_provider.resizes == [
         (workspace.sandbox_id, pty_id, PtySize(rows=40, cols=120))
@@ -393,7 +390,7 @@ async def test_terminal_websocket_real_session_lifecycle(
         "data": "hello from pty",
     }
 
-    websocket.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    websocket.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(task, timeout=5.0)
 
     # Close (unlike detach) ends the shell for good: pty and tmux both die.
@@ -420,11 +417,11 @@ async def test_terminal_websocket_buffered_output_replays_on_reconnect(
     first_ws, first_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-r"}
     )
-    first_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    first_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(first_ws.sent_text) >= 1)
     pty_id = json.loads(first_ws.sent_text[0])["id"]
 
-    first_ws.push_text(json.dumps({"type": WS_MSG_DETACH}))
+    first_ws.push_text(json.dumps({"type": "detach"}))
     await asyncio.wait_for(first_task, timeout=5.0)
 
     # Output arrives while nobody is attached — it must be buffered, not
@@ -435,7 +432,7 @@ async def test_terminal_websocket_buffered_output_replays_on_reconnect(
     second_ws, second_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-r"}
     )
-    second_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    second_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(second_ws.sent_text) >= 2)
 
     assert json.loads(second_ws.sent_text[0])["id"] == pty_id
@@ -450,14 +447,14 @@ async def test_terminal_websocket_buffered_output_replays_on_reconnect(
     assert not any(
         "tmux refresh-client" in cmd for _sid, cmd in pty_provider.executed_commands
     )
-    second_ws.push_text(json.dumps({"type": WS_MSG_REFRESH}))
+    second_ws.push_text(json.dumps({"type": "refresh"}))
     await wait_until(
         lambda: any(
             "tmux refresh-client" in cmd for _sid, cmd in pty_provider.executed_commands
         )
     )
 
-    second_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    second_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(second_task, timeout=5.0)
 
 
@@ -485,7 +482,7 @@ async def test_terminal_websocket_concurrent_inits_share_one_pty(
     sockets = [ws for ws, _task in connections]
     tasks = [task for _ws, task in connections]
     for ws in sockets:
-        ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+        ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
 
     # A consumed INIT runs straight into ensure_started, so once both are
     # drained one connection is parked in create_pty and the other has
@@ -500,7 +497,7 @@ async def test_terminal_websocket_concurrent_inits_share_one_pty(
     assert len(pty_provider.resizes) == 1
 
     for ws in sockets:
-        ws.push_text(json.dumps({"type": WS_MSG_DETACH}))
+        ws.push_text(json.dumps({"type": "detach"}))
     for task in tasks:
         await asyncio.wait_for(task, timeout=5.0)
 
@@ -525,15 +522,15 @@ async def test_terminal_websocket_input_and_resize_before_init_are_noops(
     # Bytes and resize arrive before INIT — the session record exists (via
     # get_or_create) but has no pty yet, so both must be silently dropped.
     websocket.push_bytes(b"too-early")
-    websocket.push_text(json.dumps({"type": WS_MSG_RESIZE, "rows": 10, "cols": 10}))
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "resize", "rows": 10, "cols": 10}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
 
     assert pty_provider.sent_inputs == []
     assert pty_provider.resizes == []
     assert len(pty_provider.created_ptys) == 1
 
-    websocket.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    websocket.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(task, timeout=5.0)
 
 
@@ -555,10 +552,10 @@ async def test_terminal_registry_scopes_sessions_by_cwd(
     root_ws, root_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-shared"}
     )
-    root_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    root_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(root_ws.sent_text) >= 1)
     root_pty_id = json.loads(root_ws.sent_text[0])["id"]
-    root_ws.push_text(json.dumps({"type": WS_MSG_DETACH}))
+    root_ws.push_text(json.dumps({"type": "detach"}))
     await asyncio.wait_for(root_task, timeout=5.0)
 
     worktree_ws, worktree_task = start_terminal(
@@ -566,9 +563,9 @@ async def test_terminal_registry_scopes_sessions_by_cwd(
         token,
         {"terminalId": "term-shared", "cwd": ".worktrees/abc12345"},
     )
-    worktree_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    worktree_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(worktree_ws.sent_text) >= 1)
-    worktree_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    worktree_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(worktree_task, timeout=5.0)
 
     # Same terminal_id, different cwd — a distinct pty/tmux session whose
@@ -582,7 +579,7 @@ async def test_terminal_registry_scopes_sessions_by_cwd(
     root_ws2, root_task2 = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-shared"}
     )
-    root_ws2.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    root_ws2.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(root_ws2.sent_text) >= 1)
 
     # Reattaching to the root-cwd terminal reuses the original pty — no
@@ -590,7 +587,7 @@ async def test_terminal_registry_scopes_sessions_by_cwd(
     assert json.loads(root_ws2.sent_text[0])["id"] == root_pty_id
     assert len(pty_provider.created_ptys) == 2
 
-    root_ws2.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    root_ws2.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(root_task2, timeout=5.0)
 
 
@@ -612,13 +609,13 @@ async def test_terminal_websocket_new_attach_closes_stale_websocket(
     first_ws, first_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-steal"}
     )
-    first_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    first_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(first_ws.sent_text) >= 1)
 
     second_ws, second_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-steal"}
     )
-    second_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    second_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: first_ws.close_code is not None)
 
     # attach() force-closes the previous connection's websocket when a new
@@ -627,10 +624,10 @@ async def test_terminal_websocket_new_attach_closes_stale_websocket(
     assert len(pty_provider.created_ptys) == 1
 
     # Fake has no real disconnect — detach manually (don't wait for ping).
-    first_ws.push_text(json.dumps({"type": WS_MSG_DETACH}))
+    first_ws.push_text(json.dumps({"type": "detach"}))
     await asyncio.wait_for(first_task, timeout=5.0)
 
-    second_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    second_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(second_task, timeout=5.0)
 
 
@@ -652,11 +649,11 @@ async def test_terminal_websocket_output_queue_drops_oldest_when_full(
     websocket, task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-overflow"}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
     pty_id = json.loads(websocket.sent_text[0])["id"]
 
-    websocket.push_text(json.dumps({"type": WS_MSG_DETACH}))
+    websocket.push_text(json.dumps({"type": "detach"}))
     await asyncio.wait_for(task, timeout=5.0)
 
     # Overflow PTY_OUTPUT_QUEUE_SIZE unattached — drop oldest, don't block.
@@ -667,7 +664,7 @@ async def test_terminal_websocket_output_queue_drops_oldest_when_full(
     reconnect_ws, reconnect_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-overflow"}
     )
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    reconnect_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(reconnect_ws.sent_text) >= 2)
 
     replayed = json.loads(reconnect_ws.sent_text[1])["data"]
@@ -675,7 +672,7 @@ async def test_terminal_websocket_output_queue_drops_oldest_when_full(
     assert "0" not in replayed_numbers
     assert str(PTY_OUTPUT_QUEUE_SIZE + 19) in replayed_numbers
 
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    reconnect_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(reconnect_task, timeout=5.0)
 
 
@@ -697,7 +694,7 @@ async def test_terminal_websocket_survives_provider_pty_errors(
     websocket, task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-errors"}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
 
     websocket.push_bytes(b"echo hi\n")
@@ -705,10 +702,10 @@ async def test_terminal_websocket_survives_provider_pty_errors(
     # send_pty_input's failure path calls cleanup_pty_session -> kill_pty.
     await wait_until(lambda: len(failing_pty_provider.killed) >= 1)
 
-    websocket.push_text(json.dumps({"type": WS_MSG_RESIZE, "rows": 40, "cols": 100}))
+    websocket.push_text(json.dumps({"type": "resize", "rows": 40, "cols": 100}))
     await wait_until(lambda: len(failing_pty_provider.resizes) >= 1)
 
-    websocket.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    websocket.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(task, timeout=5.0)
 
     assert websocket.close_code == 1000
@@ -743,13 +740,24 @@ async def test_terminal_websocket_ignores_malformed_frames_and_handles_disconnec
     )
 
     websocket.push_text(json.dumps({"type": WS_MSG_AUTH, "token": token}))
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
 
     websocket.push_raw({})
     websocket.push_raw({"text": "{not-json"})
     websocket.push_raw({"text": "[1, 2, 3]"})
     websocket.push_raw({"text": json.dumps({"no_type": "here"})})
+    websocket.push_raw({"text": json.dumps({"type": "nope"})})
+    websocket.push_raw({"text": json.dumps({"type": None})})
+    websocket.push_raw({"text": json.dumps({"type": "auth"})})
+    websocket.push_text(json.dumps({"type": "resize", "rows": 40, "cols": 100}))
+    await wait_until(lambda: len(pty_provider.resizes) >= 1)
+
+    pty_id = json.loads(websocket.sent_text[0])["id"]
+    assert pty_provider.resizes == [
+        (workspace.sandbox_id, pty_id, PtySize(rows=40, cols=100))
+    ]
+    assert websocket.close_code is None
     websocket.push_disconnect()
 
     await asyncio.wait_for(task, timeout=5.0)
@@ -757,6 +765,43 @@ async def test_terminal_websocket_ignores_malformed_frames_and_handles_disconnec
     # Junk frames: one pty kept; final close still attempted despite raise.
     assert len(pty_provider.created_ptys) == 1
     assert websocket.close_code == 1000
+
+
+async def test_terminal_websocket_defaults_and_clamps_dimensions(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    pty_provider: FakePtySandboxProvider,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session,
+        create_user,
+        login,
+        email="pty-dimensions@example.com",
+        username="ptydimensions",
+    )
+    token = headers["Authorization"].removeprefix("Bearer ")
+    websocket, task = start_terminal(
+        workspace.sandbox_id, token, {"terminalId": "term-dimensions"}
+    )
+    websocket.push_text(json.dumps({"type": "init"}))
+    await wait_until(lambda: len(websocket.sent_text) >= 1)
+    init_payload = json.loads(websocket.sent_text[0])
+    assert (init_payload["rows"], init_payload["cols"]) == (
+        DEFAULT_PTY_ROWS,
+        DEFAULT_PTY_COLS,
+    )
+
+    websocket.push_text(json.dumps({"type": "resize", "cols": 100}))
+    websocket.push_text(json.dumps({"type": "resize", "rows": 0, "cols": 100}))
+    websocket.push_text(json.dumps({"type": "resize", "rows": 9999, "cols": 100}))
+    await wait_until(lambda: len(pty_provider.resizes) >= 1)
+    assert pty_provider.resizes == [
+        (workspace.sandbox_id, init_payload["id"], PtySize(rows=500, cols=100))
+    ]
+
+    websocket.push_text(json.dumps({"type": "detach"}))
+    await asyncio.wait_for(task, timeout=5.0)
 
 
 async def test_terminal_websocket_pty_exit_drops_session_and_reconnect_starts_fresh(
@@ -777,7 +822,7 @@ async def test_terminal_websocket_pty_exit_drops_session_and_reconnect_starts_fr
     websocket, task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-exit"}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
     pty_id = json.loads(websocket.sent_text[0])["id"]
 
@@ -796,13 +841,13 @@ async def test_terminal_websocket_pty_exit_drops_session_and_reconnect_starts_fr
     reconnect_ws, reconnect_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-exit"}
     )
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    reconnect_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(reconnect_ws.sent_text) >= 1)
 
     assert json.loads(reconnect_ws.sent_text[0])["id"] != pty_id
     assert len(pty_provider.created_ptys) == 2
 
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    reconnect_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(reconnect_task, timeout=5.0)
 
 
@@ -851,7 +896,7 @@ async def test_terminal_websocket_dead_peer_detaches_and_terminal_survives(
     websocket, task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-ping"}
     )
-    websocket.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    websocket.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(websocket.sent_text) >= 1)
     pty_id = json.loads(websocket.sent_text[0])["id"]
 
@@ -867,10 +912,10 @@ async def test_terminal_websocket_dead_peer_detaches_and_terminal_survives(
     reconnect_ws, reconnect_task = start_terminal(
         workspace.sandbox_id, token, {"terminalId": "term-ping"}
     )
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_INIT, "rows": 24, "cols": 80}))
+    reconnect_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
     await wait_until(lambda: len(reconnect_ws.sent_text) >= 2)
     assert json.loads(reconnect_ws.sent_text[0])["id"] == pty_id
     assert json.loads(reconnect_ws.sent_text[1])["data"] == "while you were away"
 
-    reconnect_ws.push_text(json.dumps({"type": WS_MSG_CLOSE}))
+    reconnect_ws.push_text(json.dumps({"type": "close"}))
     await asyncio.wait_for(reconnect_task, timeout=5.0)
