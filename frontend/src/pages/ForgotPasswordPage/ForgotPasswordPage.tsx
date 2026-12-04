@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { FieldMessage } from '@/components/ui/primitives/FieldMessage/FieldMessage';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Label } from '@/components/ui/primitives/Label/Label';
-import { Link } from '@/components/ui/primitives/Link/Link';
 import { useForgotPasswordMutation } from '@/hooks/queries/useAuthQueries';
 import { useAuthForm } from '@/hooks/useAuthForm';
 import { isValidEmail } from '@/utils/validation';
@@ -116,22 +115,7 @@ export function ForgotPasswordPage() {
 
         {forgotPasswordMutation.error && (
           <AuthErrorBanner>
-            <p className={styles['error-text']}>
-              {forgotPasswordMutation.error.message.includes('contact@agentrove.pro') ? (
-                <>
-                  Email not found. Please check your email or contact support at{' '}
-                  <Link
-                    href="mailto:contact@agentrove.pro"
-                    variant="unstyled"
-                    className={styles['support-link']}
-                  >
-                    contact@agentrove.pro
-                  </Link>
-                </>
-              ) : (
-                forgotPasswordMutation.error.message
-              )}
-            </p>
+            <p className={styles['error-text']}>{forgotPasswordMutation.error.message}</p>
           </AuthErrorBanner>
         )}
 

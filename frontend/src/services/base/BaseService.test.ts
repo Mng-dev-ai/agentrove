@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { NetworkError, ServiceError } from './ServiceError';
+import { AuthenticationError, NetworkError, ServiceError } from './ServiceError';
 import { serviceCall } from './BaseService';
 
 describe('serviceCall', () => {
@@ -18,5 +18,45 @@ describe('serviceCall', () => {
 
     await expect(serviceCall(request)).rejects.toMatchObject({ status });
     expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('carries the server code, details and status, mapping a known code to its text', async () => {
+    const error = Object.assign(new Error('RESET_PASSWORD_BAD_TOKEN'), {
+      status: 400,
+      code: 'RESET_PASSWORD_BAD_TOKEN',
+      details: { field: 'token' },
+    });
+
+    await expect(serviceCall(() => Promise.reject(error))).rejects.toMatchObject({
+      message: 'Invalid or expired reset token',
+      code: 'RESET_PASSWORD_BAD_TOKEN',
+      details: { field: 'token' },
+      status: 400,
+    });
+  });
+
+  it.each([
+    [undefined, 'Workspace is busy'],
+    ['HTTP_ERROR', 'Workspace is busy'],
+    ['HTTP_ERROR', 'Token RESET_PASSWORD_BAD_TOKEN was rejected'],
+  ])('keeps the message of a %s error with code API_ERROR', async (code, message) => {
+    const error = Object.assign(new Error(message), { status: 400, code });
+
+    await expect(serviceCall(() => Promise.reject(error))).rejects.toMatchObject({
+      message,
+      code: 'API_ERROR',
+      status: 400,
+    });
+  });
+
+  it('turns a 401 into AuthenticationError', async () => {
+    const error = Object.assign(new Error('Not authenticated'), {
+      status: 401,
+      code: 'HTTP_ERROR',
+    });
+
+    await expect(serviceCall(() => Promise.reject(error))).rejects.toBeInstanceOf(
+      AuthenticationError,
+    );
   });
 });

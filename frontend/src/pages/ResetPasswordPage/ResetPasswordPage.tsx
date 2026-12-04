@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/primitives/Label/Label';
 import { useResetPasswordMutation } from '@/hooks/queries/useAuthQueries';
 import { useAuthForm } from '@/hooks/useAuthForm';
 import { isValidPassword } from '@/utils/validation';
+import { ServiceError } from '@/services/base/ServiceError';
 import { AuthPageLayout } from '@/components/auth/AuthPageLayout/AuthPageLayout';
 import { AuthErrorBanner } from '@/components/auth/AuthErrorBanner/AuthErrorBanner';
 import { AuthSuccessScreen } from '@/components/auth/AuthSuccessScreen/AuthSuccessScreen';
@@ -106,6 +107,9 @@ export function ResetPasswordPage() {
   );
 
   const isSubmitting = resetPasswordMutation.isPending;
+  const isBadTokenError =
+    resetPasswordMutation.error instanceof ServiceError &&
+    resetPasswordMutation.error.code === 'RESET_PASSWORD_BAD_TOKEN';
 
   if (resetPasswordMutation.isSuccess) {
     return (
@@ -168,8 +172,7 @@ export function ResetPasswordPage() {
             <p className={styles['error-text']}>
               {tokenError || resetPasswordMutation.error?.message}
             </p>
-            {(tokenError?.includes('token') ||
-              resetPasswordMutation.error?.message?.includes('token')) && (
+            {(tokenError || isBadTokenError) && (
               <div className={styles['error-cta']}>
                 <Button
                   type="button"

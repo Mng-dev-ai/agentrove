@@ -12,6 +12,8 @@ import {
   refreshMachineAccess,
 } from '@/services/machineSession';
 
+export type ApiResponseError = Error & { status: number; code?: string; details?: unknown };
+
 type RequestMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 interface RequestOptions extends RequestInit {
@@ -116,16 +118,24 @@ const readableDetail = (detail: unknown): string | undefined => {
   );
 };
 
-const extractErrorMessage = async (response: Response): Promise<string> => {
+const responseError = async (response: Response): Promise<ApiResponseError> => {
+  const status = response.status;
   try {
     const text = await response.text();
     if (!text) {
-      return `HTTP error! status: ${response.status}`;
+      return Object.assign(new Error(`HTTP error! status: ${status}`), { status });
     }
-    const error: { message?: unknown; detail?: unknown } | null = JSON.parse(text);
-    return stringField(error, 'message') || readableDetail(error?.detail) || response.statusText;
+    const body: { message?: unknown; detail?: unknown; details?: unknown } | null =
+      JSON.parse(text);
+    const message =
+      stringField(body, 'message') || readableDetail(body?.detail) || response.statusText;
+    return Object.assign(new Error(message), {
+      status,
+      code: stringField(body, 'error_code'),
+      details: body?.details,
+    });
   } catch {
-    return response.statusText || 'An error occurred';
+    return Object.assign(new Error(response.statusText || 'An error occurred'), { status });
   }
 };
 
@@ -277,10 +287,7 @@ class APIClient {
 
   private async handleResponse<T>(response: Response): Promise<T | null> {
     if (!response.ok) {
-      const errorMessage = await extractErrorMessage(response);
-      const error = new Error(errorMessage) as Error & { status?: number };
-      error.status = response.status;
-      throw error;
+      throw await responseError(response);
     }
 
     const text = await response.text();
@@ -393,8 +400,7 @@ class APIClient {
     }
 
     if (!response.ok) {
-      const errorMessage = await extractErrorMessage(response);
-      throw new Error(errorMessage);
+      throw await responseError(response);
     }
 
     return response.blob();

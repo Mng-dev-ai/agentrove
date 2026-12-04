@@ -86,6 +86,26 @@ describe('APIClient success + error shaping', () => {
     await expect(apiClient.get('/thing')).rejects.toMatchObject({ message });
   });
 
+  it('attaches the server error_code and details to JSON and blob errors', async () => {
+    const body = {
+      detail: 'Chat not found',
+      message: 'Chat not found',
+      error_code: 'CHAT_NOT_FOUND',
+      details: { chat_id: 'c1' },
+    };
+    const expected = {
+      message: 'Chat not found',
+      status: 404,
+      code: 'CHAT_NOT_FOUND',
+      details: { chat_id: 'c1' },
+    };
+    fetchMock.mockResolvedValueOnce(json(body, 404));
+    await expect(apiClient.get('/thing')).rejects.toMatchObject(expected);
+
+    fetchMock.mockResolvedValueOnce(json(body, 404));
+    await expect(apiClient.getBlob('/file')).rejects.toMatchObject(expected);
+  });
+
   it('uses a status placeholder when the error body is empty', async () => {
     fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
     await expect(apiClient.post('/thing')).rejects.toMatchObject({
