@@ -193,6 +193,14 @@ describe('matchModelMentions', () => {
     expect(matchedIds('eon')).toEqual([]);
   });
 
+  it('ranks legacy models after current ones', () => {
+    const models = [{ ...MODELS[2], legacy: true }, MODELS[3]];
+    expect(matchModelMentions('gpt', models).map((m) => m.model_id)).toEqual([
+      'gpt-6.2-astra',
+      'gpt-5.5',
+    ]);
+  });
+
   it('returns the first five models for a bare model: prefix', () => {
     expect(matchedIds('model:')).toEqual(MODELS.slice(0, 5).map((m) => m.model_id));
   });

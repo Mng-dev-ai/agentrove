@@ -124,5 +124,6 @@ export const matchModelMentions = (query: string, models: Model[]): Model[] => {
       if (hasWordPrefix(name, needle) || hasWordPrefix(id, needle)) return true;
       return afterPrefix !== null && (id.includes(afterPrefix) || hasWordPrefix(name, afterPrefix));
     })
+    .sort((a, b) => Number(a.legacy ?? false) - Number(b.legacy ?? false))
     .slice(0, MODEL_MENTION_LIMIT);
 };

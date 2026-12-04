@@ -101,15 +101,19 @@ const isChipToken = (token: string) =>
 function buildMentionPillNodes(
   value: string,
   handles: ReadonlySet<string> | undefined,
+  allowChips: boolean,
 ): ElementContent[] | null {
   // null → caller keeps the original node (no tokens)
+  const isChip = (token: string) => allowChips && isChipToken(token);
   let segments = buildHighlightSegments(value);
   if (handles) {
-    segments = segments.flatMap((segment) =>
-      segment.isToken && !isChipToken(segment.text)
-        ? memberMentionSegments(segment.text, handles)
-        : [segment],
-    );
+    segments = segments.flatMap((segment) => {
+      if (!segment.isToken) return [segment];
+      const memberSegments = memberMentionSegments(segment.text, handles);
+      return memberSegments.some((s) => s.isToken) || !isChip(segment.text)
+        ? memberSegments
+        : [segment];
+    });
   }
   if (!segments.some((segment) => segment.isToken)) return null;
   return segments.map((segment) =>
@@ -117,7 +121,7 @@ function buildMentionPillNodes(
       ? {
           type: 'element',
           tagName: 'span',
-          properties: isChipToken(segment.text)
+          properties: isChip(segment.text)
             ? {
                 className: handles ? undefined : MENTION_PILL_CLASSNAME,
                 dataMentionChip: segment.text,
@@ -132,18 +136,19 @@ function buildMentionPillNodes(
 function walkMentionPills(
   node: HastRoot | HastElement,
   handles: ReadonlySet<string> | undefined,
+  inLink: boolean,
 ): void {
   const children = node.children;
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     if (child.type === 'text') {
-      const replacement = buildMentionPillNodes(child.value, handles);
+      const replacement = buildMentionPillNodes(child.value, handles, !inLink);
       if (replacement) {
         children.splice(i, 1, ...replacement);
         i += replacement.length - 1;
       }
     } else if (child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre') {
-      walkMentionPills(child, handles);
+      walkMentionPills(child, handles, inLink || child.tagName === 'a');
     }
   }
 }
@@ -155,6 +160,6 @@ function walkMentionPills(
 // text is full of `@` that are not mentions.
 export const rehypeMentionPills = (handles?: ReadonlySet<string>) => {
   return (tree: HastRoot) => {
-    walkMentionPills(tree, handles);
+    walkMentionPills(tree, handles, false);
   };
 };

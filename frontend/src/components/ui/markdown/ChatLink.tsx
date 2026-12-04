@@ -19,7 +19,8 @@ export function ChatLink({
       variant="unstyled"
       className={className ?? styles.link}
       onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
         event.preventDefault();
         navigate(href);
       }}
