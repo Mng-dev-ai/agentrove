@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   MessagesSquare,
   MessageSquarePlus,
+  MessageSquareShare,
   GitBranch,
   PanelLeftClose,
   GitPullRequest,
@@ -23,9 +24,11 @@ import { invalidateGitState } from '@/hooks/queries/useSandboxQueries';
 import { SessionPanelIcon } from '@/components/ui/icons/viewIcons';
 import { activeSplitSlot, VIEW_ICONS } from '@/utils/tileHelpers';
 import { traverseFileStructure, getFileName } from '@/utils/file';
+import { chatMachineId } from '@/store/machineOrigin';
+import { isChatOnScreen, openSideChat, sideQuestionUnavailableReason } from '@/utils/sideQuestion';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
 import type { ViewType } from '@/types/ui.types';
-import type { Chat } from '@/types/chat.types';
+import type { Chat, Model } from '@/types/chat.types';
 import type { FileStructure } from '@/types/file-system.types';
 import type { GitBranchesData } from '@/types/sandbox.types';
 
@@ -87,6 +90,8 @@ const VIEW_COMMANDS: ViewCommandItem[] = [
   { type: 'view', id: 'browser', label: 'Browser', icon: VIEW_ICONS.browser, shortcut: 'y' },
 ];
 
+export const SIDE_CHAT_SHORTCUT = 'i';
+
 const ACTION_COMMANDS: ActionCommandItem[] = [
   { type: 'action', id: 'new-thread', label: 'New thread', icon: MessageSquarePlus, shortcut: 'w' },
   {
@@ -95,6 +100,14 @@ const ACTION_COMMANDS: ActionCommandItem[] = [
     label: 'New sub-thread',
     icon: GitBranch,
     shortcut: 'n',
+    requiresChat: true,
+  },
+  {
+    type: 'action',
+    id: 'side-chat',
+    label: 'Side chat',
+    icon: MessageSquareShare,
+    shortcut: SIDE_CHAT_SHORTCUT,
     requiresChat: true,
   },
   {
@@ -293,6 +306,19 @@ export function executeCommand(
     } else {
       ui.setSubThreadDialogOpen(toggle ? !ui.subThreadDialogOpen : true);
     }
+  } else if (cmd.id === 'side-chat') {
+    const chat = getActiveChat(queryClient);
+    // currentChat outlives ChatPage, so the chord on Inbox or Home would fork an off-screen chat.
+    if (!chat || !isChatOnScreen(chat.id)) return;
+    const models = queryClient.getQueryData<Model[]>(
+      queryKeys.machine.models(chatMachineId(chat.id)),
+    );
+    const reason = sideQuestionUnavailableReason(
+      chat,
+      models?.find((model) => model.model_id === chat.last_model_id),
+    );
+    if (reason) toast.error(reason);
+    else void openSideChat(chat);
   } else if (cmd.id === 'create-commit') {
     ui.setCreateCommitDialogOpen(toggle ? !ui.createCommitDialogOpen : true);
   } else if (cmd.id === 'create-pr') {
