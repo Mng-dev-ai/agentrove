@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import type { FileStructure } from '@/types/file-system.types';
-import type { Chat } from '@/types/chat.types';
+import type { Chat, Model } from '@/types/chat.types';
 import type { MentionItem } from '@/types/ui.types';
 import { useSuggestionBase } from './useSuggestionBase';
 import { traverseFileStructure, getFileName } from '@/utils/file';
@@ -8,6 +8,7 @@ import { parseTokenQuery } from '@/utils/mentionParser';
 import { fuzzySearch } from '@/utils/fuzzySearch';
 
 const CHAT_SUGGESTION_LIMIT = 10;
+const MODEL_SUGGESTION_LIMIT = 10;
 const NO_MEMBERS: string[] = [];
 
 interface UseMentionOptions {
@@ -15,6 +16,7 @@ interface UseMentionOptions {
   cursorPosition: number;
   fileStructure: FileStructure[];
   chats: Chat[];
+  models: Model[];
   currentChatId?: string;
   members?: string[];
   onSelect: (item: MentionItem, mentionStartPos: number, mentionEndPos: number) => void;
@@ -44,11 +46,20 @@ const convertChatsToMentions = (chats: Chat[], currentChatId?: string): MentionI
       path: `chat:${chat.id}`,
     }));
 
+const convertModelsToMentions = (models: Model[]): MentionItem[] =>
+  models.map((model) => ({
+    type: 'model' as const,
+    name: model.name,
+    path: `model:${model.model_id}`,
+    agentKind: model.agent_kind,
+  }));
+
 export const useMentionSuggestions = ({
   message,
   cursorPosition,
   fileStructure,
   chats,
+  models,
   currentChatId,
   members = NO_MEMBERS,
   onSelect,
@@ -58,6 +69,7 @@ export const useMentionSuggestions = ({
     [members],
   );
   const allFiles = useMemo(() => convertFilesToMentions(fileStructure), [fileStructure]);
+  const allModels = useMemo(() => convertModelsToMentions(models), [models]);
   const allChats = useMemo(
     () => convertChatsToMentions(chats, currentChatId),
     [chats, currentChatId],
@@ -86,6 +98,16 @@ export const useMentionSuggestions = ({
     return fuzzySearch(deferredQuery, allFiles, { keys: ['name', 'path'], limit: 30 });
   }, [isActive, deferredQuery, allFiles]);
 
+  const filteredModels = useMemo(() => {
+    if (!isActive) {
+      return [];
+    }
+    return fuzzySearch(deferredQuery, allModels, {
+      keys: ['name', 'path'],
+      limit: MODEL_SUGGESTION_LIMIT,
+    });
+  }, [isActive, deferredQuery, allModels]);
+
   const filteredChats = useMemo(() => {
     if (!isActive) {
       return [];
@@ -95,8 +117,8 @@ export const useMentionSuggestions = ({
 
   // Order must match the panel's sections — the keyboard index is global across them.
   const suggestions = useMemo(
-    () => [...filteredMembers, ...filteredFiles, ...filteredChats],
-    [filteredMembers, filteredFiles, filteredChats],
+    () => [...filteredMembers, ...filteredFiles, ...filteredModels, ...filteredChats],
+    [filteredMembers, filteredFiles, filteredModels, filteredChats],
   );
 
   const hasSuggestions = suggestions.length > 0;
@@ -123,6 +145,7 @@ export const useMentionSuggestions = ({
   return {
     filteredMembers,
     filteredFiles,
+    filteredModels,
     filteredChats,
     highlightedIndex,
     hasSuggestions,

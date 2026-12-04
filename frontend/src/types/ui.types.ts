@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { Chat } from './chat.types';
+import type { AgentKind, Chat } from './chat.types';
 import type { ToolAggregate } from './tools.types';
 
 export type ToolComponent = ComponentType<{ tool: ToolAggregate; chatId?: string }>;
@@ -52,14 +52,15 @@ export type Palette = Exclude<Theme, 'system'>;
 export type TranscriptWidth = 'narrow' | 'default' | 'wide';
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-type MentionType = 'file' | 'chat' | 'member';
-
-export interface MentionItem {
-  type: MentionType;
+interface MentionBase {
   name: string;
   path: string;
   description?: string;
 }
+
+export type MentionItem =
+  | (MentionBase & { type: 'file' | 'chat' | 'member' })
+  | (MentionBase & { type: 'model'; agentKind: AgentKind });
 
 export interface ThemeState {
   theme: Theme;
