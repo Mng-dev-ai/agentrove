@@ -190,14 +190,14 @@ describe('matchModelMentions', () => {
   });
 
   it('does not match inside a word', () => {
-    expect(matchedIds('in')).toEqual([]);
+    expect(matchedIds('eon')).toEqual([]);
   });
 
   it('returns the first five models for a bare model: prefix', () => {
     expect(matchedIds('model:')).toEqual(MODELS.slice(0, 5).map((m) => m.model_id));
   });
 
-  it('returns nothing for a one-character query', () => {
-    expect(matchedIds('g')).toEqual([]);
+  it('returns nothing for a two-character query', () => {
+    expect(matchedIds('in')).toEqual([]);
   });
 });

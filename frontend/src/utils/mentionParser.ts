@@ -10,6 +10,7 @@ export interface HighlightSegment {
 const TOKEN_REGEX = /(^|\s)([@/]\S+)/g;
 const MODEL_TOKEN_PREFIX = 'model:';
 const MODEL_MENTION_LIMIT = 5;
+const MODEL_MENTION_MIN_QUERY = 3;
 const WORD_SEPARATOR = /[^a-z0-9]+/;
 
 interface TokenQueryResult {
@@ -110,7 +111,7 @@ const hasWordPrefix = (text: string, query: string): boolean =>
   text.split(WORD_SEPARATOR).some((word) => word.startsWith(query));
 
 export const matchModelMentions = (query: string, models: Model[]): Model[] => {
-  if (query.length < 2) return [];
+  if (query.length < MODEL_MENTION_MIN_QUERY) return [];
   const needle = query.toLowerCase();
   const afterPrefix = needle.startsWith(MODEL_TOKEN_PREFIX)
     ? needle.slice(MODEL_TOKEN_PREFIX.length)
