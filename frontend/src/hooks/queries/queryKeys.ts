@@ -79,13 +79,15 @@ export const queryKeys = {
       perPage: number,
       workspaceId: string,
       pinned: boolean | null,
-    ) => ['machine', machineId, 'chats', 'infinite', perPage, workspaceId, pinned] as const,
+      archived: boolean,
+    ) =>
+      ['machine', machineId, 'chats', 'infinite', perPage, workspaceId, pinned, archived] as const,
     chatsRecent: (machineId: string) => ['machine', machineId, 'chats', 'recent'] as const,
     chatsSearch: (machineId: string, query: string) =>
       ['machine', machineId, 'chats', 'search', query] as const,
     chatsSearchAll: (machineId: string) => ['machine', machineId, 'chats', 'search'] as const,
-    chatsPage: (machineId: string, page: number) =>
-      ['machine', machineId, 'chats', 'page', page] as const,
+    chatsPage: (machineId: string, page: number, archived: boolean) =>
+      ['machine', machineId, 'chats', 'page', page, archived] as const,
     chatsTotal: (machineId: string) => ['machine', machineId, 'chats', 'total'] as const,
     chatsInWorkspace: (machineId: string, workspaceId: string) =>
       ['machine', machineId, 'chats', 'workspace', workspaceId] as const,

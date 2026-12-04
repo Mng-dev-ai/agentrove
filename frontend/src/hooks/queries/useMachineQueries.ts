@@ -128,6 +128,24 @@ export const useMachineCapability = (
   return data;
 };
 
+// Online remote machines whose /instance advertises the capability.
+export const useRemoteMachinesWithCapability = (
+  capability: MachineCapability,
+  enabled: boolean,
+): string[] => {
+  const machineIds = useOnlineRemoteMachineIds();
+  const combine = useCallback(
+    (results: UseQueryResult<InstanceInfo>[]) =>
+      machineIds.filter((_, index) => hasCapability(results[index].data, capability)).join('\n'),
+    [machineIds, capability],
+  );
+  const key = useQueries({
+    queries: machineIds.map((machineId) => ({ ...instanceQuery(machineId), enabled })),
+    combine,
+  });
+  return useMemo(() => (key ? key.split('\n') : []), [key]);
+};
+
 export const cachedMachineCapability = (
   queryClient: QueryClient,
   machineId: string,

@@ -4,6 +4,7 @@ import type { NavigateFunction } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import type { Chat } from '@/types/chat.types';
 import {
+  useArchiveChatMutation,
   useDeleteChatMutation,
   useForkChatMutation,
   useGenerateChatTitleMutation,
@@ -47,6 +48,7 @@ export function useSidebarChatActions({
   const updateChat = useUpdateChatMutation();
   const generateChatTitle = useGenerateChatTitleMutation();
   const pinChat = usePinChatMutation();
+  const archiveChat = useArchiveChatMutation();
   const forkChat = useForkChatMutation();
   const promoteChat = usePromoteChatMutation();
   const splitChatIds = useUIStore((state) => state.splitChatIds);
@@ -248,6 +250,23 @@ export function useSidebarChatActions({
     [pinChat, setDropdown],
   );
 
+  const handleToggleArchive = useCallback(
+    async (chat: Chat) => {
+      setDropdown(null);
+      const isArchived = !!chat.archived_at;
+      try {
+        await mutateWithToast(
+          () => archiveChat.mutateAsync({ chatId: chat.id, archived: !isArchived }),
+          isArchived ? 'Chat unarchived' : 'Chat archived',
+          'Failed to archive chat',
+        );
+      } catch {
+        // toast already shown by mutateWithToast
+      }
+    },
+    [archiveChat, setDropdown],
+  );
+
   const handleForkChat = useCallback(
     async (chat: Chat) => {
       setDropdown(null);
@@ -306,6 +325,7 @@ export function useSidebarChatActions({
     handleSaveRename,
     handleGenerateChatTitle,
     handleTogglePin,
+    handleToggleArchive,
     handleForkChat,
     forkPending: forkChat.isPending,
     handleConvertToThread,

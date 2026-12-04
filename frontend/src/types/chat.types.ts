@@ -106,6 +106,8 @@ export interface Chat {
   updated_at: string;
   context_token_usage?: number;
   pinned_at: string | null;
+  // Absent from machines without the chat_archive capability
+  archived_at?: string | null;
   worktree_cwd: string | null;
   parent_chat_id: string | null;
   // Member chats belong to a channel and are only shown through it.

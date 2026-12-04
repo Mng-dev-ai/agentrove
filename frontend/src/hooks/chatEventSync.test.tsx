@@ -218,7 +218,7 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
   it('renames a chat in place and refetches sub-thread lists holding it', async () => {
     origin.own(chatId);
     seedLists(origin);
-    const pageKey = queryKeys.machine.chatsPage(origin.machineId, 1);
+    const pageKey = queryKeys.machine.chatsPage(origin.machineId, 1, false);
     queryClient.setQueryData(pageKey, { items: [makeChat(chatId)] });
     queryClient.setQueryData(queryKeys.chat(chatId), makeChat(chatId));
     queryClient.setQueryData(queryKeys.subThreads('parent'), [makeChat(chatId)]);

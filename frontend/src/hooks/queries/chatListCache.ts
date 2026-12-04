@@ -10,13 +10,16 @@ import type { LastThread } from '@/types/ui.types';
 
 export const GLOBAL_WORKSPACE_SENTINEL = 'all';
 
-// Global infinite chats: key[5]=GLOBAL_WORKSPACE_SENTINEL, key[6]=null (unpinned).
+// Global infinite chats: key[5]=GLOBAL_WORKSPACE_SENTINEL, key[6]=null (unpinned),
+// key[7]=false (not archived).
 function isGlobalChatsQuery(query: Query): boolean {
   const key = query.queryKey;
-  return key.length >= 7 && key[5] === GLOBAL_WORKSPACE_SENTINEL && key[6] === null;
+  return (
+    key.length >= 8 && key[5] === GLOBAL_WORKSPACE_SENTINEL && key[6] === null && key[7] === false
+  );
 }
 
-// queryKeys.machine.chatsPage(<any machine>, <any page>)
+// queryKeys.machine.chatsPage(<any machine>, <any page>, <either list>)
 const isMachineChatsPage = ({ queryKey }: Query) =>
   queryKey[0] === 'machine' && queryKey[2] === 'chats' && queryKey[3] === 'page';
 

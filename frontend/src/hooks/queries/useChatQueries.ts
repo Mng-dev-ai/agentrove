@@ -37,26 +37,30 @@ export const infiniteChatsQueryKey = (options?: {
   perPage?: number;
   workspaceId?: string;
   pinned?: boolean;
+  archived?: boolean;
 }) =>
   queryKeys.machine.chatsInfinite(
     LOCAL_MACHINE_ID,
     options?.perPage ?? CHATS_PER_PAGE,
     options?.workspaceId ?? GLOBAL_WORKSPACE_SENTINEL,
     options?.pinned ?? null,
+    options?.archived ?? false,
   );
 
 export const useInfiniteChatsQuery = (options?: {
   perPage?: number;
   workspaceId?: string;
   pinned?: boolean;
+  archived?: boolean;
   enabled?: boolean;
 }) => {
   const perPage = options?.perPage ?? CHATS_PER_PAGE;
   const workspaceId = options?.workspaceId;
   const pinned = options?.pinned;
+  const archived = options?.archived;
 
   return useInfiniteQuery({
-    queryKey: infiniteChatsQueryKey({ perPage, workspaceId, pinned }),
+    queryKey: infiniteChatsQueryKey({ perPage, workspaceId, pinned, archived }),
     queryFn: async ({ pageParam }) => {
       const page = pageParam as number;
       return chatService.listChats(LOCAL_MACHINE_ID, {
@@ -64,6 +68,7 @@ export const useInfiniteChatsQuery = (options?: {
         per_page: perPage,
         workspace_id: workspaceId,
         pinned,
+        archived,
       });
     },
     getNextPageParam: (lastPage) => {
@@ -278,6 +283,19 @@ export const usePinChatMutation = createMutation<Chat, Error, { chatId: string; 
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
 
     // Pin changes sort (pinned_at/updated_at) and may move chats into/out of cached pages.
+    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
+  },
+);
+
+export const useArchiveChatMutation = createMutation<
+  Chat,
+  Error,
+  { chatId: string; archived: boolean }
+>(
+  ({ chatId, archived }) =>
+    archived ? chatService.archiveChat(chatId) : chatService.unarchiveChat(chatId),
+  (queryClient, updatedChat) => {
+    queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
     void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
   },
 );

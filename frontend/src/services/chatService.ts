@@ -178,6 +178,7 @@ async function listChats(
     per_page?: number;
     workspace_id?: string;
     pinned?: boolean;
+    archived?: boolean;
     include_sub_threads?: boolean;
   },
 ): Promise<PaginatedChats> {
@@ -380,6 +381,28 @@ async function unpinChat(chatId: string): Promise<Chat> {
   });
 }
 
+async function archiveChat(chatId: string): Promise<Chat> {
+  validateId(chatId, 'Chat ID');
+
+  return serviceCall(async () => {
+    const response = await resolveChatClient(chatId).patch<Chat>(`/chat/chats/${chatId}`, {
+      archived: true,
+    });
+    return ensureResponse(response, 'Failed to archive chat');
+  });
+}
+
+async function unarchiveChat(chatId: string): Promise<Chat> {
+  validateId(chatId, 'Chat ID');
+
+  return serviceCall(async () => {
+    const response = await resolveChatClient(chatId).patch<Chat>(`/chat/chats/${chatId}`, {
+      archived: false,
+    });
+    return ensureResponse(response, 'Failed to unarchive chat');
+  });
+}
+
 async function enhancePrompt(prompt: string, modelId: string): Promise<string> {
   validateRequired(prompt, 'Prompt');
   validateRequired(modelId, 'Model ID');
@@ -486,6 +509,8 @@ export const chatService = {
   markChatViewed,
   pinChat,
   unpinChat,
+  archiveChat,
+  unarchiveChat,
   getSubThreads,
   createChatEventsSource,
 };

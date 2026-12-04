@@ -20,7 +20,7 @@ const KEYS = {
   localChats: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
   localSearch: queryKeys.machine.chatsSearch(LOCAL_MACHINE_ID, 'foo'),
   machineWorkspaces: queryKeys.machine.workspaces(MACHINE_ID),
-  machineChats: queryKeys.machine.chatsPage(MACHINE_ID, 1),
+  machineChats: queryKeys.machine.chatsPage(MACHINE_ID, 1, false),
   machineSearch: queryKeys.machine.chatsSearch(MACHINE_ID, 'foo'),
   otherMachineWorkspaces: queryKeys.machine.workspaces(OTHER_MACHINE_ID),
   otherMachineSearch: queryKeys.machine.chatsSearch(OTHER_MACHINE_ID, 'foo'),

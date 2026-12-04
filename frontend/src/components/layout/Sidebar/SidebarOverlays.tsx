@@ -33,6 +33,7 @@ export function SidebarOverlays({
           onRename={chat.handleRenameClick}
           onDelete={chat.handleDeleteChat}
           onTogglePin={chat.handleTogglePin}
+          onToggleArchive={chat.handleToggleArchive}
           onFork={chat.handleForkChat}
           forkPending={chat.forkPending}
           onConvertToThread={chat.handleConvertToThread}

@@ -80,8 +80,10 @@ export function SidebarChatList({
     <LoadErrorState variant="inline" message="Couldn't load channels" load={channelsLoad} />
   );
 
-  if (!hasAnyContent) {
-    if (isLoading) return null;
+  const archivedView = filters.show === 'archived';
+  if (isLoading && !hasAnyContent) return null;
+  // The Archived view keeps the Recents header so its filter menu can switch back
+  if (!hasAnyContent && !archivedView) {
     return (
       <div>
         <SidebarSectionHeader title="Threads" />
@@ -148,7 +150,9 @@ export function SidebarChatList({
         ) : !hasVisibleContent ? (
           // Filters only narrow loaded pages — Show more may still surface matches.
           <div className={styles['no-match']}>
-            <p className={styles['no-match-text']}>No threads match the current filters</p>
+            <p className={styles['no-match-text']}>
+              {archivedView ? 'No archived chats' : 'No threads match the current filters'}
+            </p>
             <Button
               variant="unstyled"
               onClick={() => onChangeFilters(clearSidebarFilters(filters))}

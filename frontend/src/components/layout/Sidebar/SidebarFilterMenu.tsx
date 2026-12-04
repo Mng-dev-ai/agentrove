@@ -10,6 +10,7 @@ import {
   clearSidebarFilters,
   countActiveSidebarFilters,
   GROUP_BY_OPTIONS,
+  SHOW_OPTIONS,
   STATUS_OPTIONS,
   THREAD_TYPE_OPTIONS,
   type FilterCategory,
@@ -93,6 +94,7 @@ export function SidebarFilterMenu({
     [workspaceBadgeById],
   );
 
+  const showSummary = SHOW_OPTIONS.find((o) => o.value === filters.show)?.label ?? 'Active';
   const statusSummary =
     filters.statuses.length === 0
       ? 'All'
@@ -141,6 +143,14 @@ export function SidebarFilterMenu({
                 width: FILTER_PANEL_WIDTH,
               }}
             >
+              <FilterCategoryRow
+                label="Show"
+                summary={showSummary}
+                active={filters.show !== 'active'}
+                expanded={submenu?.view === 'show'}
+                onOpen={(e) => openSubmenu('show', e)}
+                onLeave={scheduleSubmenuClose}
+              />
               <FilterCategoryRow
                 label="Status"
                 summary={statusSummary}

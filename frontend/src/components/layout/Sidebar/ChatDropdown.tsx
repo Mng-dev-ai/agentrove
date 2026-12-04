@@ -1,6 +1,8 @@
 import { memo, type Ref } from 'react';
 import toast from 'react-hot-toast';
 import {
+  Archive,
+  ArchiveRestore,
   CornerLeftUp,
   Copy,
   Edit2,
@@ -12,6 +14,7 @@ import {
   SplitSquareHorizontal,
 } from 'lucide-react';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
+import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useModelMap } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useStreamStore } from '@/store/streamStore';
@@ -28,6 +31,7 @@ interface ChatDropdownProps {
   onRename: (chat: Chat) => void;
   onDelete: (chatId: string) => void;
   onTogglePin: (chat: Chat) => void;
+  onToggleArchive: (chat: Chat) => void;
   onFork: (chat: Chat) => void;
   forkPending: boolean;
   onConvertToThread: (chat: Chat) => void;
@@ -45,6 +49,7 @@ export const ChatDropdown = memo(function ChatDropdown({
   onRename,
   onDelete,
   onTogglePin,
+  onToggleArchive,
   onFork,
   forkPending,
   onConvertToThread,
@@ -55,8 +60,11 @@ export const ChatDropdown = memo(function ChatDropdown({
   onClose,
 }: ChatDropdownProps) {
   const isPinned = !!chat.pinned_at;
+  const isArchived = !!chat.archived_at;
   const isSubThread = !!chat.parent_chat_id;
-  const model = useModelMap({ machineId: useChatMachineId(chat.id) }).get(chat.last_model_id ?? '');
+  const machineId = useChatMachineId(chat.id);
+  const model = useModelMap({ machineId }).get(chat.last_model_id ?? '');
+  const canArchive = useMachineCapability(machineId, 'chat_archive') === true;
   const canFork = canForkChat(chat, model);
   const isRunning = useStreamStore((s) =>
     s.activeStreamMetadata.some((stream) => stream.chatId === chat.id),
@@ -74,7 +82,7 @@ export const ChatDropdown = memo(function ChatDropdown({
 
   return (
     <SidebarMenu ref={ref} position={position} onClose={onClose}>
-      {!isSubThread && (
+      {!isSubThread && !isArchived && (
         <SidebarMenuItem icon={isPinned ? PinOff : Pin} onClick={() => onTogglePin(chat)}>
           {isPinned ? 'Unpin' : 'Pin'}
         </SidebarMenuItem>
@@ -116,6 +124,15 @@ export const ChatDropdown = memo(function ChatDropdown({
       <SidebarMenuItem icon={Copy} onClick={handleCopyId}>
         Copy chat ID
       </SidebarMenuItem>
+      {!isSubThread && canArchive && (
+        <SidebarMenuItem
+          icon={isArchived ? ArchiveRestore : Archive}
+          onClick={() => onToggleArchive(chat)}
+          disabled={isRunning}
+        >
+          {isArchived ? 'Unarchive' : 'Archive'}
+        </SidebarMenuItem>
+      )}
       <SidebarMenuItem icon={Trash2} onClick={() => onDelete(chat.id)} danger>
         Delete
       </SidebarMenuItem>

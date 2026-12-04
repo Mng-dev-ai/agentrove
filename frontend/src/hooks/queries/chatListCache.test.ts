@@ -35,8 +35,9 @@ const globalKey = queryKeys.machine.chatsInfinite(
   20,
   GLOBAL_WORKSPACE_SENTINEL,
   null,
+  false,
 );
-const remotePageKey = queryKeys.machine.chatsPage(REMOTE_ID, 1);
+const remotePageKey = queryKeys.machine.chatsPage(REMOTE_ID, 1, false);
 const isInvalidated = (queryKey: readonly unknown[]) =>
   queryClient.getQueryState(queryKey)?.isInvalidated;
 

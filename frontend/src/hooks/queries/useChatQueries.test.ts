@@ -10,7 +10,7 @@ import { markChatViewed } from './useChatQueries';
 import { queryKeys } from './queryKeys';
 
 const REMOTE_ID = 'm1';
-const pageKey = queryKeys.machine.chatsPage(REMOTE_ID, 1);
+const pageKey = queryKeys.machine.chatsPage(REMOTE_ID, 1, false);
 
 function seedUnreadRemoteChat(chatId: string): QueryClient {
   useMachineStore.setState({
