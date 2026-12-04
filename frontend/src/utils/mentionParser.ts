@@ -8,7 +8,7 @@ export interface HighlightSegment {
 // Boundary rule mirrors parseTokenQuery so suggestion inserts also pill.
 // Paths with spaces truncate at the space (same as unquoted insertion).
 const TOKEN_REGEX = /(^|\s)([@/]\S+)/g;
-const MODEL_TOKEN_PREFIX = 'model:';
+export const MODEL_TOKEN_PREFIX = 'model:';
 const MODEL_MENTION_LIMIT = 5;
 const MODEL_MENTION_MIN_QUERY = 3;
 const WORD_SEPARATOR = /[^a-z0-9]+/;

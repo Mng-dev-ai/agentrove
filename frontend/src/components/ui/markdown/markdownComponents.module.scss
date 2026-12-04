@@ -160,6 +160,21 @@
   }
 }
 
+.model-mention {
+  border-radius: var(--radius-md);
+  padding: var(--space-0-5) var(--space-1);
+  background-color: colors.theme-color('text-primary', 0.06);
+  white-space: nowrap;
+}
+
+.model-mention-icon {
+  display: inline-block;
+  margin-right: var(--space-1);
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.125em;
+}
+
 .plain-code-block {
   margin: rhythm(var(--space-4)) 0;
 }

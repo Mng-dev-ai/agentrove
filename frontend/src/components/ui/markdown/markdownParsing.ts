@@ -1,6 +1,10 @@
 import type { Element as HastElement, ElementContent, Root as HastRoot } from 'hast';
 import type { MessageAttachment } from '@/types/chat.types';
-import { buildHighlightSegments, type HighlightSegment } from '@/utils/mentionParser';
+import {
+  buildHighlightSegments,
+  MODEL_TOKEN_PREFIX,
+  type HighlightSegment,
+} from '@/utils/mentionParser';
 import { MENTION_PILL_CLASSNAME } from '../shared/HighlightedText/HighlightedText';
 
 export const MATH_PATTERN = /(^|[^\\])(\$\$[\s\S]*?\$\$|\\\(|\\\[)/;
@@ -11,7 +15,7 @@ export const CROSS_BLOCK_PATTERN = /\]:|<!|<\?|<(?:pre|script|style|textarea)[\s
 
 // Safe to start a new block; indented/list/blockquote lines must stay attached.
 const SAFE_BLOCK_START_RE = /^(?![ \t]|[-*+] |\d+[.)] |>)\S/;
-const MENTION_TRAILING_PUNCTUATION = '.,:;!?';
+export const MENTION_TRAILING_PUNCTUATION = '.,:;!?';
 // Code and display-math fences: marker + info string separate — closer must match opener,
 // not any fence. 4+ columns of indent is indented code, not a fence.
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,}|\${2,})([^\n]*)$/;
@@ -90,6 +94,8 @@ function memberMentionSegments(token: string, handles: ReadonlySet<string>): Hig
   return [{ text: `@${name}`, isToken: true }, ...(rest ? [{ text: rest, isToken: false }] : [])];
 }
 
+const isModelToken = (token: string) => token.startsWith(`@${MODEL_TOKEN_PREFIX}`);
+
 function buildMentionPillNodes(
   value: string,
   handles: ReadonlySet<string> | undefined,
@@ -98,7 +104,9 @@ function buildMentionPillNodes(
   let segments = buildHighlightSegments(value);
   if (handles) {
     segments = segments.flatMap((segment) =>
-      segment.isToken ? memberMentionSegments(segment.text, handles) : [segment],
+      segment.isToken && !isModelToken(segment.text)
+        ? memberMentionSegments(segment.text, handles)
+        : [segment],
     );
   }
   if (!segments.some((segment) => segment.isToken)) return null;
@@ -107,7 +115,12 @@ function buildMentionPillNodes(
       ? {
           type: 'element',
           tagName: 'span',
-          properties: { className: MENTION_PILL_CLASSNAME },
+          properties: isModelToken(segment.text)
+            ? {
+                className: handles ? undefined : MENTION_PILL_CLASSNAME,
+                dataModelMention: segment.text,
+              }
+            : { className: MENTION_PILL_CLASSNAME },
           children: [{ type: 'text', value: segment.text }],
         }
       : { type: 'text', value: segment.text },
