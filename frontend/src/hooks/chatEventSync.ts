@@ -87,8 +87,10 @@ function applyChatEvent(
 
   if (parsed.kind === 'chat_archived' || parsed.kind === 'chat_unarchived') {
     void invalidateMachineChatLists(queryClient, origin.machineId);
+    // Unobserved details too: the home redirect reads a cached detail's archived_at
     void queryClient.invalidateQueries({
       queryKey: queryKeys.chatAll,
+      refetchType: 'all',
       predicate: ({ state }) => {
         const data = state.data as Chat | Chat[] | undefined;
         return (

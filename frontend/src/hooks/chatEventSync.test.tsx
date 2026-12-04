@@ -277,7 +277,10 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     'refetches its chat lists and the family details on %s',
     async (kind) => {
       const rootId = `root-${chatId}`;
-      origin.own(rootId);
+      const fetchChat = vi.fn(async ({ queryKey }: { queryKey: QueryKey }) =>
+        makeChat(String(queryKey[1])),
+      );
+      queryClient.setQueryDefaults(queryKeys.chatAll, { queryFn: fetchChat });
       seedLists(origin);
       queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
       queryClient.setQueryData(
@@ -293,6 +296,11 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
       expect(isInvalidated(queryKeys.chat(rootId))).toBe(true);
       expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
       expect(isInvalidated(queryKeys.chat('unrelated'))).toBe(false);
+      await waitFor(() =>
+        expect(fetchChat.mock.calls.map(([{ queryKey }]) => queryKey[1]).sort()).toEqual(
+          [chatId, rootId].sort(),
+        ),
+      );
       expect(useUIStore.getState().chatTabs).toEqual([]);
     },
   );

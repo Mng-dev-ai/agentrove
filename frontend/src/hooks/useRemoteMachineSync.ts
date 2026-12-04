@@ -50,7 +50,13 @@ export function useRemoteMachineSync(machineId: string): void {
           assignChatRecordsToMachine(machineId, [event.chat]);
           return chatMachineId(event.chat.id) === machineId;
         }
-        if (event.kind === 'stream_started') assignChatsToMachine(machineId, [event.chat_id]);
+        if (
+          event.kind === 'stream_started' ||
+          event.kind === 'chat_archived' ||
+          event.kind === 'chat_unarchived'
+        ) {
+          assignChatsToMachine(machineId, [event.chat_id]);
+        }
         // A member chat may be unassigned, and chatMachineId then falls back to local.
         if (event.kind === 'pane_requested' && event.channel_id) {
           return channelMachineId(event.channel_id) === machineId;
