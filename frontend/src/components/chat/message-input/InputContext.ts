@@ -33,6 +33,7 @@ export interface InputState {
   slashCommandSuggestions: SlashCommand[];
   highlightedSlashCommandIndex: number;
   filteredFiles: MentionItem[];
+  filteredModels: MentionItem[];
   filteredChats: MentionItem[];
   highlightedMentionIndex: number;
 }

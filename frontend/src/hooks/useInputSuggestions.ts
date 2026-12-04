@@ -3,7 +3,7 @@ import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
 import { useMentionSuggestions } from '@/hooks/useMentionSuggestions';
 import { useInsertToken } from '@/hooks/useComposerTokens';
 import type { MentionItem, SlashCommand } from '@/types/ui.types';
-import type { AgentKind, Chat } from '@/types/chat.types';
+import type { AgentKind, Chat, Model } from '@/types/chat.types';
 import type { FileStructure } from '@/types/file-system.types';
 
 interface UseInputSuggestionsOptions {
@@ -15,6 +15,7 @@ interface UseInputSuggestionsOptions {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   fileStructure: FileStructure[];
   mentionChats: Chat[];
+  mentionModels: Model[];
   chatId?: string;
   builtinSlashCommands: Record<AgentKind, SlashCommand[]>;
   agentKind: AgentKind;
@@ -29,6 +30,7 @@ export function useInputSuggestions({
   textareaRef,
   fileStructure,
   mentionChats,
+  mentionModels,
   chatId,
   builtinSlashCommands,
   agentKind,
@@ -64,6 +66,7 @@ export function useInputSuggestions({
 
   const {
     filteredFiles,
+    filteredModels,
     filteredChats,
     highlightedIndex: highlightedMentionIndex,
     selectItem: selectMention,
@@ -74,6 +77,7 @@ export function useInputSuggestions({
     cursorPosition: cursorPosition,
     fileStructure,
     chats: mentionChats,
+    models: mentionModels,
     currentChatId: chatId,
     onSelect: handleMentionSelect,
   });
@@ -84,6 +88,7 @@ export function useInputSuggestions({
     selectSlashCommand,
     handleSlashCommandKeyDown,
     filteredFiles,
+    filteredModels,
     filteredChats,
     highlightedMentionIndex,
     selectMention,

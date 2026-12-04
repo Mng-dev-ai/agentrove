@@ -7,6 +7,7 @@ export const CHAT_LINK_RE = /^\/chat\/[0-9a-f-]+$/i;
 
 export function ChatLink({
   href,
+  className,
   children,
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
@@ -16,9 +17,10 @@ export function ChatLink({
       {...props}
       href={href}
       variant="unstyled"
-      className={styles.link}
+      className={className ?? styles.link}
       onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
         event.preventDefault();
         navigate(href);
       }}

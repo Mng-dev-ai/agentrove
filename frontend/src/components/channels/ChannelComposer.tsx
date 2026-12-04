@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import toast from 'react-hot-toast';
 import { useRecentChatsQuery } from '@/hooks/queries/useChatQueries';
+import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { queryClient } from '@/lib/queryClient';
 import { AttachButton } from '@/components/chat/message-input/AttachButton';
 import { ComposerAttachmentSlots } from '@/components/chat/message-input/ComposerAttachmentSlots';
@@ -26,11 +27,12 @@ import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { formatComposerSelections } from '@/utils/composerSelections';
 import type { Channel } from '@/types/channel.types';
-import type { Chat } from '@/types/chat.types';
+import type { Chat, Model } from '@/types/chat.types';
 import { channelMentionHandles } from './memberDraft';
 
 const NO_SELECTIONS: ComposerSelection[] = [];
 const NO_CHATS: Chat[] = [];
+const NO_MODELS: Model[] = [];
 
 interface ChannelComposerProps {
   channel: Channel;
@@ -59,6 +61,8 @@ export function ChannelComposer({
   const { fileStructure } = useChatContext();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { data: recentChats } = useRecentChatsQuery(isAuthenticated);
+  const machineId = channelMachineId(channel.id);
+  const { data: models = NO_MODELS } = useModelsQuery({ enabled: isAuthenticated, machineId });
   const memberNames = useMemo(() => channelMentionHandles(channel.members), [channel.members]);
   const insertTokenAt = useInsertToken(draftRef, setDraft, setCursorPosition, textareaRef);
   const handleTokenDeleteKeyDown = useTokenDeleteKeyDown(draftRef, textareaRef);
@@ -67,6 +71,7 @@ export function ChannelComposer({
     cursorPosition,
     fileStructure,
     chats: recentChats?.items ?? NO_CHATS,
+    models,
     members: memberNames,
     onSelect: (item, startPos, endPos) => insertTokenAt(`@${item.path}`, startPos, endPos),
   });
@@ -80,7 +85,6 @@ export function ChannelComposer({
   );
   const canSend = hasDraft || selections.length > 0;
 
-  const machineId = channelMachineId(channel.id);
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
   const { isEnhancing, handleEnhancePrompt } = useInputEnhance({
     setMessage: setDraft,
@@ -214,6 +218,7 @@ export function ChannelComposer({
             <MentionSuggestionsPanel
               members={mentions.filteredMembers}
               files={mentions.filteredFiles}
+              models={mentions.filteredModels}
               chats={mentions.filteredChats}
               highlightedIndex={mentions.highlightedIndex}
               onSelect={mentions.selectItem}

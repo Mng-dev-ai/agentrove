@@ -1,3 +1,4 @@
+@use '@/styles/globals/animations' as anim;
 @use '@/styles/globals/colors' as colors;
 @use '@/styles/globals/typography' as type;
 @use '@/styles/globals/responsive' as responsive;
@@ -158,6 +159,38 @@
   .th & {
     white-space: nowrap;
   }
+}
+
+.mention-chip {
+  @include anim.transition-colors;
+  border-radius: var(--radius-md);
+  padding: var(--space-0-5) var(--space-1);
+  background-color: colors.theme-color('text-primary', 0.06);
+  white-space: nowrap;
+}
+
+.mention-chip--link {
+  cursor: pointer;
+
+  @include responsive.hover {
+    background-color: colors.theme-color('text-primary', 0.12);
+  }
+}
+
+.mention-chip-icon {
+  display: inline-block;
+  margin-right: var(--space-1);
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.125em;
+}
+
+.mention-chip-label {
+  display: inline-block;
+  max-width: var(--space-64);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 .plain-code-block {

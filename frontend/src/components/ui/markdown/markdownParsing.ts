@@ -1,6 +1,11 @@
 import type { Element as HastElement, ElementContent, Root as HastRoot } from 'hast';
 import type { MessageAttachment } from '@/types/chat.types';
-import { buildHighlightSegments, type HighlightSegment } from '@/utils/mentionParser';
+import {
+  buildHighlightSegments,
+  CHAT_TOKEN_PREFIX,
+  MODEL_TOKEN_PREFIX,
+  type HighlightSegment,
+} from '@/utils/mentionParser';
 import { MENTION_PILL_CLASSNAME } from '../shared/HighlightedText/HighlightedText';
 
 export const MATH_PATTERN = /(^|[^\\])(\$\$[\s\S]*?\$\$|\\\(|\\\[)/;
@@ -11,7 +16,7 @@ export const CROSS_BLOCK_PATTERN = /\]:|<!|<\?|<(?:pre|script|style|textarea)[\s
 
 // Safe to start a new block; indented/list/blockquote lines must stay attached.
 const SAFE_BLOCK_START_RE = /^(?![ \t]|[-*+] |\d+[.)] |>)\S/;
-const MENTION_TRAILING_PUNCTUATION = '.,:;!?';
+export const MENTION_TRAILING_PUNCTUATION = '.,:;!?';
 // Code and display-math fences: marker + info string separate — closer must match opener,
 // not any fence. 4+ columns of indent is indented code, not a fence.
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,}|\${2,})([^\n]*)$/;
@@ -90,16 +95,25 @@ function memberMentionSegments(token: string, handles: ReadonlySet<string>): Hig
   return [{ text: `@${name}`, isToken: true }, ...(rest ? [{ text: rest, isToken: false }] : [])];
 }
 
+const isChipToken = (token: string) =>
+  token.startsWith(`@${MODEL_TOKEN_PREFIX}`) || token.startsWith(`@${CHAT_TOKEN_PREFIX}`);
+
 function buildMentionPillNodes(
   value: string,
   handles: ReadonlySet<string> | undefined,
+  allowChips: boolean,
 ): ElementContent[] | null {
   // null → caller keeps the original node (no tokens)
+  const isChip = (token: string) => allowChips && isChipToken(token);
   let segments = buildHighlightSegments(value);
   if (handles) {
-    segments = segments.flatMap((segment) =>
-      segment.isToken ? memberMentionSegments(segment.text, handles) : [segment],
-    );
+    segments = segments.flatMap((segment) => {
+      if (!segment.isToken) return [segment];
+      const memberSegments = memberMentionSegments(segment.text, handles);
+      return memberSegments.some((s) => s.isToken) || !isChip(segment.text)
+        ? memberSegments
+        : [segment];
+    });
   }
   if (!segments.some((segment) => segment.isToken)) return null;
   return segments.map((segment) =>
@@ -107,7 +121,12 @@ function buildMentionPillNodes(
       ? {
           type: 'element',
           tagName: 'span',
-          properties: { className: MENTION_PILL_CLASSNAME },
+          properties: isChip(segment.text)
+            ? {
+                className: handles ? undefined : MENTION_PILL_CLASSNAME,
+                dataMentionChip: segment.text,
+              }
+            : { className: MENTION_PILL_CLASSNAME },
           children: [{ type: 'text', value: segment.text }],
         }
       : { type: 'text', value: segment.text },
@@ -117,18 +136,19 @@ function buildMentionPillNodes(
 function walkMentionPills(
   node: HastRoot | HastElement,
   handles: ReadonlySet<string> | undefined,
+  inLink: boolean,
 ): void {
   const children = node.children;
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     if (child.type === 'text') {
-      const replacement = buildMentionPillNodes(child.value, handles);
+      const replacement = buildMentionPillNodes(child.value, handles, !inLink);
       if (replacement) {
         children.splice(i, 1, ...replacement);
         i += replacement.length - 1;
       }
     } else if (child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre') {
-      walkMentionPills(child, handles);
+      walkMentionPills(child, handles, inLink || child.tagName === 'a');
     }
   }
 }
@@ -140,6 +160,6 @@ function walkMentionPills(
 // text is full of `@` that are not mentions.
 export const rehypeMentionPills = (handles?: ReadonlySet<string>) => {
   return (tree: HastRoot) => {
-    walkMentionPills(tree, handles);
+    walkMentionPills(tree, handles, false);
   };
 };

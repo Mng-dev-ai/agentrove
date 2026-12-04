@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import { AtSign, MessageSquare } from 'lucide-react';
 import { SuggestionPanel } from './SuggestionPanel';
 import { MentionIcon } from './MentionIcon';
+import { ProviderIcon } from '@/components/ui/icons/ProviderIcon';
 import type { MentionItem } from '@/types/ui.types';
 import styles from './MentionSuggestionsPanel.module.scss';
 
@@ -10,6 +11,7 @@ const NO_MEMBERS: MentionItem[] = [];
 interface MentionSuggestionsPanelProps {
   members?: MentionItem[];
   files: MentionItem[];
+  models: MentionItem[];
   chats: MentionItem[];
   highlightedIndex: number;
   onSelect: (item: MentionItem) => void;
@@ -30,6 +32,14 @@ const getMemberRow = (member: MentionItem) => ({
   label: member.name,
 });
 
+const getModelRow = (model: MentionItem) => ({
+  icon: model.type === 'model' && (
+    <ProviderIcon agentKind={model.agentKind} className={styles['item-icon']} />
+  ),
+  label: model.name,
+  detail: model.path.slice('model:'.length),
+});
+
 const getChatRow = (chat: MentionItem) => ({
   icon: <MessageSquare className={styles['item-icon']} />,
   label: chat.name,
@@ -40,6 +50,7 @@ const mentionItemKey = (item: MentionItem) => item.path;
 export const MentionSuggestionsPanel = memo(function MentionSuggestionsPanel({
   members = NO_MEMBERS,
   files,
+  models,
   chats,
   highlightedIndex,
   onSelect,
@@ -51,6 +62,12 @@ export const MentionSuggestionsPanel = memo(function MentionSuggestionsPanel({
         items: members,
         itemKey: mentionItemKey,
         getRow: getMemberRow,
+      },
+      {
+        label: 'Models',
+        items: models,
+        itemKey: mentionItemKey,
+        getRow: getModelRow,
       },
       {
         label: 'Files',
@@ -65,7 +82,7 @@ export const MentionSuggestionsPanel = memo(function MentionSuggestionsPanel({
         getRow: getChatRow,
       },
     ],
-    [members, files, chats],
+    [members, models, files, chats],
   );
 
   return (

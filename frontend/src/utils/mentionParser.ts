@@ -1,3 +1,5 @@
+import type { Model } from '@/types/chat.types';
+
 export interface HighlightSegment {
   text: string;
   isToken: boolean;
@@ -6,6 +8,11 @@ export interface HighlightSegment {
 // Boundary rule mirrors parseTokenQuery so suggestion inserts also pill.
 // Paths with spaces truncate at the space (same as unquoted insertion).
 const TOKEN_REGEX = /(^|\s)([@/]\S+)/g;
+export const MODEL_TOKEN_PREFIX = 'model:';
+export const CHAT_TOKEN_PREFIX = 'chat:';
+const MODEL_MENTION_LIMIT = 5;
+const MODEL_MENTION_MIN_QUERY = 3;
+const WORD_SEPARATOR = /[^a-z0-9]+/;
 
 interface TokenQueryResult {
   isActive: boolean;
@@ -99,4 +106,24 @@ export const buildHighlightSegments = (message: string): HighlightSegment[] => {
     segments.push({ text: message.slice(cursor), isToken: false });
   }
   return segments;
+};
+
+const hasWordPrefix = (text: string, query: string): boolean =>
+  text.split(WORD_SEPARATOR).some((word) => word.startsWith(query));
+
+export const matchModelMentions = (query: string, models: Model[]): Model[] => {
+  if (query.length < MODEL_MENTION_MIN_QUERY) return [];
+  const needle = query.toLowerCase();
+  const afterPrefix = needle.startsWith(MODEL_TOKEN_PREFIX)
+    ? needle.slice(MODEL_TOKEN_PREFIX.length)
+    : null;
+  return models
+    .filter((model) => {
+      const name = model.name.toLowerCase();
+      const id = model.model_id.toLowerCase();
+      if (hasWordPrefix(name, needle) || hasWordPrefix(id, needle)) return true;
+      return afterPrefix !== null && (id.includes(afterPrefix) || hasWordPrefix(name, afterPrefix));
+    })
+    .sort((a, b) => Number(a.legacy ?? false) - Number(b.legacy ?? false))
+    .slice(0, MODEL_MENTION_LIMIT);
 };

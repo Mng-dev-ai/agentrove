@@ -56,6 +56,7 @@ function renderSuggestions(message: string) {
       textareaRef: { current: null },
       fileStructure: FILES,
       mentionChats: CHATS,
+      mentionModels: [],
       chatId: CURRENT_CHAT_ID,
       builtinSlashCommands: { claude: [] } as unknown as Record<AgentKind, SlashCommand[]>,
       agentKind: 'claude' as AgentKind,

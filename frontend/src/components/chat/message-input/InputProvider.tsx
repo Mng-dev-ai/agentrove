@@ -2,7 +2,7 @@ import { useRef, useState, useMemo, type ReactNode } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { useChatMachineId } from '@/store/machineOrigin';
-import { useModelMap } from '@/hooks/queries/useModelQueries';
+import { useModelMap, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatQuery, useRecentChatsQuery } from '@/hooks/queries/useChatQueries';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useInputAttachments } from '@/hooks/useInputAttachments';
@@ -19,12 +19,18 @@ import {
   type InputContextValue,
 } from './InputContext';
 import type { InputProps } from './Input';
-import { getAgentKindForModelId, supportsUsageUpdates, type Chat } from '@/types/chat.types';
+import {
+  getAgentKindForModelId,
+  supportsUsageUpdates,
+  type Chat,
+  type Model,
+} from '@/types/chat.types';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
 // Stable fallback so chat-less composers (New thread) don't churn the selector.
 const NO_SELECTIONS: ComposerSelection[] = [];
 const NO_CHATS: Chat[] = [];
+const NO_MODELS: Model[] = [];
 
 export function InputProvider({
   message,
@@ -52,6 +58,10 @@ export function InputProvider({
   const chatMachineId = useChatMachineId(chatId);
   const modelMachineId = machineId ?? chatMachineId;
   const modelMap = useModelMap({ enabled: isAuthenticated, machineId: modelMachineId });
+  const { data: models = NO_MODELS } = useModelsQuery({
+    enabled: isAuthenticated,
+    machineId: modelMachineId,
+  });
   const { data: recentChats } = useRecentChatsQuery(isAuthenticated);
   const selectedModel = modelMap.get(selectedModelId);
   const agentKind = selectedModel?.agent_kind ?? getAgentKindForModelId(selectedModelId);
@@ -130,6 +140,7 @@ export function InputProvider({
     selectSlashCommand,
     handleSlashCommandKeyDown,
     filteredFiles,
+    filteredModels,
     filteredChats,
     highlightedMentionIndex,
     selectMention,
@@ -144,6 +155,7 @@ export function InputProvider({
     textareaRef,
     fileStructure,
     mentionChats: recentChats?.items ?? NO_CHATS,
+    mentionModels: models,
     chatId,
     builtinSlashCommands: slashCommands,
     agentKind,
@@ -219,6 +231,7 @@ export function InputProvider({
       slashCommandSuggestions,
       highlightedSlashCommandIndex,
       filteredFiles,
+      filteredModels,
       filteredChats,
       highlightedMentionIndex,
     }),
@@ -250,6 +263,7 @@ export function InputProvider({
       slashCommandSuggestions,
       highlightedSlashCommandIndex,
       filteredFiles,
+      filteredModels,
       filteredChats,
       highlightedMentionIndex,
     ],

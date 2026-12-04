@@ -37,6 +37,16 @@ has_more is true to read the full history).
 """
 
 
+MODEL_MENTIONS_INSTRUCTIONS = """
+<model_mentions_instructions>
+User messages may contain @model:<model_id> tokens naming an AI model. The text after
+@model: (minus any trailing sentence punctuation) is the exact model_id accepted by the
+agentrove MCP send_message and create_channel tools and listed by list_models. Use that
+model for the part of the task the user assigns to it.
+</model_mentions_instructions>
+"""
+
+
 FILE_ATTACHMENT_INSTRUCTIONS = """
 <file_attachment_instructions>
 The user cannot see files you create on disk (e.g. screenshots in /tmp). To show the
@@ -126,6 +136,6 @@ def build_system_prompt_for_chat(
         )
 
     if sub_thread:
-        return f"{persona_content}\n{CHAT_MENTIONS_INSTRUCTIONS}\n{FILE_ATTACHMENT_INSTRUCTIONS}\n{MEMORY_INSTRUCTIONS}"
+        return f"{persona_content}\n{CHAT_MENTIONS_INSTRUCTIONS}\n{MODEL_MENTIONS_INSTRUCTIONS}\n{FILE_ATTACHMENT_INSTRUCTIONS}\n{MEMORY_INSTRUCTIONS}"
 
-    return f"{persona_content}\n{CHAT_MENTIONS_INSTRUCTIONS}\n{FILE_ATTACHMENT_INSTRUCTIONS}\n{INBOX_INSTRUCTIONS}\n{MEMORY_INSTRUCTIONS}\n{PROMPT_SUGGESTIONS_INSTRUCTIONS}"
+    return f"{persona_content}\n{CHAT_MENTIONS_INSTRUCTIONS}\n{MODEL_MENTIONS_INSTRUCTIONS}\n{FILE_ATTACHMENT_INSTRUCTIONS}\n{INBOX_INSTRUCTIONS}\n{MEMORY_INSTRUCTIONS}\n{PROMPT_SUGGESTIONS_INSTRUCTIONS}"
