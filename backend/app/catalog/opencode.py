@@ -530,6 +530,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "high", "max"),
     ),
+    "opencode:opencode-go/glm-5.4": ModelInfo(
+        "GLM-5.4 (Opencode Go)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:opencode-go/gpt-5.6-luna": ModelInfo(
         "GPT-5.6 Luna (Opencode Go)",
         AgentKind.OPENCODE,
@@ -600,6 +606,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:opencode-go/minimax-m3.1-flash": ModelInfo(
         "MiniMax M3.1 Flash (Opencode Go)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:opencode-go/minimax-m4": ModelInfo(
+        "MiniMax M4 (Opencode Go)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -1891,12 +1903,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high"),
     ),
-    "opencode:google/gemini-4-argon": ModelInfo(
-        "Gemini 4 Argon (Google)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("low", "medium", "high"),
-    ),
     "opencode:google/gemini-4-carbon": ModelInfo(
         "Gemini 4 Carbon (Google)",
         AgentKind.OPENCODE,
@@ -2035,6 +2041,9 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:google-vertex/deepseek-ai/deepseek-v4.1-flash-1017-maas": ModelInfo(
         "DeepSeek V4.1 Flash 1017 (Google Vertex)", AgentKind.OPENCODE, 1_000_000
+    ),
+    "opencode:google-vertex/deepseek-ai/deepseek-v4.1-flash-maas": ModelInfo(
+        "DeepSeek V4.1 Flash (Google Vertex)", AgentKind.OPENCODE, 1_000_000
     ),
     "opencode:google-vertex/gemini-2.5-flash-tts": ModelInfo(
         "Gemini 2.5 Flash TTS (Google Vertex)", AgentKind.OPENCODE, 32_768
@@ -2806,9 +2815,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/inclusionai/ling-3.2-air": ModelInfo(
         "Ling 3.2 Air (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
-    "opencode:openrouter/inclusionai/ling-3.2-flash": ModelInfo(
-        "Ling 3.2 Flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:openrouter/inclusionai/lingsante-3.1-air-vl": ModelInfo(
         "LingSante 3.1 Air VL (Openrouter)", AgentKind.OPENCODE, 131_072
@@ -3765,7 +3771,7 @@ MODELS: dict[str, ModelInfo] = {
         "GLM-4.6V (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
     "opencode:openrouter/z-ai/glm-4.7": ModelInfo(
-        "GLM-4.7 (Openrouter)", AgentKind.OPENCODE, 204_800, legacy=True
+        "GLM-4.7 (Openrouter)", AgentKind.OPENCODE, 202_752, legacy=True
     ),
     "opencode:openrouter/z-ai/glm-4.7-flash": ModelInfo(
         "GLM-4.7-Flash (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
@@ -3814,6 +3820,12 @@ MODELS: dict[str, ModelInfo] = {
         "GLM 5.3 Prime (Openrouter)",
         AgentKind.OPENCODE,
         1_000_000,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:openrouter/z-ai/glm-5.4": ModelInfo(
+        "GLM-5.4 (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
         effort_levels=("low", "high", "max"),
     ),
     "opencode:openrouter/z-ai/glm-5v-turbo": ModelInfo(
