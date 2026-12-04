@@ -95,7 +95,10 @@ function applyChatEvent(
     })) {
       if (Array.isArray(data) || !data) continue;
       if (data.id === parsed.chat_id || data.parent_chat_id === parsed.chat_id) {
-        void queryClient.prefetchQuery({ ...chatQuery(data.id), staleTime: 0 });
+        // A fetch still in flight from an earlier event would be joined, not replaced
+        void queryClient
+          .cancelQueries({ queryKey: queryKeys.chat(data.id), exact: true })
+          .then(() => queryClient.prefetchQuery({ ...chatQuery(data.id), staleTime: 0 }));
       }
     }
     return;

@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import { createElement, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQuery, type QueryKey } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -26,6 +32,7 @@ vi.mock('@/services/chatService', () => ({
 import { useChatEvents } from './useChatEvents';
 import { useRemoteMachineSync } from './useRemoteMachineSync';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { chatQuery } from '@/hooks/queries/useChatQueries';
 import {
   assignChannelsToMachine,
   assignChatsToMachine,
@@ -305,6 +312,36 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
       expect(useUIStore.getState().chatTabs).toEqual([]);
     },
   );
+
+  it('ends on the later event when an unarchive overlaps the archive fetch', async () => {
+    const rootId = `root-${chatId}`;
+    const archived = makeChat(rootId, { archived_at: '2024-01-02T00:00:00Z' });
+    const responses: ((chat: Chat) => void)[] = [];
+    getChat.mockImplementation(() => new Promise<Chat>((resolve) => responses.push(resolve)));
+    seedLists(origin);
+    queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
+    const observer = new QueryObserver(queryClient, { ...chatQuery(rootId), staleTime: Infinity });
+    const statuses: string[] = [];
+    const unsubscribe = observer.subscribe((result) => statuses.push(result.status));
+    const source = await mount(origin);
+
+    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: rootId }));
+    await waitFor(() => expect(responses).toHaveLength(1));
+    source.emit(JSON.stringify({ kind: 'chat_unarchived', chat_id: rootId }));
+    await waitFor(() => expect(responses).toHaveLength(2));
+    responses[0](archived);
+    responses[1](makeChat(rootId));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.chat(rootId))).toMatchObject({
+        status: 'success',
+        fetchStatus: 'idle',
+        data: makeChat(rootId),
+      }),
+    );
+    expect(statuses.every((status) => status === 'success')).toBe(true);
+    unsubscribe();
+  });
 
   it('refetches its channel list on a created channel without opening a tab', async () => {
     seedLists(origin);
