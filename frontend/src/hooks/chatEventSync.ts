@@ -7,6 +7,7 @@ import {
   patchQueryData,
 } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { chatQuery } from '@/hooks/queries/useChatQueries';
 import { insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { useStreamStore } from '@/store/streamStore';
@@ -87,18 +88,16 @@ function applyChatEvent(
 
   if (parsed.kind === 'chat_archived' || parsed.kind === 'chat_unarchived') {
     void invalidateMachineChatLists(queryClient, origin.machineId);
-    // Unobserved details too: the home redirect reads a cached detail's archived_at
-    void queryClient.invalidateQueries({
+    // Through chatQuery: mutation-seeded details have no queryFn, and the home redirect
+    // reads unobserved ones
+    for (const [, data] of queryClient.getQueriesData<Chat | Chat[]>({
       queryKey: queryKeys.chatAll,
-      refetchType: 'all',
-      predicate: ({ state }) => {
-        const data = state.data as Chat | Chat[] | undefined;
-        return (
-          !Array.isArray(data) &&
-          (data?.id === parsed.chat_id || data?.parent_chat_id === parsed.chat_id)
-        );
-      },
-    });
+    })) {
+      if (Array.isArray(data) || !data) continue;
+      if (data.id === parsed.chat_id || data.parent_chat_id === parsed.chat_id) {
+        void queryClient.prefetchQuery({ ...chatQuery(data.id), staleTime: 0 });
+      }
+    }
     return;
   }
 

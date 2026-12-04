@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider, useQuery, type QueryKey } from '@tans
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
+const { getChat, localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
+  getChat: vi.fn(),
   localSource: vi.fn(),
   localStreams: vi.fn(),
   machineSource: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('@/services/chatService', () => ({
       machineId === 'local' ? localSource() : machineSource(),
     getActiveStreams: (machineId: string) =>
       machineId === 'local' ? localStreams() : machineStreams(),
+    getChat: (chatId: string) => getChat(chatId),
   },
 }));
 
@@ -277,10 +279,7 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     'refetches its chat lists and the family details on %s',
     async (kind) => {
       const rootId = `root-${chatId}`;
-      const fetchChat = vi.fn(async ({ queryKey }: { queryKey: QueryKey }) =>
-        makeChat(String(queryKey[1])),
-      );
-      queryClient.setQueryDefaults(queryKeys.chatAll, { queryFn: fetchChat });
+      getChat.mockImplementation(async (id: string) => makeChat(id, { title: 'server title' }));
       seedLists(origin);
       queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
       queryClient.setQueryData(
@@ -293,14 +292,16 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
       source.emit(JSON.stringify({ kind, chat_id: rootId }));
 
       expect(isInvalidated(origin.chatsKey)).toBe(true);
-      expect(isInvalidated(queryKeys.chat(rootId))).toBe(true);
-      expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
-      expect(isInvalidated(queryKeys.chat('unrelated'))).toBe(false);
-      await waitFor(() =>
-        expect(fetchChat.mock.calls.map(([{ queryKey }]) => queryKey[1]).sort()).toEqual(
-          [chatId, rootId].sort(),
-        ),
-      );
+      await waitFor(() => {
+        for (const id of [rootId, chatId]) {
+          expect(queryClient.getQueryState(queryKeys.chat(id))).toMatchObject({
+            status: 'success',
+            fetchStatus: 'idle',
+            data: makeChat(id, { title: 'server title' }),
+          });
+        }
+      });
+      expect(getChat.mock.calls.map(([id]) => id).sort()).toEqual([chatId, rootId].sort());
       expect(useUIStore.getState().chatTabs).toEqual([]);
     },
   );
