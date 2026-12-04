@@ -24,8 +24,19 @@ interface StreamState {
   addStreamMetadataIfAbsent: (metadata: StreamMetadata) => void;
 }
 
-// Set before a send clears its draft; cleared once the stream is registered or the send fails.
-export const turnStartingChatIds = new Set<string>();
+// Held from before a send clears its draft until the send settles. Counted: a composer send
+// and /btw can start on one chat at once, and each must release only its own hold.
+export const turnStartsByChat = new Map<string, number>();
+
+export function beginTurnStart(chatId: string): void {
+  turnStartsByChat.set(chatId, (turnStartsByChat.get(chatId) ?? 0) + 1);
+}
+
+export function endTurnStart(chatId: string): void {
+  const count = (turnStartsByChat.get(chatId) ?? 0) - 1;
+  if (count > 0) turnStartsByChat.set(chatId, count);
+  else turnStartsByChat.delete(chatId);
+}
 
 function getChatMessageKey(chatId: string, messageId: string): string {
   return `${chatId}:${messageId}`;

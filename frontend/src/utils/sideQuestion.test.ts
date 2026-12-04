@@ -6,7 +6,7 @@ import { queryClient } from '@/lib/queryClient';
 import { ServiceError } from '@/services/base/ServiceError';
 import { chatService } from '@/services/chatService';
 import { DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
-import { turnStartingChatIds } from '@/store/streamStore';
+import { beginTurnStart, endTurnStart, turnStartsByChat } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat, Model } from '@/types/chat.types';
 import {
@@ -164,7 +164,7 @@ describe('closeSplitChatPane', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     queryClient.clear();
-    turnStartingChatIds.clear();
+    turnStartsByChat.clear();
   });
 
   function showSideChatPane() {
@@ -175,10 +175,23 @@ describe('closeSplitChatPane', () => {
   it('does not ask to discard a side chat whose first turn is starting', () => {
     const discard = vi.spyOn(chatService, 'discardUnusedChat').mockResolvedValue();
     showSideChatPane();
-    turnStartingChatIds.add(sideChat.id);
+    beginTurnStart(sideChat.id);
 
     closeSplitChatPane(sideChat.id);
 
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('keeps a side chat starting while another start on it is still in flight', () => {
+    const discard = vi.spyOn(chatService, 'discardUnusedChat').mockResolvedValue();
+    showSideChatPane();
+    beginTurnStart(sideChat.id);
+    beginTurnStart(sideChat.id);
+    endTurnStart(sideChat.id);
+
+    closeSplitChatPane(sideChat.id);
+
+    expect(turnStartsByChat.has(sideChat.id)).toBe(true);
     expect(discard).not.toHaveBeenCalled();
   });
 
@@ -200,7 +213,7 @@ describe('startSideQuestion', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     queryClient.clear();
-    turnStartingChatIds.clear();
+    turnStartsByChat.clear();
   });
 
   it('marks the fork as starting a turn before the fork is cached', async () => {
@@ -210,7 +223,7 @@ describe('startSideQuestion', () => {
     let markedWhenCached = false;
     vi.spyOn(queryClient, 'setQueryData').mockImplementation((key, updater) => {
       if (JSON.stringify(key) === JSON.stringify(queryKeys.chat(sideChat.id))) {
-        markedWhenCached = turnStartingChatIds.has(sideChat.id);
+        markedWhenCached = turnStartsByChat.has(sideChat.id);
       }
       return setQueryData(key, updater);
     });

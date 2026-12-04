@@ -3,7 +3,7 @@ import { useMountEffect } from '@/hooks/useMountEffect';
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { logger } from '@/utils/logger';
 import { QueryClient } from '@tanstack/react-query';
-import { turnStartingChatIds, useStreamStore } from '@/store/streamStore';
+import { beginTurnStart, endTurnStart, useStreamStore } from '@/store/streamStore';
 import type {
   Chat,
   ContextUsage,
@@ -349,7 +349,7 @@ export function useChatStreaming({
         : [];
       const draftMessage = inputMessageRef.current;
       const draftFiles = inputFiles;
-      if (chatId) turnStartingChatIds.add(chatId);
+      if (chatId) beginTurnStart(chatId);
       // Clear optimistically — the send awaits a server round-trip (startStream),
       // and the draft would otherwise linger in the input bar until it resolves.
       clearInput();
@@ -363,7 +363,7 @@ export function useChatStreaming({
           draftFiles,
         );
       } finally {
-        if (chatId) turnStartingChatIds.delete(chatId);
+        if (chatId) endTurnStart(chatId);
       }
       if (!result?.success) {
         setInputMessageWithRef(draftMessage);

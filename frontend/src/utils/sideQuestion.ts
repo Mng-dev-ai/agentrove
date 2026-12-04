@@ -7,7 +7,7 @@ import { hasUnsentInput } from '@/hooks/useInputState';
 import { chatService } from '@/services/chatService';
 import { ServiceError } from '@/services/base/ServiceError';
 import type { PermissionMode } from '@/store/chatSettingsStore';
-import { turnStartingChatIds } from '@/store/streamStore';
+import { beginTurnStart, endTurnStart, turnStartsByChat } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { startChatTurn } from '@/utils/chatTurn';
 import { agentTileFor, tileChatId } from '@/utils/tileHelpers';
@@ -104,7 +104,7 @@ function isSideChat(chat: Chat | undefined): chat is Chat {
 function mayBeUnusedSideChat(chatId: string): boolean {
   return (
     isSideChat(queryClient.getQueryData<Chat>(queryKeys.chat(chatId))) &&
-    !turnStartingChatIds.has(chatId) &&
+    !turnStartsByChat.has(chatId) &&
     !useUIStore.getState().composerSelectionsByChat[chatId]?.length &&
     !hasUnsentInput(chatId)
   );
@@ -191,7 +191,7 @@ export async function startSideQuestion(
     title: sideChatTitle(question),
   });
   // Marked before the fork reaches any cache, where its pane could be opened and closed.
-  turnStartingChatIds.add(sideChat.id);
+  beginTurnStart(sideChat.id);
   try {
     await applyCreatedChat(queryClient, sideChat);
     openForkedSideChat(sideChat.id, chat.id);
@@ -205,6 +205,6 @@ export async function startSideQuestion(
       selected_persona_name: sideChat.last_persona_name ?? fallback.personaName,
     });
   } finally {
-    turnStartingChatIds.delete(sideChat.id);
+    endTurnStart(sideChat.id);
   }
 }
