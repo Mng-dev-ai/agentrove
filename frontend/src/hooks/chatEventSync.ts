@@ -13,7 +13,7 @@ import { useUIStore } from '@/store/uiStore';
 import { resyncActiveStreams } from '@/utils/activeStreams';
 import { subscribeChatEventsFeed } from '@/utils/chatEventsFeed';
 import { logger } from '@/utils/logger';
-import type { ChatEvent } from '@/types/chat.types';
+import type { Chat, ChatEvent } from '@/types/chat.types';
 import type { ActiveStreamSnapshot } from '@/types/stream.types';
 
 // What a backend (local, or one paired machine) contributes to chat-event handling;
@@ -25,6 +25,18 @@ export interface ChatEventOrigin {
   getActiveStreams: () => Promise<ActiveStreamSnapshot[]>;
   // False drops the event. May first record the event's chat as belonging to this origin.
   claim: (event: ChatEvent) => boolean;
+}
+
+// A turn start unarchives the whole family on the server
+function clearArchivedFamily(queryClient: QueryClient, rootId: string): void {
+  for (const [, data] of queryClient.getQueriesData<Chat | Chat[]>({
+    queryKey: queryKeys.chatAll,
+  })) {
+    if (Array.isArray(data) || !data?.archived_at) continue;
+    if (data.id === rootId || data.parent_chat_id === rootId) {
+      patchChatInCache(queryClient, data.id, (chat) => ({ ...chat, archived_at: null }));
+    }
+  }
 }
 
 function applyChatEvent(
@@ -98,6 +110,7 @@ function applyChatEvent(
       });
     }
     insertStartedTurnInCache(queryClient, parsed);
+    clearArchivedFamily(queryClient, parsed.parent_chat_id ?? parsed.chat_id);
     // Self-starts already have addStream; settled orphans pruned by useGlobalStream.
     useStreamStore.getState().addStreamMetadataIfAbsent({
       chatId: parsed.chat_id,

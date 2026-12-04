@@ -98,7 +98,7 @@ export function SidebarChatList({
         {threadsLoad.loadFailed ? (
           <LoadErrorState variant="inline" message="Couldn't load threads" load={threadsLoad} />
         ) : (
-          !channelsLoad.loadFailed && <p className={styles.empty}>No threads yet</p>
+          !channelsLoad.loadFailed && <p className={styles.empty}>No active threads</p>
         )}
         {channelsError}
       </div>

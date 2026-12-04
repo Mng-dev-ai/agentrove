@@ -251,6 +251,19 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(queryKeys.subThreads('parent'))).toBe(true);
   });
 
+  it('clears the archived mark on the cached parent when its sub-thread starts a turn', async () => {
+    seedLists(origin);
+    queryClient.setQueryData(
+      queryKeys.chat('parent'),
+      makeChat('parent', { archived_at: '2024-01-02T00:00:00Z' }),
+    );
+    const source = await mount(origin);
+
+    source.emit(streamStarted(chatId));
+
+    expect(queryClient.getQueryData<Chat>(queryKeys.chat('parent'))?.archived_at).toBeNull();
+  });
+
   it('refetches its channel list on a created channel without opening a tab', async () => {
     seedLists(origin);
     queryClient.setQueryData(origin.channelsKey, []);
