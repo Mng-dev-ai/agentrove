@@ -11,6 +11,7 @@
       "updated_at": "2026-01-01T00:00:00.123456Z",
       "context_token_usage": 0,
       "pinned_at": null,
+      "archived_at": null,
       "worktree_cwd": null,
       "parent_chat_id": null,
       "channel_id": null,
