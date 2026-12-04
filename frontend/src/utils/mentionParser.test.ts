@@ -1,10 +1,30 @@
 import { describe, it, expect } from 'vitest';
+import type { Model } from '@/types/chat.types';
 import {
+  matchModelMentions,
   parseTokenQuery,
   insertToken,
   getHighlightTokenRanges,
   buildHighlightSegments,
 } from './mentionParser';
+
+const MODELS: Model[] = [
+  ['claude-opus-5', 'Opus 5', 'claude'],
+  ['claude-opus-5-5', 'Opus 5.5', 'claude'],
+  ['gpt-5.5', 'GPT 5.5', 'codex'],
+  ['gpt-6.2-astra', 'GPT 6.2 Astra', 'codex'],
+  ['antigravity:gemini-4-neon', 'Gemini 4 Neon', 'antigravity'],
+  ['opencode:opencode/gpt-6.2-astra', 'GPT 6.2 Astra (OpenCode)', 'opencode'],
+  ['opencode:openrouter/anthropic/claude-opus-5', 'Claude Opus 5 (Openrouter)', 'opencode'],
+].map(([model_id, name, agent_kind]) => ({
+  model_id,
+  name,
+  agent_kind: agent_kind as Model['agent_kind'],
+  context_window: null,
+  thinking_modes: [],
+}));
+
+const matchedIds = (query: string) => matchModelMentions(query, MODELS).map((m) => m.model_id);
 
 describe('parseTokenQuery', () => {
   it('is inactive when the trigger is absent before the cursor', () => {
@@ -149,5 +169,35 @@ describe('buildHighlightSegments', () => {
       { text: ' ', isToken: false },
       { text: '@c', isToken: true },
     ]);
+  });
+});
+
+describe('matchModelMentions', () => {
+  it('finds models by a word prefix of their name or id', () => {
+    expect(matchedIds('opus')).toEqual([
+      'claude-opus-5',
+      'claude-opus-5-5',
+      'opencode:openrouter/anthropic/claude-opus-5',
+    ]);
+  });
+
+  it('keeps the list order', () => {
+    expect(matchedIds('GPT')).toEqual([
+      'gpt-5.5',
+      'gpt-6.2-astra',
+      'opencode:opencode/gpt-6.2-astra',
+    ]);
+  });
+
+  it('does not match inside a word', () => {
+    expect(matchedIds('in')).toEqual([]);
+  });
+
+  it('returns the first five models for a bare model: prefix', () => {
+    expect(matchedIds('model:')).toEqual(MODELS.slice(0, 5).map((m) => m.model_id));
+  });
+
+  it('returns nothing for a one-character query', () => {
+    expect(matchedIds('g')).toEqual([]);
   });
 });

@@ -4,11 +4,10 @@ import type { Chat, Model } from '@/types/chat.types';
 import type { MentionItem } from '@/types/ui.types';
 import { useSuggestionBase } from './useSuggestionBase';
 import { traverseFileStructure, getFileName } from '@/utils/file';
-import { parseTokenQuery } from '@/utils/mentionParser';
+import { matchModelMentions, parseTokenQuery } from '@/utils/mentionParser';
 import { fuzzySearch } from '@/utils/fuzzySearch';
 
 const CHAT_SUGGESTION_LIMIT = 10;
-const MODEL_SUGGESTION_LIMIT = 10;
 const NO_MEMBERS: string[] = [];
 
 interface UseMentionOptions {
@@ -69,7 +68,6 @@ export const useMentionSuggestions = ({
     [members],
   );
   const allFiles = useMemo(() => convertFilesToMentions(fileStructure), [fileStructure]);
-  const allModels = useMemo(() => convertModelsToMentions(models), [models]);
   const allChats = useMemo(
     () => convertChatsToMentions(chats, currentChatId),
     [chats, currentChatId],
@@ -102,11 +100,8 @@ export const useMentionSuggestions = ({
     if (!isActive) {
       return [];
     }
-    return fuzzySearch(deferredQuery, allModels, {
-      keys: ['name', 'path'],
-      limit: MODEL_SUGGESTION_LIMIT,
-    });
-  }, [isActive, deferredQuery, allModels]);
+    return convertModelsToMentions(matchModelMentions(deferredQuery, models));
+  }, [isActive, deferredQuery, models]);
 
   const filteredChats = useMemo(() => {
     if (!isActive) {
@@ -117,8 +112,8 @@ export const useMentionSuggestions = ({
 
   // Order must match the panel's sections — the keyboard index is global across them.
   const suggestions = useMemo(
-    () => [...filteredMembers, ...filteredFiles, ...filteredModels, ...filteredChats],
-    [filteredMembers, filteredFiles, filteredModels, filteredChats],
+    () => [...filteredMembers, ...filteredModels, ...filteredFiles, ...filteredChats],
+    [filteredMembers, filteredModels, filteredFiles, filteredChats],
   );
 
   const hasSuggestions = suggestions.length > 0;

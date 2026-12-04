@@ -64,16 +64,16 @@ export const MentionSuggestionsPanel = memo(function MentionSuggestionsPanel({
         getRow: getMemberRow,
       },
       {
-        label: 'Files',
-        items: files,
-        itemKey: mentionItemKey,
-        getRow: getFileRow,
-      },
-      {
         label: 'Models',
         items: models,
         itemKey: mentionItemKey,
         getRow: getModelRow,
+      },
+      {
+        label: 'Files',
+        items: files,
+        itemKey: mentionItemKey,
+        getRow: getFileRow,
       },
       {
         label: 'Chats',
@@ -82,7 +82,7 @@ export const MentionSuggestionsPanel = memo(function MentionSuggestionsPanel({
         getRow: getChatRow,
       },
     ],
-    [members, files, models, chats],
+    [members, models, files, chats],
   );
 
   return (
