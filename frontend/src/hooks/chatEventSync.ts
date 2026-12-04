@@ -85,6 +85,21 @@ function applyChatEvent(
     return;
   }
 
+  if (parsed.kind === 'chat_archived' || parsed.kind === 'chat_unarchived') {
+    void invalidateMachineChatLists(queryClient, origin.machineId);
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.chatAll,
+      predicate: ({ state }) => {
+        const data = state.data as Chat | Chat[] | undefined;
+        return (
+          !Array.isArray(data) &&
+          (data?.id === parsed.chat_id || data?.parent_chat_id === parsed.chat_id)
+        );
+      },
+    });
+    return;
+  }
+
   if (parsed.kind === 'chat_created') {
     void applyCreatedChat(queryClient, parsed.chat).catch((error) =>
       logger.error('Chat cache update failed', origin.logContext, error),

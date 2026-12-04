@@ -41,7 +41,8 @@ export type MachineCapability =
   | 'channel_member_turn'
   | 'automation_run_once'
   | 'automation_targets'
-  | 'chat_archive';
+  | 'chat_archive'
+  | 'chat_auto_archive';
 
 export interface InstanceInfo {
   instance_id: string;

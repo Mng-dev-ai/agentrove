@@ -30,3 +30,8 @@
   margin-top: var(--space-0-5);
   color: var(--theme-text-secondary);
 }
+
+.auto-archive-select {
+  flex-shrink: 0;
+  width: calc(var(--space-10) * 3);
+}

@@ -116,6 +116,7 @@ export function SettingsPage() {
         'notify_inbox_messages',
         'notify_sub_threads',
         'auto_steer_queued_messages',
+        'auto_archive_idle_days',
         'title_model_id',
       ];
 
@@ -211,6 +212,12 @@ export function SettingsPage() {
     );
   };
 
+  const handleAutoArchiveIdleDaysChange = (days: number | null) => {
+    void persistSettings((prev) => ({ ...prev, auto_archive_idle_days: days })).catch(
+      () => undefined,
+    );
+  };
+
   const handleTitleModelChange = (modelId: string) => {
     void persistSettings((prev) => ({ ...prev, title_model_id: modelId })).catch(() => undefined);
   };
@@ -291,6 +298,7 @@ export function SettingsPage() {
                             onDeleteAllChats={handleDeleteAllChats}
                             onAutoSteerQueuedMessagesChange={handleAutoSteerQueuedMessagesChange}
                             onTitleModelChange={handleTitleModelChange}
+                            onAutoArchiveIdleDaysChange={handleAutoArchiveIdleDaysChange}
                           />
                         </div>
                       )}

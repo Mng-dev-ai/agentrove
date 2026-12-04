@@ -48,6 +48,8 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
   channel_renamed: false,
   slash_commands_updated: false,
   pane_requested: false,
+  chat_archived: false,
+  chat_unarchived: false,
 };
 
 class FakeEventSource {
@@ -271,6 +273,30 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     );
   });
 
+  it.each(['chat_archived', 'chat_unarchived'] as const)(
+    'refetches its chat lists and the family details on %s',
+    async (kind) => {
+      const rootId = `root-${chatId}`;
+      origin.own(rootId);
+      seedLists(origin);
+      queryClient.setQueryData(queryKeys.chat(rootId), makeChat(rootId));
+      queryClient.setQueryData(
+        queryKeys.chat(chatId),
+        makeChat(chatId, { parent_chat_id: rootId }),
+      );
+      queryClient.setQueryData(queryKeys.chat('unrelated'), makeChat('unrelated'));
+      const source = await mount(origin);
+
+      source.emit(JSON.stringify({ kind, chat_id: rootId }));
+
+      expect(isInvalidated(origin.chatsKey)).toBe(true);
+      expect(isInvalidated(queryKeys.chat(rootId))).toBe(true);
+      expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
+      expect(isInvalidated(queryKeys.chat('unrelated'))).toBe(false);
+      expect(useUIStore.getState().chatTabs).toEqual([]);
+    },
+  );
+
   it('refetches its channel list on a created channel without opening a tab', async () => {
     seedLists(origin);
     queryClient.setQueryData(origin.channelsKey, []);
@@ -485,6 +511,10 @@ describe('backend chat event fixture', () => {
         break;
       case 'pane_requested':
         expect(useUIStore.getState().visibleLayout).toEqual([['agent:primary']]);
+        break;
+      case 'chat_archived':
+      case 'chat_unarchived':
+        expect(isInvalidated(local.chatsKey)).toBe(true);
         break;
     }
   });
