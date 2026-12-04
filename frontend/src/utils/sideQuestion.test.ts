@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { queryClient } from '@/lib/queryClient';
+import { chatService } from '@/services/chatService';
+import { useUIStore } from '@/store/uiStore';
 import type { Chat, Model } from '@/types/chat.types';
-import { canAskSideQuestion, sideQuestionIntent, withSideQuestionCommand } from './sideQuestion';
+import {
+  canAskSideQuestion,
+  openSideChat,
+  sideQuestionIntent,
+  sideQuestionUnavailableReason,
+  withSideQuestionCommand,
+} from './sideQuestion';
 
 const sonnet: Model = {
   model_id: 'sonnet',
@@ -27,6 +37,13 @@ const claudeChat = {
   channel_id: null,
   session_agent_kind: 'claude',
   last_model_id: 'sonnet',
+} as Chat;
+const sideChat = {
+  ...claudeChat,
+  id: 'side-1',
+  title: 'Side chat',
+  parent_chat_id: claudeChat.id,
+  forked_from_chat_id: claudeChat.id,
 } as Chat;
 const copilotChat = {
   ...claudeChat,
@@ -87,6 +104,54 @@ describe('canAskSideQuestion', () => {
     ['a chat with no finished turn', { ...claudeChat, session_agent_kind: null }, false],
   ])('offers /btw in %s: %s', (_label, chat, offered) => {
     expect(canAskSideQuestion(chat, models.get(chat?.last_model_id ?? ''))).toBe(offered);
+  });
+});
+
+describe('sideQuestionUnavailableReason', () => {
+  it.each([
+    [
+      'a sub-thread',
+      { ...claudeChat, parent_chat_id: 'parent-1' },
+      sonnet,
+      "Side questions aren't available inside a sub-thread.",
+    ],
+    [
+      "a chat whose model can't fork",
+      copilotChat,
+      copilot,
+      "Side questions aren't available for Copilot yet.",
+    ],
+    [
+      'a chat with no finished reply',
+      { ...claudeChat, session_agent_kind: null },
+      sonnet,
+      'Side questions need at least one finished reply in this chat.',
+    ],
+    ['an available chat', claudeChat, sonnet, null],
+  ])('explains %s', (_label, chat, model, reason) => {
+    expect(sideQuestionUnavailableReason(chat, model)).toBe(reason);
+  });
+});
+
+describe('openSideChat', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+  });
+
+  it('focuses the open side chat of the same parent instead of forking again', async () => {
+    const forkChat = vi.spyOn(chatService, 'forkChat');
+    queryClient.setQueryData(queryKeys.chat(sideChat.id), sideChat);
+    useUIStore.setState({
+      splitChatIds: [sideChat.id],
+      activeAgentTile: 'agent:primary',
+      focusedTile: 'agent:primary',
+    });
+
+    await openSideChat(claudeChat);
+
+    expect(forkChat).not.toHaveBeenCalled();
+    expect(useUIStore.getState().activeAgentTile).toBe('agent:split-1');
   });
 });
 

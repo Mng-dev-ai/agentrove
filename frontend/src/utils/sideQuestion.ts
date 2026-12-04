@@ -1,12 +1,15 @@
+import toast from 'react-hot-toast';
 import { queryClient } from '@/lib/queryClient';
 import { applyCreatedChat } from '@/hooks/queries/chatListCache';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatService } from '@/services/chatService';
 import { ServiceError } from '@/services/base/ServiceError';
 import type { PermissionMode } from '@/store/chatSettingsStore';
 import { useUIStore } from '@/store/uiStore';
 import { startChatTurn } from '@/utils/chatTurn';
+import { agentTileFor, tileChatId } from '@/utils/tileHelpers';
 import { AGENT_LABELS, type Chat, type Model } from '@/types/chat.types';
-import type { SlashCommand } from '@/types/ui.types';
+import type { SlashCommand, TileId } from '@/types/ui.types';
 
 const SIDE_QUESTION_COMMAND = /^\s*\/btw(?:\s+([\s\S]*))?$/;
 const SIDE_QUESTION_SLASH_COMMAND: SlashCommand = {
@@ -15,6 +18,8 @@ const SIDE_QUESTION_SLASH_COMMAND: SlashCommand = {
   description: 'Ask a side question without interrupting this turn',
 };
 const NO_FINISHED_REPLY = 'Side questions need at least one finished reply in this chat.';
+const SIDE_CHAT_TITLE = 'Side chat';
+const pendingSideChatParents = new Set<string>();
 
 export type SideQuestionIntent =
   | { kind: 'ask'; chat: Chat; model: Model; question: string }
@@ -52,6 +57,17 @@ export function withSideQuestionCommand(commands: SlashCommand[] | undefined): S
   ];
 }
 
+export function sideQuestionUnavailableReason(
+  chat: Chat | undefined,
+  chatModel: Model | undefined,
+): string | null {
+  if (chat?.parent_chat_id) return "Side questions aren't available inside a sub-thread.";
+  if (chatModel && !chatModel.supports_fork) {
+    return `Side questions aren't available for ${AGENT_LABELS[chatModel.agent_kind]} yet.`;
+  }
+  return canAskSideQuestion(chat, chatModel) ? null : NO_FINISHED_REPLY;
+}
+
 export function sideQuestionIntent(
   text: string,
   chat: Chat | undefined,
@@ -61,17 +77,9 @@ export function sideQuestionIntent(
   if (!match) return null;
   const question = match[1]?.trim() ?? '';
   if (!question) return { kind: 'empty' };
-  if (chat?.parent_chat_id) {
-    return { kind: 'refuse', message: "Side questions aren't available inside a sub-thread." };
-  }
-  if (chatModel && !chatModel.supports_fork) {
-    return {
-      kind: 'refuse',
-      message: `Side questions aren't available for ${AGENT_LABELS[chatModel.agent_kind]} yet.`,
-    };
-  }
-  if (!chat || !chatModel || !canAskSideQuestion(chat, chatModel)) {
-    return { kind: 'refuse', message: NO_FINISHED_REPLY };
+  const reason = sideQuestionUnavailableReason(chat, chatModel);
+  if (reason || !chat || !chatModel) {
+    return { kind: 'refuse', message: reason ?? NO_FINISHED_REPLY };
   }
   return { kind: 'ask', chat, model: chatModel, question };
 }
@@ -81,16 +89,68 @@ export function sideQuestionErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Failed to ask the side question';
 }
 
+function sideChatTitle(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').slice(0, 80);
+}
+
+async function forkSideChat(chat: Chat, title: string): Promise<Chat> {
+  const sideChat = await chatService.forkChat(chat.id, { asSubThread: true, title });
+  await applyCreatedChat(queryClient, sideChat);
+  return sideChat;
+}
+
+// The route chat of a mounted chat page, or a chat in one of its split panes.
+export function isChatOnScreen(chatId: string): boolean {
+  const { mountedSurfaceId, splitChatIds } = useUIStore.getState();
+  return (
+    mountedSurfaceId !== null && (mountedSurfaceId === chatId || splitChatIds.includes(chatId))
+  );
+}
+
+function openSplitSideChatId(chat: Chat): string | undefined {
+  return useUIStore.getState().splitChatIds.find((id) => {
+    const splitChat = queryClient.getQueryData<Chat>(queryKeys.chat(id));
+    return splitChat?.parent_chat_id === chat.id && splitChat.forked_from_chat_id === chat.id;
+  });
+}
+
+function visibleAgentTileOf(chatId: string): TileId | undefined {
+  const { visibleLayout, splitChatIds } = useUIStore.getState();
+  return visibleLayout
+    .flat()
+    .find(
+      (tileId) =>
+        tileId === agentTileFor(tileId) && tileChatId(tileId, splitChatIds, undefined) === chatId,
+    );
+}
+
+export async function openSideChat(chat: Chat): Promise<void> {
+  if (pendingSideChatParents.has(chat.id)) return;
+  pendingSideChatParents.add(chat.id);
+  try {
+    let sideChatId = openSplitSideChatId(chat);
+    if (!sideChatId) {
+      sideChatId = (await forkSideChat(chat, SIDE_CHAT_TITLE)).id;
+      if (!isChatOnScreen(chat.id)) return;
+      useUIStore.getState().openSideQuestion(sideChatId, chat.id);
+    }
+    // Focus without rebuilding the grid, which would drop tiles shown beside the parent.
+    const tile = visibleAgentTileOf(sideChatId);
+    if (tile) useUIStore.getState().focusTile(tile);
+    else useUIStore.getState().openSideQuestion(sideChatId, chat.id);
+  } catch (error) {
+    toast.error(sideQuestionErrorMessage(error));
+  } finally {
+    pendingSideChatParents.delete(chat.id);
+  }
+}
+
 export async function startSideQuestion(
   { chat, model, question }: Extract<SideQuestionIntent, { kind: 'ask' }>,
   { prompt, attachedFiles }: SideQuestionInput,
   fallback: SideQuestionSettings,
 ): Promise<void> {
-  const sideChat = await chatService.forkChat(chat.id, {
-    asSubThread: true,
-    title: question.replace(/\s+/g, ' ').slice(0, 80),
-  });
-  await applyCreatedChat(queryClient, sideChat);
+  const sideChat = await forkSideChat(chat, sideChatTitle(question));
   useUIStore.getState().openSideQuestion(sideChat.id, chat.id);
   await startChatTurn({
     prompt,

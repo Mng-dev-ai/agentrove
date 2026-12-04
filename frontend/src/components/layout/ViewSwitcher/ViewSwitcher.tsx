@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useMatch } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import clsx from 'clsx';
-import { Columns2, LayoutGrid } from 'lucide-react';
+import { Columns2, LayoutGrid, MessageSquareShare } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import menuStyles from '@/components/ui/FilterMenu/FilterMenu.module.scss';
@@ -9,15 +11,26 @@ import {
   ALL_COMMANDS,
   formatShortcut,
   SESSION_PANEL_SHORTCUT,
+  SIDE_CHAT_SHORTCUT,
 } from '@/components/ui/command-menu/commandRegistry';
 import { SessionPanelIcon } from '@/components/ui/icons/viewIcons';
 import { DROPDOWN_MARGIN } from '@/config/constants';
 import { useAnchoredPanel } from '@/hooks/useAnchoredPanel';
+import { useChatQuery } from '@/hooks/queries/useChatQueries';
+import { useModelMap } from '@/hooks/queries/useModelQueries';
+import { useChatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
-import { activeSplitSlot, VIEW_ICONS, VIEW_LABELS, viewTypeToTileId } from '@/utils/tileHelpers';
+import { openSideChat, sideQuestionUnavailableReason } from '@/utils/sideQuestion';
+import {
+  activeSplitSlot,
+  tileChatId,
+  VIEW_ICONS,
+  VIEW_LABELS,
+  viewTypeToTileId,
+} from '@/utils/tileHelpers';
 import type { AgentTileId, ViewType } from '@/types/ui.types';
 import styles from './ViewSwitcher.module.scss';
 
@@ -32,6 +45,7 @@ const VIEW_SHORTCUTS = new Map<ViewType, string>(
   ),
 );
 
+const SIDE_CHAT_SHORTCUT_LABEL = formatShortcut(SIDE_CHAT_SHORTCUT);
 const SESSION_PANEL_TOOLTIP = `Session panel · ${formatShortcut(SESSION_PANEL_SHORTCUT)}`;
 
 const MENU_WIDTH = 200;
@@ -46,10 +60,50 @@ function menuPosition(rect: DOMRect) {
   };
 }
 
+function SideChatItem({
+  chatId,
+  showShortcut,
+  onOpen,
+}: {
+  chatId: string;
+  showShortcut: boolean;
+  onOpen: () => void;
+}) {
+  const machineId = useChatMachineId(chatId);
+  const { data: chat } = useChatQuery(chatId);
+  const modelMap = useModelMap({ machineId });
+  const reason = sideQuestionUnavailableReason(chat, modelMap.get(chat?.last_model_id ?? ''));
+  return (
+    <FloatingTooltip content={reason} placement="right">
+      <Button
+        variant="unstyled"
+        role="menuitem"
+        aria-disabled={reason !== null}
+        className={styles.item}
+        onClick={() => {
+          if (reason !== null) {
+            toast.error(reason);
+            return;
+          }
+          if (!chat) return;
+          onOpen();
+          void openSideChat(chat);
+        }}
+      >
+        <MessageSquareShare className={styles['item-icon']} />
+        Side chat
+        {showShortcut && <span className={styles.shortcut}>{SIDE_CHAT_SHORTCUT_LABEL}</span>}
+      </Button>
+    </FloatingTooltip>
+  );
+}
+
 export function ViewSwitcher({ agentTile }: { agentTile?: AgentTileId }) {
   const activeAgentTile = useUIStore((s) => s.activeAgentTile);
   const paneTile = agentTile ?? activeAgentTile;
   const splitChatIds = useUIStore((s) => s.splitChatIds);
+  const routeChatId = useMatch('/chat/:chatId')?.params.chatId;
+  const paneChatId = tileChatId(paneTile, splitChatIds, routeChatId);
   const visibleLayout = useUIStore((s) => s.visibleLayout);
   const isMobile = useIsMobile();
   const sessionPanelOpen = useSessionPanelOpen(paneTile);
@@ -141,6 +195,15 @@ export function ViewSwitcher({ agentTile }: { agentTile?: AgentTileId }) {
                 </div>
               );
             })}
+            {paneChatId && (
+              <div className={styles.row}>
+                <SideChatItem
+                  chatId={paneChatId}
+                  showShortcut={showShortcuts}
+                  onOpen={menu.close}
+                />
+              </div>
+            )}
           </div>,
           document.body,
         )}

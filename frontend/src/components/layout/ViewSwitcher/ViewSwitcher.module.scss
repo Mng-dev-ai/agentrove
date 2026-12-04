@@ -74,6 +74,11 @@
     font-weight: 500;
     color: var(--theme-text-primary);
   }
+
+  &[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 .item-icon {
