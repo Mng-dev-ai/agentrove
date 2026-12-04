@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import re
 import shlex
@@ -11,6 +10,7 @@ from typing import Callable, TypeVar
 from fastapi import WebSocket
 
 from app.constants import PTY_INPUT_QUEUE_SIZE, PTY_OUTPUT_QUEUE_SIZE
+from app.models.schemas.terminal import TerminalStdoutMessage
 from app.services.browser.registry import browser_registry
 from app.services.exceptions import SandboxException
 from app.services.git import GitService
@@ -219,7 +219,7 @@ class TerminalSessionRecord:
         try:
             while True:
                 buffer = await self._drain(self.output_queue)
-                payload = json.dumps({"type": "stdout", "data": "".join(buffer)})
+                payload = TerminalStdoutMessage(data="".join(buffer)).model_dump_json()
                 await websocket.send_text(payload)
         except asyncio.CancelledError:
             raise
