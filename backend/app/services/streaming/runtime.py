@@ -5,10 +5,10 @@ import json
 import logging
 import posixpath
 import time
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
@@ -92,6 +92,7 @@ class ChatStreamRuntime:
     # window. The event fires when the reservation is released.
     _starting_chat_ids: dict[str, asyncio.Event] = {}
     _restoring_chat_ids: dict[str, asyncio.Event] = {}
+    _discarding_chat_ids: set[str] = set()
     _completed_turn_chat_ids: set[str] = set()
 
     @staticmethod
@@ -127,6 +128,7 @@ class ChatStreamRuntime:
         reserved = (
             chat_id not in cls._starting_chat_ids
             and chat_id not in cls._restoring_chat_ids
+            and chat_id not in cls._discarding_chat_ids
             and not cls.has_active_chat(chat_id)
         )
         reservations = cls._restoring_chat_ids if restoring else cls._starting_chat_ids
@@ -1042,6 +1044,27 @@ class ChatStreamRuntime:
     def has_active_chat(cls, chat_id: str) -> bool:
         cls._prune_done_tasks()
         return chat_id in cls._background_task_chat_ids.values()
+
+    @classmethod
+    @contextmanager
+    def discard_record(cls, chat_id: str) -> Iterator[bool]:
+        # Atomic like chat_start_slot: nothing awaits between the check and the add.
+        recorded = (
+            chat_id not in cls._starting_chat_ids
+            and chat_id not in cls._restoring_chat_ids
+            and not cls.has_active_chat(chat_id)
+        )
+        if recorded:
+            cls._discarding_chat_ids.add(chat_id)
+        try:
+            yield recorded
+        finally:
+            if recorded:
+                cls._discarding_chat_ids.discard(chat_id)
+
+    @classmethod
+    def has_pending_discard(cls, chat_id: str) -> bool:
+        return chat_id in cls._discarding_chat_ids
 
     @classmethod
     def has_pending_start(cls, chat_id: str) -> bool:

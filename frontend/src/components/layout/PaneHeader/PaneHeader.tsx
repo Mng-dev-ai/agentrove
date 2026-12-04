@@ -14,6 +14,7 @@ import { useOpenSessionPanelTiles, useSessionPanelOpen } from '@/hooks/useSessio
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { stripMarkdownTitle } from '@/utils/format';
+import { closeSplitChatPane } from '@/utils/sideQuestion';
 import {
   agentTileFor,
   paintedChatIds,
@@ -93,7 +94,7 @@ function PaneEnd({ agentTile }: { agentTile: AgentTileId }) {
     const ui = useUIStore.getState();
     const slot = splitSlotOfTile(agentTile);
     if (slot) {
-      ui.closeSplitChat(ui.splitChatIds[slot - 1]);
+      closeSplitChatPane(ui.splitChatIds[slot - 1]);
     } else {
       ui.promoteFirstSplit();
       navigate(`/chat/${firstSplitChatId}`);

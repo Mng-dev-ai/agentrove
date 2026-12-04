@@ -3,14 +3,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
+import { ServiceError } from '@/services/base/ServiceError';
 import { chatService } from '@/services/chatService';
+import { DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
+import { beginTurnStart, endTurnStart, turnStartsByChat } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat, Model } from '@/types/chat.types';
 import {
   canAskSideQuestion,
+  closeSplitChatPane,
   openSideChat,
   sideQuestionIntent,
   sideQuestionUnavailableReason,
+  startSideQuestion,
   withSideQuestionCommand,
 } from './sideQuestion';
 
@@ -152,6 +157,84 @@ describe('openSideChat', () => {
 
     expect(forkChat).not.toHaveBeenCalled();
     expect(useUIStore.getState().activeAgentTile).toBe('agent:split-1');
+  });
+});
+
+describe('closeSplitChatPane', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    turnStartsByChat.clear();
+  });
+
+  function showSideChatPane() {
+    queryClient.setQueryData(queryKeys.chat(sideChat.id), sideChat);
+    useUIStore.setState({ splitChatIds: [sideChat.id] });
+  }
+
+  it('does not ask to discard a side chat whose first turn is starting', () => {
+    const discard = vi.spyOn(chatService, 'discardUnusedChat').mockResolvedValue();
+    showSideChatPane();
+    beginTurnStart(sideChat.id);
+
+    closeSplitChatPane(sideChat.id);
+
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('keeps a side chat starting while another start on it is still in flight', () => {
+    const discard = vi.spyOn(chatService, 'discardUnusedChat').mockResolvedValue();
+    showSideChatPane();
+    beginTurnStart(sideChat.id);
+    beginTurnStart(sideChat.id);
+    endTurnStart(sideChat.id);
+
+    closeSplitChatPane(sideChat.id);
+
+    expect(turnStartsByChat.has(sideChat.id)).toBe(true);
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('keeps the caches of a side chat the server refuses to discard', async () => {
+    const discard = vi
+      .spyOn(chatService, 'discardUnusedChat')
+      .mockRejectedValue(new ServiceError('Not discardable', undefined, {}, 409));
+    showSideChatPane();
+
+    closeSplitChatPane(sideChat.id);
+    await vi.waitFor(() => expect(discard).toHaveBeenCalledWith(sideChat.id));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(queryClient.getQueryData(queryKeys.chat(sideChat.id))).toEqual(sideChat);
+  });
+});
+
+describe('startSideQuestion', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    turnStartsByChat.clear();
+  });
+
+  it('marks the fork as starting a turn before the fork is cached', async () => {
+    vi.spyOn(chatService, 'forkChat').mockResolvedValue(sideChat);
+    vi.spyOn(chatService, 'startCompletion').mockResolvedValue({ messageId: 'm-1' });
+    const setQueryData = queryClient.setQueryData.bind(queryClient);
+    let markedWhenCached = false;
+    vi.spyOn(queryClient, 'setQueryData').mockImplementation((key, updater) => {
+      if (JSON.stringify(key) === JSON.stringify(queryKeys.chat(sideChat.id))) {
+        markedWhenCached = turnStartsByChat.has(sideChat.id);
+      }
+      return setQueryData(key, updater);
+    });
+
+    await startSideQuestion(
+      { kind: 'ask', chat: claudeChat, model: sonnet, question: 'why?' },
+      { prompt: 'why?', attachedFiles: null },
+      { permissionMode: DEFAULT_PERMISSION_MODE, thinkingMode: '', personaName: 'default' },
+    );
+
+    expect(markedWhenCached).toBe(true);
   });
 });
 

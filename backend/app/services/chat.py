@@ -691,15 +691,19 @@ class ChatService(BaseDbService[Chat]):
         chat: Chat | None = result.scalar_one_or_none()
 
         if not chat:
-            raise ChatException(
-                "Chat not found or you don't have permission to access it",
-                error_code=ErrorCode.CHAT_NOT_FOUND,
-                details={"chat_id": str(chat_id)},
-                status_code=404,
-            )
+            raise self._chat_not_found(chat_id)
         self.require_agent_workspace(user, chat.workspace_id)
 
         return chat
+
+    @staticmethod
+    def _chat_not_found(chat_id: UUID) -> ChatException:
+        return ChatException(
+            "Chat not found or you don't have permission to access it",
+            error_code=ErrorCode.CHAT_NOT_FOUND,
+            details={"chat_id": str(chat_id)},
+            status_code=404,
+        )
 
     async def mark_chat_viewed(self, chat_id: UUID) -> None:
         # Explicitly keep updated_at in place — the Base onupdate would otherwise
@@ -782,52 +786,83 @@ class ChatService(BaseDbService[Chat]):
         await self._delete_linked_channels(user.id, [chat_id])
         async with self.write_session() as db:
             chat = await self._live_chat(db, chat_id, user)
+            await self._delete_live_chat(db, chat, user)
 
-            sandbox_id = chat.sandbox_id
-            sandbox = self.sandbox_for_workspace(chat.workspace)
-            now = datetime.now(timezone.utc)
-            chat.deleted_at = now
-
-            sub_thread_result = await db.execute(
-                select(Chat.id, Chat.worktree_cwd).filter(
-                    Chat.parent_chat_id == chat_id,
-                    Chat.user_id == user.id,
-                    Chat.deleted_at.is_(None),
-                    Chat.is_visible(),
-                )
+    async def discard_unused_sub_thread_fork(
+        self, chat_id: UUID, user: User, queue_service: QueueService
+    ) -> None:
+        not_discardable = ChatException(
+            "Only an unused sub-thread fork can be discarded",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=409,
+        )
+        async with self.write_session() as db:
+            chat = await self._live_chat(db, chat_id, user)
+            has_message = await db.scalar(
+                select(Message.id).filter(Message.chat_id == chat_id).limit(1)
             )
-            sub_threads = sub_thread_result.all()
-            sub_thread_ids = [row[0] for row in sub_threads]
+            queued = await queue_service.get_queue(str(chat_id))
+            if (
+                chat.parent_chat_id is None
+                or chat.forked_from_chat_id is None
+                or has_message is not None
+                or queued
+            ):
+                raise not_discardable
+            # Recorded only after the checks, so a used chat never looks busy; a
+            # turn start that sees the record answers 404 instead of queueing.
+            with ChatStreamRuntime.discard_record(str(chat_id)) as recorded:
+                if not recorded:
+                    raise not_discardable
+                await self._delete_live_chat(db, chat, user)
 
-            deleted_ids = [chat_id, *sub_thread_ids]
+    async def _delete_live_chat(self, db: AsyncSession, chat: Chat, user: User) -> None:
+        chat_id = chat.id
+        sandbox_id = chat.sandbox_id
+        sandbox = self.sandbox_for_workspace(chat.workspace)
+        now = datetime.now(timezone.utc)
+        chat.deleted_at = now
 
-            if sub_thread_ids:
-                await db.execute(
-                    update(Chat)
-                    .where(Chat.id.in_(sub_thread_ids))
-                    .values(deleted_at=now, updated_at=now)
-                )
-            await self.soft_delete_messages(db, deleted_ids, now)
-
-            await db.flush()
-            worktrees = await AgentService.unreferenced_worktrees(
-                db,
-                [
-                    (chat.workspace_id, cwd)
-                    for cwd in (chat.worktree_cwd, *(row[1] for row in sub_threads))
-                ],
+        sub_thread_result = await db.execute(
+            select(Chat.id, Chat.worktree_cwd).filter(
+                Chat.parent_chat_id == chat_id,
+                Chat.user_id == user.id,
+                Chat.deleted_at.is_(None),
+                Chat.is_visible(),
             )
-            await db.commit()
-            await self.release_deleted_chats(deleted_ids)
-            # A channel linked since the first sweep committed before the delete.
-            await self._delete_linked_channels(user.id, [chat_id])
+        )
+        sub_threads = sub_thread_result.all()
+        sub_thread_ids = [row[0] for row in sub_threads]
 
-            if sandbox_id:
-                git_service = GitService(sandbox)
-                for _, worktree_cwd in worktrees:
-                    asyncio.create_task(
-                        git_service.remove_worktree(sandbox_id, worktree_cwd)
-                    )
+        deleted_ids = [chat_id, *sub_thread_ids]
+
+        if sub_thread_ids:
+            await db.execute(
+                update(Chat)
+                .where(Chat.id.in_(sub_thread_ids))
+                .values(deleted_at=now, updated_at=now)
+            )
+        await self.soft_delete_messages(db, deleted_ids, now)
+
+        await db.flush()
+        worktrees = await AgentService.unreferenced_worktrees(
+            db,
+            [
+                (chat.workspace_id, cwd)
+                for cwd in (chat.worktree_cwd, *(row[1] for row in sub_threads))
+            ],
+        )
+        await db.commit()
+        await self.release_deleted_chats(deleted_ids)
+        # A channel linked since the first sweep committed before the delete.
+        await self._delete_linked_channels(user.id, [chat_id])
+
+        if sandbox_id:
+            git_service = GitService(sandbox)
+            for _, worktree_cwd in worktrees:
+                asyncio.create_task(
+                    git_service.remove_worktree(sandbox_id, worktree_cwd)
+                )
 
     async def delete_all_chats(self, user: User) -> int:
         async with self.session_factory() as db:
@@ -1298,6 +1333,8 @@ class ChatService(BaseDbService[Chat]):
         member_turn: ChannelMemberTurn | None = None,
         user_app_notice: str | None = None,
     ) -> ChatCompletionResult:
+        if ChatStreamRuntime.has_pending_discard(str(request.chat_id)):
+            raise self._chat_not_found(request.chat_id)
         async with ChatStreamRuntime.chat_start_slot(str(request.chat_id)) as reserved:
             if not reserved:
                 raise ChatException(

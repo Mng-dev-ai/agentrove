@@ -2,9 +2,12 @@ import toast from 'react-hot-toast';
 import { queryClient } from '@/lib/queryClient';
 import { applyCreatedChat } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { discardUnusedChat } from '@/hooks/queries/useChatQueries';
+import { hasUnsentInput } from '@/hooks/useInputState';
 import { chatService } from '@/services/chatService';
 import { ServiceError } from '@/services/base/ServiceError';
 import type { PermissionMode } from '@/store/chatSettingsStore';
+import { beginTurnStart, endTurnStart, turnStartsByChat } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { startChatTurn } from '@/utils/chatTurn';
 import { agentTileFor, tileChatId } from '@/utils/tileHelpers';
@@ -93,10 +96,38 @@ function sideChatTitle(text: string): string {
   return text.trim().replace(/\s+/g, ' ').slice(0, 80);
 }
 
-async function forkSideChat(chat: Chat, title: string): Promise<Chat> {
-  const sideChat = await chatService.forkChat(chat.id, { asSubThread: true, title });
-  await applyCreatedChat(queryClient, sideChat);
-  return sideChat;
+function isSideChat(chat: Chat | undefined): chat is Chat {
+  return !!chat?.parent_chat_id && !!chat.forked_from_chat_id;
+}
+
+// Only what the server can't see; the discard route decides whether the chat is unused.
+function mayBeUnusedSideChat(chatId: string): boolean {
+  return (
+    isSideChat(queryClient.getQueryData<Chat>(queryKeys.chat(chatId))) &&
+    !turnStartsByChat.has(chatId) &&
+    !useUIStore.getState().composerSelectionsByChat[chatId]?.length &&
+    !hasUnsentInput(chatId)
+  );
+}
+
+// Decides before the pane unmounts: its composer attachments live only while it is mounted.
+function discardUnusedSideChatsClosedBy(closePanes: () => void): void {
+  const candidates = useUIStore.getState().splitChatIds.filter(mayBeUnusedSideChat);
+  closePanes();
+  const open = useUIStore.getState().splitChatIds;
+  for (const chatId of candidates) {
+    if (!open.includes(chatId)) void discardUnusedChat(queryClient, chatId).catch(() => undefined);
+  }
+}
+
+export function closeSplitChatPane(chatId: string): void {
+  discardUnusedSideChatsClosedBy(() => useUIStore.getState().closeSplitChat(chatId));
+}
+
+function openForkedSideChat(sideChatId: string, askingChatId: string): void {
+  discardUnusedSideChatsClosedBy(() =>
+    useUIStore.getState().openSideQuestion(sideChatId, askingChatId),
+  );
 }
 
 // The route chat of a mounted chat page, or a chat in one of its split panes.
@@ -130,9 +161,14 @@ export async function openSideChat(chat: Chat): Promise<void> {
   try {
     let sideChatId = openSplitSideChatId(chat);
     if (!sideChatId) {
-      sideChatId = (await forkSideChat(chat, SIDE_CHAT_TITLE)).id;
+      const sideChat = await chatService.forkChat(chat.id, {
+        asSubThread: true,
+        title: SIDE_CHAT_TITLE,
+      });
+      await applyCreatedChat(queryClient, sideChat);
+      sideChatId = sideChat.id;
       if (!isChatOnScreen(chat.id)) return;
-      useUIStore.getState().openSideQuestion(sideChatId, chat.id);
+      openForkedSideChat(sideChatId, chat.id);
     }
     // Focus without rebuilding the grid, which would drop tiles shown beside the parent.
     const tile = visibleAgentTileOf(sideChatId);
@@ -150,15 +186,25 @@ export async function startSideQuestion(
   { prompt, attachedFiles }: SideQuestionInput,
   fallback: SideQuestionSettings,
 ): Promise<void> {
-  const sideChat = await forkSideChat(chat, sideChatTitle(question));
-  useUIStore.getState().openSideQuestion(sideChat.id, chat.id);
-  await startChatTurn({
-    prompt,
-    chat_id: sideChat.id,
-    model_id: sideChat.last_model_id ?? model.model_id,
-    attached_files: attachedFiles ?? undefined,
-    permission_mode: sideChat.last_permission_mode ?? fallback.permissionMode,
-    thinking_mode: sideChat.last_thinking_mode ?? fallback.thinkingMode,
-    selected_persona_name: sideChat.last_persona_name ?? fallback.personaName,
+  const sideChat = await chatService.forkChat(chat.id, {
+    asSubThread: true,
+    title: sideChatTitle(question),
   });
+  // Marked before the fork reaches any cache, where its pane could be opened and closed.
+  beginTurnStart(sideChat.id);
+  try {
+    await applyCreatedChat(queryClient, sideChat);
+    openForkedSideChat(sideChat.id, chat.id);
+    await startChatTurn({
+      prompt,
+      chat_id: sideChat.id,
+      model_id: sideChat.last_model_id ?? model.model_id,
+      attached_files: attachedFiles ?? undefined,
+      permission_mode: sideChat.last_permission_mode ?? fallback.permissionMode,
+      thinking_mode: sideChat.last_thinking_mode ?? fallback.thinkingMode,
+      selected_persona_name: sideChat.last_persona_name ?? fallback.personaName,
+    });
+  } finally {
+    endTurnStart(sideChat.id);
+  }
 }

@@ -526,6 +526,18 @@ async def delete_chat(
     await chat_service.delete_chat(chat_id, current_user)
 
 
+@router.post("/chats/{chat_id}/discard-unused", status_code=status.HTTP_204_NO_CONTENT)
+async def discard_unused_chat(
+    chat_id: UUID,
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(get_chat_service),
+    queue_service: QueueService = Depends(get_queue_service),
+) -> None:
+    await chat_service.discard_unused_sub_thread_fork(
+        chat_id, current_user, queue_service
+    )
+
+
 @router.get(
     "/chats/{chat_id}/messages", response_model=CursorPaginatedResponse[MessageSchema]
 )

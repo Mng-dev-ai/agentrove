@@ -323,47 +323,54 @@ async function fetchSubThreadIds(queryClient: QueryClient, chatId: string): Prom
   }
 }
 
+function evictDeletedChat(queryClient: QueryClient, subThreadIds: string[], chatId: string) {
+  evictThread(queryClient, { kind: 'chat', id: chatId });
+
+  // One pass: find parent if sub-thread, collect cached children if deleting a parent.
+  let parentId = queryClient.getQueryData<Chat>(queryKeys.chat(chatId))?.parent_chat_id;
+  const childIds = new Set(subThreadIds);
+  const allCachedEntries = queryClient.getQueriesData<Chat | Chat[]>({
+    queryKey: queryKeys.chatAll,
+  });
+  for (const [key, data] of allCachedEntries) {
+    if (!parentId && Array.isArray(data) && data.some((sub) => sub.id === chatId)) {
+      parentId = key[1] as string;
+    }
+    if (!Array.isArray(data) && data?.parent_chat_id === chatId) childIds.add(data.id);
+  }
+  for (const childId of childIds) {
+    queryClient.removeQueries({ queryKey: queryKeys.chat(childId) });
+    queryClient.removeQueries({ queryKey: queryKeys.messages(childId) });
+    queryClient.removeQueries({ queryKey: queryKeys.contextUsage(childId) });
+    forgetChat(childId);
+  }
+
+  if (parentId) {
+    queryClient.invalidateQueries({ queryKey: queryKeys.subThreads(parentId) });
+  }
+
+  queryClient.removeQueries({ queryKey: queryKeys.chat(chatId) });
+  queryClient.removeQueries({ queryKey: queryKeys.messages(chatId) });
+  queryClient.removeQueries({ queryKey: queryKeys.contextUsage(chatId) });
+  queryClient.removeQueries({ queryKey: queryKeys.subThreads(chatId) });
+  // After the last chatMachineId reader: forgetting drops the chat's origin.
+  void invalidateMachineChatLists(queryClient, chatMachineId(chatId));
+  forgetChat(chatId);
+}
+
 export const useDeleteChatMutation = createMutation<string[], Error, string>(
   async (chatId, { client }) => {
     const subThreadIds = await fetchSubThreadIds(client, chatId);
     await chatService.deleteChat(chatId);
     return subThreadIds;
   },
-  (queryClient, subThreadIds, chatId) => {
-    evictThread(queryClient, { kind: 'chat', id: chatId });
-
-    // One pass: find parent if sub-thread, collect cached children if deleting a parent.
-    let parentId = queryClient.getQueryData<Chat>(queryKeys.chat(chatId))?.parent_chat_id;
-    const childIds = new Set(subThreadIds);
-    const allCachedEntries = queryClient.getQueriesData<Chat | Chat[]>({
-      queryKey: queryKeys.chatAll,
-    });
-    for (const [key, data] of allCachedEntries) {
-      if (!parentId && Array.isArray(data) && data.some((sub) => sub.id === chatId)) {
-        parentId = key[1] as string;
-      }
-      if (!Array.isArray(data) && data?.parent_chat_id === chatId) childIds.add(data.id);
-    }
-    for (const childId of childIds) {
-      queryClient.removeQueries({ queryKey: queryKeys.chat(childId) });
-      queryClient.removeQueries({ queryKey: queryKeys.messages(childId) });
-      queryClient.removeQueries({ queryKey: queryKeys.contextUsage(childId) });
-      forgetChat(childId);
-    }
-
-    if (parentId) {
-      queryClient.invalidateQueries({ queryKey: queryKeys.subThreads(parentId) });
-    }
-
-    queryClient.removeQueries({ queryKey: queryKeys.chat(chatId) });
-    queryClient.removeQueries({ queryKey: queryKeys.messages(chatId) });
-    queryClient.removeQueries({ queryKey: queryKeys.contextUsage(chatId) });
-    queryClient.removeQueries({ queryKey: queryKeys.subThreads(chatId) });
-    // After the last chatMachineId reader: forgetting drops the chat's origin.
-    void invalidateMachineChatLists(queryClient, chatMachineId(chatId));
-    forgetChat(chatId);
-  },
+  evictDeletedChat,
 );
+
+export async function discardUnusedChat(queryClient: QueryClient, chatId: string): Promise<void> {
+  await chatService.discardUnusedChat(chatId);
+  evictDeletedChat(queryClient, [], chatId);
+}
 
 // Wipe every online machine; drop successful machines' caches and state even if another fails.
 export const useDeleteAllChatsMutation = () => {
