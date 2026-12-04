@@ -3,6 +3,16 @@ export interface TerminalSize {
   rows: number;
 }
 
+export type TerminalClientMessage =
+  | { type: 'auth'; token: string }
+  | ({ type: 'init' | 'resize' } & TerminalSize)
+  | { type: 'refresh' | 'detach' | 'close' };
+
+export type TerminalServerMessage =
+  | ({ type: 'init'; id: string | null } & TerminalSize)
+  | { type: 'stdout'; data: string }
+  | { type: 'ping' };
+
 export interface FileMetadata {
   path: string;
   type: string;

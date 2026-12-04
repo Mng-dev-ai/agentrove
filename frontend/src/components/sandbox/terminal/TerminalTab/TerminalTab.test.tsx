@@ -3,6 +3,8 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import terminalMessages from '@/test/terminalMessages.json';
+import type { TerminalSize } from '@/types/sandbox.types';
 import { TerminalTab } from './TerminalTab';
 
 const mocks = vi.hoisted(() => {
@@ -22,6 +24,7 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    onFit: null as ((size: TerminalSize) => void) | null,
     fitTerminal: vi.fn(() => ({ rows: terminal.rows, cols: terminal.cols })),
     getValidToken: vi.fn().mockResolvedValue('terminal-token'),
     terminal,
@@ -32,19 +35,34 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('@/hooks/useXterm', () => ({
-  useXterm: () => ({
-    fitTerminal: mocks.fitTerminal,
-    isReady: true,
-    searchAddonRef: { current: null },
-    terminalRef: mocks.terminalRef,
-    wrapperRef: mocks.wrapperRef,
-  }),
+  useXterm: (options: { onFit: (size: TerminalSize) => void }) => {
+    mocks.onFit = options.onFit;
+    return {
+      fitTerminal: mocks.fitTerminal,
+      isReady: true,
+      searchAddonRef: { current: null },
+      terminalRef: mocks.terminalRef,
+      wrapperRef: mocks.wrapperRef,
+    };
+  },
 }));
 
 vi.mock('@/lib/api', () => ({
   resolveSandboxClient: () => ({ getValidToken: mocks.getValidToken }),
   resolveSandboxWs: () => 'wss://sandbox.example.test',
 }));
+
+function clientEntry(type: string) {
+  return terminalMessages.client.find((entry) => entry.type === type);
+}
+
+function serverEntry(type: string) {
+  const entry = terminalMessages.server.find((message) => message.type === type);
+  if (!entry) {
+    throw new Error(`terminalMessages.json has no ${type} server frame`);
+  }
+  return entry;
+}
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -98,25 +116,25 @@ class FakeWebSocket {
   }
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.writeCallbacks.length = 0;
+  FakeWebSocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeWebSocket);
+  // The real xterm is opened asynchronously, so the mount-time focus frame
+  // runs before terminalRef is populated. Keep that frame pending here too.
+  vi.stubGlobal(
+    'requestAnimationFrame',
+    vi.fn(() => 1),
+  );
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('TerminalTab restored output', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.writeCallbacks.length = 0;
-    FakeWebSocket.instances = [];
-    vi.stubGlobal('WebSocket', FakeWebSocket);
-    // The real xterm is opened asynchronously, so the mount-time focus frame
-    // runs before terminalRef is populated. Keep that frame pending here too.
-    vi.stubGlobal(
-      'requestAnimationFrame',
-      vi.fn(() => 1),
-    );
-    vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('requests a repaint after init, then focuses only after the first write is parsed', async () => {
     render(<TerminalTab isVisible sandboxId="sandbox-1" terminalId="terminal-1" />);
 
@@ -147,5 +165,55 @@ describe('TerminalTab restored output', () => {
     act(() => websocket.message({ type: 'stdout', data: 'later output' }));
     expect(mocks.terminal.write).toHaveBeenLastCalledWith('later output', undefined);
     expect(mocks.terminal.focus).toHaveBeenCalledOnce();
+  });
+});
+
+describe('terminalMessages.json', () => {
+  async function openTerminal() {
+    const view = render(<TerminalTab isVisible sandboxId="sandbox-1" terminalId="terminal-1" />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const websocket = FakeWebSocket.instances[0];
+    act(() => websocket.open());
+    return { view, websocket };
+  }
+
+  it('matches the frames the tab sends through a session', async () => {
+    const { view, websocket } = await openTerminal();
+
+    act(() => websocket.message(serverEntry('init')));
+    act(() => mocks.onFit?.({ rows: 30, cols: 100 }));
+    view.unmount();
+
+    expect(websocket.sentMessages()).toEqual(
+      ['auth', 'init', 'refresh', 'resize', 'detach'].map(clientEntry),
+    );
+  });
+
+  it('matches the frames the tab sends when it is closed', async () => {
+    const { view, websocket } = await openTerminal();
+
+    view.rerender(
+      <TerminalTab isVisible sandboxId="sandbox-1" terminalId="terminal-1" shouldClose />,
+    );
+
+    expect(websocket.sentMessages()).toEqual(['auth', 'init', 'close'].map(clientEntry));
+  });
+
+  it('handles every server frame', async () => {
+    const { websocket } = await openTerminal();
+    const sentBefore = websocket.sentMessages().length;
+
+    for (const message of [serverEntry('ping'), { type: 'from_a_newer_backend' }]) {
+      act(() => websocket.message(message));
+    }
+    expect(websocket.sentMessages()).toHaveLength(sentBefore);
+    expect(mocks.terminal.write).not.toHaveBeenCalled();
+
+    act(() => websocket.message(serverEntry('init')));
+    expect(websocket.sentMessages().slice(sentBefore)).toEqual([clientEntry('refresh')]);
+
+    const stdout = serverEntry('stdout');
+    act(() => websocket.message(stdout));
+    expect(mocks.terminal.write).toHaveBeenCalledWith(stdout.data, expect.any(Function));
   });
 });
