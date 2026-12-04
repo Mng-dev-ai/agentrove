@@ -21,7 +21,7 @@ import { useUIStore } from '@/store/uiStore';
 import { createImageAttachment } from './markdownParsing';
 import { CodeBlock } from './CodeBlock';
 import { ChatLink, CHAT_LINK_RE } from './ChatLink';
-import { ModelMention } from './ModelMention';
+import { MentionChip } from './MentionChip';
 import styles from './markdownComponents.module.scss';
 
 const Mermaid = lazyNamed(() => import('../Mermaid/Mermaid'), 'Mermaid');
@@ -135,9 +135,9 @@ export const MARKDOWN_COMPONENTS: Components = {
   ),
 
   span: ({ node, ...props }) => {
-    const token = node?.properties.dataModelMention;
+    const token = node?.properties.dataMentionChip;
     return typeof token === 'string' ? (
-      <ModelMention token={token} className={props.className} />
+      <MentionChip token={token} className={props.className} />
     ) : (
       <span {...props} />
     );

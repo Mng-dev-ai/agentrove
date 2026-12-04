@@ -9,6 +9,7 @@ export interface HighlightSegment {
 // Paths with spaces truncate at the space (same as unquoted insertion).
 const TOKEN_REGEX = /(^|\s)([@/]\S+)/g;
 export const MODEL_TOKEN_PREFIX = 'model:';
+export const CHAT_TOKEN_PREFIX = 'chat:';
 const MODEL_MENTION_LIMIT = 5;
 const MODEL_MENTION_MIN_QUERY = 3;
 const WORD_SEPARATOR = /[^a-z0-9]+/;

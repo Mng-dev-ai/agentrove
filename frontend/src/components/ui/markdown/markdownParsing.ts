@@ -2,6 +2,7 @@ import type { Element as HastElement, ElementContent, Root as HastRoot } from 'h
 import type { MessageAttachment } from '@/types/chat.types';
 import {
   buildHighlightSegments,
+  CHAT_TOKEN_PREFIX,
   MODEL_TOKEN_PREFIX,
   type HighlightSegment,
 } from '@/utils/mentionParser';
@@ -94,7 +95,8 @@ function memberMentionSegments(token: string, handles: ReadonlySet<string>): Hig
   return [{ text: `@${name}`, isToken: true }, ...(rest ? [{ text: rest, isToken: false }] : [])];
 }
 
-const isModelToken = (token: string) => token.startsWith(`@${MODEL_TOKEN_PREFIX}`);
+const isChipToken = (token: string) =>
+  token.startsWith(`@${MODEL_TOKEN_PREFIX}`) || token.startsWith(`@${CHAT_TOKEN_PREFIX}`);
 
 function buildMentionPillNodes(
   value: string,
@@ -104,7 +106,7 @@ function buildMentionPillNodes(
   let segments = buildHighlightSegments(value);
   if (handles) {
     segments = segments.flatMap((segment) =>
-      segment.isToken && !isModelToken(segment.text)
+      segment.isToken && !isChipToken(segment.text)
         ? memberMentionSegments(segment.text, handles)
         : [segment],
     );
@@ -115,10 +117,10 @@ function buildMentionPillNodes(
       ? {
           type: 'element',
           tagName: 'span',
-          properties: isModelToken(segment.text)
+          properties: isChipToken(segment.text)
             ? {
                 className: handles ? undefined : MENTION_PILL_CLASSNAME,
-                dataModelMention: segment.text,
+                dataMentionChip: segment.text,
               }
             : { className: MENTION_PILL_CLASSNAME },
           children: [{ type: 'text', value: segment.text }],
