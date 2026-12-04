@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+const STORAGE_KEY = 'diff-review-storage';
+
 interface DiffReviewState {
   // scopeKey → path\0contentHash keys. Hash mismatch = unreviewed after edits.
   reviewedByScope: Record<string, string[]>;
@@ -34,6 +36,13 @@ export const useDiffReviewStore = create<DiffReviewState>()(
           ),
         })),
     }),
-    { name: 'diff-review-storage' },
+    { name: STORAGE_KEY },
   ),
 );
+
+// Persist writes the whole map, so a tab must pick up other tabs' writes before its next one.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) void useDiffReviewStore.persist.rehydrate();
+  });
+}

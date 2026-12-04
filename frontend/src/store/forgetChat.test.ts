@@ -56,7 +56,11 @@ function seedChat(chatId: string): void {
 function persistFromOtherTab(name: string, field: string, scopes: Record<string, unknown>): void {
   const stored = JSON.parse(persisted(name));
   stored.state[field] = { ...stored.state[field], ...scopes };
-  localStorage.setItem(name, JSON.stringify(stored));
+  const newValue = JSON.stringify(stored);
+  localStorage.setItem(name, newValue);
+  window.dispatchEvent(
+    new StorageEvent('storage', { key: name, newValue, storageArea: localStorage }),
+  );
 }
 
 function persistedScopes(name: string, field: string): string[] {
@@ -256,6 +260,7 @@ describe('forgetWorkspace', () => {
       'commentsByScope',
       Object.fromEntries(workspaces.map((ws) => [ws.otherTabScopeKey, [comment('other-tab')]])),
     );
+    expect(useDiffCommentsStore.getState().editingCommentId).toBe('comment-kept');
 
     const [gone, kept] = workspaces;
     forgetWorkspace(gone.sandboxId, [gone.chatId], [gone.channel]);

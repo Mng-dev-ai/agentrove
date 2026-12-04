@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { SelectedLineRange } from '@pierre/diffs';
 
+const STORAGE_KEY = 'diff-comments-storage';
+
 export interface DiffComment extends SelectedLineRange {
   id: string;
   // Diff-relative file name; the workspace path is resolved at send time.
@@ -89,8 +91,15 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
         }),
     }),
     {
-      name: 'diff-comments-storage',
+      name: STORAGE_KEY,
       partialize: (state) => ({ commentsByScope: state.commentsByScope }),
     },
   ),
 );
+
+// Persist writes the whole map, so a tab must pick up other tabs' writes before its next one.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) void useDiffCommentsStore.persist.rehydrate();
+  });
+}
