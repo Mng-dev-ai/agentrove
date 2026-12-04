@@ -79,6 +79,7 @@ class ChatCreate(ChatBase):
 class ChatUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=255)
     pinned: bool | None = None
+    archived: bool | None = None
 
 
 class Chat(ChatBase):
@@ -92,6 +93,7 @@ class Chat(ChatBase):
     updated_at: datetime
     context_token_usage: int | None = None
     pinned_at: datetime | None = None
+    archived_at: datetime | None = None
     worktree_cwd: str | None = None
     parent_chat_id: UUID | None = None
     channel_id: UUID | None = None

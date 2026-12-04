@@ -1293,6 +1293,13 @@ async def test_lookup_tools_list_workspaces_models_and_chats_and_search_chats(
             stream_status=MessageStreamStatus.COMPLETED,
         )
     )
+    archived = Chat(
+        title="Archived",
+        user_id=workspace.user_id,
+        workspace_id=workspace.id,
+        archived_at=datetime.now(timezone.utc),
+    )
+    db_session.add(archived)
     await db_session.commit()
     async with main_module.mcp_endpoint.run():
         workspaces = await mcp_call_tool(client, authorization, "list_workspaces")
@@ -1300,6 +1307,9 @@ async def test_lookup_tools_list_workspaces_models_and_chats_and_search_chats(
             client, authorization, "list_models", agent_kind="claude"
         )
         chats = await mcp_call_tool(client, authorization, "list_chats")
+        archived_chats = await mcp_call_tool(
+            client, authorization, "list_chats", archived=True
+        )
         found = await mcp_call_tool(
             client, authorization, "search_chats", query="lookup-needle"
         )
@@ -1328,6 +1338,9 @@ async def test_lookup_tools_list_workspaces_models_and_chats_and_search_chats(
         caller.title,
         None,
     )
+    assert [c["id"] for c in archived_chats["structuredContent"]["chats"]] == [
+        str(archived.id)
+    ]
     [result] = found["structuredContent"]["results"]
     assert result["chat_id"] == str(caller.id)
     assert result["workspace_name"] == workspace.name

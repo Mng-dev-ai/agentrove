@@ -31,14 +31,16 @@ from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.user import UserService
 from app.utils.cache import CacheError, MemoryStore
 
-from tests.conftest import LoginClient, UserFactory
+from tests.conftest import FakeAgentHandle, LoginClient, UserFactory
 from tests.helpers import (
     EndpointCache,
     FakeProviderFactory,
     FakeSandboxProvider,
     create_authenticated_workspace,
+    create_chat,
     create_chat_row,
     register_chat_turn,
+    run_chat_turn,
 )
 
 
@@ -686,6 +688,125 @@ async def test_get_chats_filters_by_workspace_id(
     assert response.status_code == 200
     body = response.json()
     assert [item["id"] for item in body["items"]] == [str(chat_in_workspace.id)]
+
+
+async def test_list_chats_hides_archived_chats_unless_asked(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    active = await create_chat_row(db_session, user, workspace, title="Active")
+    archived = await create_chat_row(db_session, user, workspace, title="Archived")
+
+    archive_response = await client.patch(
+        f"/api/v1/chat/chats/{archived.id}", json={"archived": True}, headers=headers
+    )
+    default_list = await client.get("/api/v1/chat/chats", headers=headers)
+    archived_list = await client.get(
+        "/api/v1/chat/chats?archived=true", headers=headers
+    )
+
+    assert archive_response.status_code == 200
+    assert archive_response.json()["archived_at"] is not None
+    assert [item["id"] for item in default_list.json()["items"]] == [str(active.id)]
+    assert [item["id"] for item in archived_list.json()["items"]] == [str(archived.id)]
+
+
+async def test_archiving_a_chat_archives_its_sub_threads_and_clears_its_pin(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    parent = await create_chat_row(db_session, user, workspace, title="Parent")
+    sub_thread = (
+        await client.post(
+            "/api/v1/chat/chats",
+            json={
+                "title": "Sub-thread",
+                "model_id": TEST_MODEL_ID,
+                "workspace_id": str(workspace.id),
+                "parent_chat_id": str(parent.id),
+            },
+            headers=headers,
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/chat/chats/{parent.id}", json={"pinned": True}, headers=headers
+    )
+
+    archive_response = await client.patch(
+        f"/api/v1/chat/chats/{parent.id}", json={"archived": True}, headers=headers
+    )
+    sub_thread_response = await client.patch(
+        f"/api/v1/chat/chats/{sub_thread['id']}",
+        json={"archived": True},
+        headers=headers,
+    )
+    pin_response = await client.patch(
+        f"/api/v1/chat/chats/{parent.id}", json={"pinned": True}, headers=headers
+    )
+    active_list = await client.get(
+        "/api/v1/chat/chats?include_sub_threads=true", headers=headers
+    )
+    archived_list = await client.get(
+        "/api/v1/chat/chats?include_sub_threads=true&archived=true", headers=headers
+    )
+
+    assert archive_response.status_code == 200
+    assert archive_response.json()["pinned_at"] is None
+    assert sub_thread_response.status_code == 400
+    assert pin_response.status_code == 400
+    assert active_list.json()["items"] == []
+    assert {item["id"] for item in archived_list.json()["items"]} == {
+        str(parent.id),
+        sub_thread["id"],
+    }
+
+
+async def test_starting_a_turn_unarchives_the_chat_family(
+    client: AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+) -> None:
+    headers, workspace = auth_workspace
+    parent = await create_chat(client, headers, workspace, model_id="sonnet")
+    sub_thread = (
+        await client.post(
+            "/api/v1/chat/chats",
+            json={
+                "title": "Sub-thread",
+                "model_id": "sonnet",
+                "workspace_id": str(workspace.id),
+                "parent_chat_id": parent["id"],
+            },
+            headers=headers,
+        )
+    ).json()
+
+    for chat_id in (parent["id"], sub_thread["id"]):
+        archive_response = await client.patch(
+            f"/api/v1/chat/chats/{parent['id']}",
+            json={"archived": True},
+            headers=headers,
+        )
+        await run_chat_turn(client, headers, chat_id, "back to work")
+        active_list = await client.get(
+            "/api/v1/chat/chats?include_sub_threads=true", headers=headers
+        )
+
+        assert archive_response.status_code == 200
+        assert {item["id"] for item in active_list.json()["items"]} == {
+            parent["id"],
+            sub_thread["id"],
+        }
 
 
 async def test_mark_chat_viewed_and_update_preserve_read_state_across_bumps(
