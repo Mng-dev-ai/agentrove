@@ -10,52 +10,37 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useSettingsQuery, useUpdateSettingsMutation } from '@/hooks/queries/useSettingsQueries';
-import type { AgentKind } from '@/types/chat.types';
+import { AGENT_LABELS, isAgentKind, type AgentKind } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import styles from './ProvidersSettingsTab.module.scss';
 
-const AGENTS: Record<AgentKind, { label: string; signIn: ReactNode }> = {
-  claude: {
-    label: 'Claude',
-    signIn: (
-      <>
-        Sign in with <code>claude auth login</code>
-      </>
-    ),
-  },
-  codex: {
-    label: 'Codex',
-    signIn: (
-      <>
-        Sign in with <code>codex login</code>
-      </>
-    ),
-  },
-  copilot: {
-    label: 'GitHub Copilot',
-    signIn: (
-      <>
-        Sign in with <code>copilot login</code>
-      </>
-    ),
-  },
-  grok: {
-    label: 'Grok',
-    signIn: (
-      <>
-        Sign in with <code>grok login</code>
-      </>
-    ),
-  },
-  opencode: {
-    label: 'OpenCode',
-    signIn: (
-      <>
-        Sign in with <code>opencode auth login</code>
-      </>
-    ),
-  },
-  antigravity: { label: 'Antigravity', signIn: 'Sign in with Google in a terminal' },
+const SIGN_IN: Record<AgentKind, ReactNode> = {
+  claude: (
+    <>
+      Sign in with <code>claude auth login</code>
+    </>
+  ),
+  codex: (
+    <>
+      Sign in with <code>codex login</code>
+    </>
+  ),
+  copilot: (
+    <>
+      Sign in with <code>copilot login</code>
+    </>
+  ),
+  grok: (
+    <>
+      Sign in with <code>grok login</code>
+    </>
+  ),
+  opencode: (
+    <>
+      Sign in with <code>opencode auth login</code>
+    </>
+  ),
+  antigravity: 'Sign in with Google in a terminal',
 };
 
 const pluralModels = (count: number) => (count === 1 ? '1 model' : `${count} models`);
@@ -115,7 +100,7 @@ export function ProvidersSettingsTab() {
   };
 
   const current = models.filter((m) => !m.legacy);
-  const agentKinds = [...new Set(models.map((m) => m.agent_kind))];
+  const agentKinds = [...new Set(models.map((m) => m.agent_kind))].filter(isAgentKind);
   const openCodeProviders = new Map<string, { label: string; count: number }>();
   for (const model of models) {
     if (model.agent_kind !== 'opencode' || !model.provider) continue;
@@ -152,7 +137,8 @@ export function ProvidersSettingsTab() {
 
       <SectionCard title="Agents">
         {agentKinds.map((kind) => {
-          const { label, signIn } = AGENTS[kind];
+          const label = AGENT_LABELS[kind];
+          const signIn = SIGN_IN[kind];
           const kindModels = current.filter((m) => m.agent_kind === kind);
           if (kind !== 'opencode') {
             return (

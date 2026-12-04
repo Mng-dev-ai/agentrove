@@ -32,6 +32,8 @@ const MODELS: Model[] = [
   model('opencode:opencode/a', { provider: 'opencode:opencode', provider_label: 'OpenCode' }),
   model('opencode:opencode/b', { provider: 'opencode:opencode', provider_label: 'OpenCode' }),
   model('opencode:openrouter/c', { provider: 'opencode:openrouter', provider_label: 'Openrouter' }),
+  // A kind this frontend doesn't know, as a newer or older backend may send.
+  model('cursor-x', { agent_kind: 'cursor', provider: 'cursor' } as unknown as Partial<Model>),
 ];
 
 const snapshot = () =>
@@ -94,6 +96,12 @@ describe('ProvidersSettingsTab', () => {
 
     expect(screen.getByText('2 models')).toBeTruthy();
     expect(toggle('Openrouter (OpenCode)')).toBeTruthy();
+    expect(screen.getAllByRole('switch').map((sw) => sw.getAttribute('aria-label'))).toEqual([
+      'Claude',
+      'OpenCode',
+      'OpenCode (OpenCode)',
+      'Openrouter (OpenCode)',
+    ]);
   });
 
   it('keeps a provider value while OpenCode is off and back on', async () => {

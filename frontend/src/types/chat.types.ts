@@ -286,7 +286,7 @@ export function resolveAgentKind(
   return modelMap.get(modelId ?? '')?.agent_kind ?? getAgentKindForModelId(modelId);
 }
 
-function isAgentKind(value: string): value is AgentKind {
+export function isAgentKind(value: string): value is AgentKind {
   return Object.prototype.hasOwnProperty.call(AGENT_LABELS, value);
 }
 
