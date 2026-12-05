@@ -6,21 +6,17 @@ SANDBOX_DIR="$(dirname "$SCRIPT_DIR")"
 REPO_ROOT="$(dirname "$SANDBOX_DIR")"
 
 IMAGE_NAME="agentrove-sandbox:latest"
-GHCR_IMAGE="ghcr.io/mng-dev-ai/agentrove-sandbox:latest"
 
-if [ "$1" = "--push" ]; then
-    echo "Building and pushing to GHCR..."
-    docker build -t "$IMAGE_NAME" -t "$GHCR_IMAGE" -f "$SCRIPT_DIR/Dockerfile" "$REPO_ROOT"
-    docker push "$GHCR_IMAGE"
-    echo "Done! Image pushed: $GHCR_IMAGE"
-else
-    echo "Building agentrove-sandbox image..."
-    docker build -t "$IMAGE_NAME" -f "$SCRIPT_DIR/Dockerfile" "$REPO_ROOT"
-    echo "Done! Image built: $IMAGE_NAME"
-    echo ""
-    echo "To push to GHCR, run:"
-    echo "  ./build.sh --push"
+if [ "$#" -gt 0 ]; then
+    echo "Unsupported argument: $1" >&2
+    echo "This script only builds $IMAGE_NAME locally." >&2
+    echo "Publishing to GHCR is done by .github/workflows/build-sandbox.yml." >&2
+    exit 2
 fi
+
+echo "Building agentrove-sandbox image..."
+docker build -t "$IMAGE_NAME" -f "$SCRIPT_DIR/Dockerfile" "$REPO_ROOT"
+echo "Done! Image built: $IMAGE_NAME"
 
 echo "Creating docker network (if not exists)..."
 docker network create agentrove-sandbox-net 2>/dev/null || true
