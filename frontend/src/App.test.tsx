@@ -35,34 +35,22 @@ vi.mock('@/utils/storage', async (importOriginal) => {
   };
 });
 
-vi.mock('@/pages/HomePage/HomePage', () => {
-  pages.evaluated.add('HomePage');
-  return { HomePage: () => null };
-});
-
-vi.mock('@/pages/ChatPage/ChatPage', () => {
-  pages.evaluated.add('ChatPage');
-  return {
-    ChatPage: () => {
-      pages.rendered.add('ChatPage');
-      return null;
-    },
-  };
-});
-
-vi.mock('@/pages/ChannelPage/ChannelPage', () => {
-  pages.evaluated.add('ChannelPage');
-  return {
-    ChannelPage: () => {
-      pages.rendered.add('ChannelPage');
-      return null;
-    },
-  };
-});
-
 vi.mock('@/pages/LoginPage/LoginPage', () => ({
   LoginPage: () => <p>login form</p>,
 }));
+
+// vi.doMock after vi.resetModules re-runs the factory per test; vi.mock results survive the reset.
+function mockPage(name: string) {
+  vi.doMock(`@/pages/${name}/${name}`, () => {
+    pages.evaluated.add(name);
+    return {
+      [name]: () => {
+        pages.rendered.add(name);
+        return null;
+      },
+    };
+  });
+}
 
 function deferInvoke() {
   let resolve!: (port: number) => void;
@@ -100,6 +88,9 @@ async function renderApp({
 describe('App desktop startup', () => {
   beforeEach(() => {
     vi.resetModules();
+    mockPage('HomePage');
+    mockPage('ChatPage');
+    mockPage('ChannelPage');
     localStorage.clear();
     tauri.invoke.mockReset();
     tauri.statusShownAtReveal.length = 0;
@@ -161,6 +152,7 @@ describe('App desktop startup', () => {
     await renderApp({ lastThread: { kind: row.kind, id: 'thread-1' } });
 
     await vi.waitFor(() => expect(pages.evaluated.has(row.page)).toBe(true));
+    expect(pages.evaluated.has('HomePage')).toBe(true);
     expect(pages.evaluated.has(row.other)).toBe(false);
     expect(pages.rendered.size).toBe(0);
     expect(screen.getByRole('status')).toBeTruthy();
