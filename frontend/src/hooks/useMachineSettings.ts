@@ -32,24 +32,38 @@ export function useMachineSettings() {
     machineOptions.find((option) => option.id === selectedId) ??
     machineOptions.find((option) => option.id === defaultId) ??
     machineOptions[0];
-  const isRemote = machine.id !== LOCAL_MACHINE_ID;
-
-  const remoteQuery = useSettingsQuery({ machineId: machine.id, enabled: isRemote });
+  const query = useSettingsQuery({ machineId: machine.id });
   const queryClient = useQueryClient();
-  const remoteMutation = useUpdateSettingsMutation({
-    scope: { id: 'machine-settings' },
-    onError: (_error, variables) =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(variables.machineId) }),
-  });
+  const mutation = useUpdateSettingsMutation({ scope: { id: 'machine-settings' } });
 
-  const persistRemote = (update: UserSettingsUpdate) => {
+  const persist = (update: UserSettingsUpdate) => {
+    const queryKey = queryKeys.machine.settings(machine.id);
+    const previous = queryClient.getQueryData<UserSettings>(queryKey);
     queryClient.setQueryData<UserSettings>(
-      queryKeys.machine.settings(machine.id),
+      queryKey,
       (current) => current && { ...current, ...update },
     );
-    remoteMutation.mutateAsync({ machineId: machine.id, update: () => update }).then(
+    mutation.mutateAsync({ machineId: machine.id, update: () => update }).then(
       () => toast.success('Saved', { id: 'settings-saved' }),
-      () => toast.error('Failed to update settings'),
+      () => {
+        const fields = Object.keys(update) as (keyof UserSettingsUpdate & keyof UserSettings)[];
+        // Only keys still holding this write's value: a newer write to the same key keeps its own.
+        queryClient.setQueryData<UserSettings>(
+          queryKey,
+          (current) =>
+            current &&
+            previous && {
+              ...current,
+              ...Object.fromEntries(
+                fields
+                  .filter((field) => current[field] === update[field])
+                  .map((field) => [field, previous[field]]),
+              ),
+            },
+        );
+        void queryClient.invalidateQueries({ queryKey });
+        toast.error('Failed to update settings');
+      },
     );
   };
 
@@ -57,9 +71,8 @@ export function useMachineSettings() {
     machineOptions,
     machine,
     selectMachine: setSelectedId,
-    isRemote,
-    remoteSettings: remoteQuery.data,
-    remoteLoad: listLoadState([remoteQuery]),
-    persistRemote,
+    settings: query.data,
+    load: listLoadState([query]),
+    persist,
   };
 }

@@ -10,10 +10,6 @@ import { useMachineOnline } from '@/store/machineStore';
 import { LOCAL_MACHINE_ID, type MachineQueryOptions } from '@/types/machine.types';
 import { writeVersionedSettings } from '@/utils/settings';
 
-type SettingsWrite =
-  | { data: UserSettingsUpdate }
-  | { update: (settings: UserSettings) => UserSettingsUpdate; read?: UserSettings };
-
 export const settingsQuery = (machineId: string) => ({
   queryKey: queryKeys.machine.settings(machineId),
   queryFn: () => settingsService.getSettings(machineId),
@@ -66,17 +62,15 @@ export async function fetchAutoSteerQueuedMessages(
 export const useUpdateSettingsMutation = createMutation<
   UserSettings,
   Error,
-  { machineId: string } & SettingsWrite
+  { machineId: string; update: (settings: UserSettings) => UserSettingsUpdate }
 >(
-  async ({ machineId, ...write }) =>
-    'data' in write
-      ? settingsService.updateSettings(machineId, write.data)
-      : writeVersionedSettings(
-          write.read ?? (await settingsService.getSettings(machineId)),
-          () => settingsService.getSettings(machineId),
-          write.update,
-          (data) => settingsService.updateSettings(machineId, data),
-        ),
+  async ({ machineId, update }) =>
+    writeVersionedSettings(
+      await settingsService.getSettings(machineId),
+      () => settingsService.getSettings(machineId),
+      update,
+      (data) => settingsService.updateSettings(machineId, data),
+    ),
   (queryClient, data, { machineId }) => {
     queryClient.setQueryData(settingsQuery(machineId).queryKey, data);
   },

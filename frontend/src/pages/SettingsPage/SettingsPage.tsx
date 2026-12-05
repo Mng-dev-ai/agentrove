@@ -1,9 +1,7 @@
-import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useState, Suspense } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import type { NotifySetting, UserSettings, UserSettingsUpdate } from '@/types/user.types';
-import type { ApiFieldKey } from '@/types/settings.types';
 import { useDeleteAllChatsMutation } from '@/hooks/queries/useChatQueries';
-import { useSettingsQuery, useUpdateSettingsMutation } from '@/hooks/queries/useSettingsQueries';
+import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { listLoadState } from '@/hooks/queries/listLoad';
 import { AlertCircle } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
@@ -14,12 +12,10 @@ import toast from 'react-hot-toast';
 import { GeneralSettingsTab } from '@/components/settings/tabs/GeneralSettingsTab/GeneralSettingsTab';
 import { AppearanceSettingsTab } from '@/components/settings/tabs/AppearanceSettingsTab/AppearanceSettingsTab';
 import { NotificationsSettingsTab } from '@/components/settings/tabs/NotificationsSettingsTab/NotificationsSettingsTab';
-import { SettingsProvider } from '@/contexts/SettingsContext';
 import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
 import { useAuthStore } from '@/store/authStore';
 import { useLogout } from '@/hooks/useLogout';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { getGeneralSecretFields } from '@/utils/settings';
 import { lazyNamed } from '@/utils/lazyNamed';
 import { SettingsSidebarNav } from './SettingsSidebarNav';
@@ -98,124 +94,8 @@ export function SettingsPage() {
   const settingsLoad = listLoadState([settingsQuery]);
   const deleteAllChats = useDeleteAllChatsMutation();
 
-  const [localSettings, setLocalSettings] = useState<UserSettings | null>(settings ?? null);
-  const localSettingsRef = useRef<UserSettings | null>(localSettings);
-  localSettingsRef.current = localSettings;
-
-  const instantUpdateMutation = useUpdateSettingsMutation();
-
-  const buildChangedPayload = useCallback(
-    (current: UserSettings, previous: UserSettings): UserSettingsUpdate => {
-      const payload: UserSettingsUpdate = {};
-      const fields: (keyof UserSettings & keyof UserSettingsUpdate)[] = [
-        'github_personal_access_token',
-        'custom_instructions',
-        'custom_env_vars',
-        'personas',
-        'stream_actions',
-        'notifications_enabled',
-        'notify_permission_requests',
-        'notify_questions',
-        'notify_completions',
-        'notify_inbox_messages',
-        'notify_sub_threads',
-        'auto_steer_queued_messages',
-        'auto_archive_idle_days',
-        'title_model_id',
-      ];
-
-      for (const field of fields) {
-        if (JSON.stringify(current[field]) !== JSON.stringify(previous[field])) {
-          // Union-key index → value type collapses to undefined; cast past it.
-          payload[field] = (current[field] ?? null) as never;
-        }
-      }
-      return payload;
-    },
-    [],
-  );
-
-  const persistSettings = useCallback(
-    async (
-      updater: (previous: UserSettings) => UserSettings,
-      options: { errorMessage?: string; versioned?: boolean } = {},
-    ) => {
-      if (!localSettingsRef.current) {
-        throw new Error('Settings data is required before persisting changes');
-      }
-
-      const previousSettings = localSettingsRef.current;
-      const updatedSettings = updater(previousSettings);
-
-      setLocalSettings(updatedSettings);
-      localSettingsRef.current = updatedSettings;
-
-      try {
-        const payload = buildChangedPayload(updatedSettings, previousSettings);
-        if (Object.keys(payload).length === 0) return;
-
-        const result = await instantUpdateMutation.mutateAsync(
-          options.versioned
-            ? {
-                machineId: LOCAL_MACHINE_ID,
-                read: previousSettings,
-                update: (settings) => buildChangedPayload(updater(settings), settings),
-              }
-            : { machineId: LOCAL_MACHINE_ID, data: payload },
-        );
-        setLocalSettings(result);
-        localSettingsRef.current = result;
-        // Stable id collapses rapid successive autosaves into one updating toast
-        toast.success('Saved', { id: 'settings-saved' });
-      } catch (error) {
-        setLocalSettings(previousSettings);
-        localSettingsRef.current = previousSettings;
-        toast.error(options.errorMessage || getErrorMessage(error) || 'Failed to update settings');
-        throw error;
-      }
-    },
-    [instantUpdateMutation, buildChangedPayload],
-  );
-
-  // persistSettings already surfaces failures via toast, so swallow the rejection here.
-  const handlePersistSecret = (field: ApiFieldKey, value: string) => {
-    void persistSettings((prev) => ({ ...prev, [field]: value || null })).catch(() => undefined);
-  };
-
-  const handlePersistInstructions = (value: string) => {
-    void persistSettings((prev) => ({ ...prev, custom_instructions: value || null })).catch(
-      () => undefined,
-    );
-  };
-
   const handleDeleteAllChats = () => {
     setIsDeleteAllDialogOpen(true);
-  };
-
-  const handleNotificationsEnabledChange = (enabled: boolean) => {
-    void persistSettings((prev) => ({ ...prev, notifications_enabled: enabled })).catch(
-      () => undefined,
-    );
-  };
-
-  const handleNotifySettingChange = (setting: NotifySetting, enabled: boolean) => {
-    void persistSettings((prev) => ({ ...prev, [setting]: enabled })).catch(() => undefined);
-  };
-
-  const handleAutoSteerQueuedMessagesChange = (enabled: boolean) => {
-    void persistSettings((prev) => ({ ...prev, auto_steer_queued_messages: enabled })).catch(
-      () => undefined,
-    );
-  };
-
-  const handleAutoArchiveIdleDaysChange = (days: number | null) => {
-    void persistSettings((prev) => ({ ...prev, auto_archive_idle_days: days })).catch(
-      () => undefined,
-    );
-  };
-
-  const handleTitleModelChange = (modelId: string) => {
-    void persistSettings((prev) => ({ ...prev, title_model_id: modelId })).catch(() => undefined);
   };
 
   const confirmDeleteAllChats = async () => {
@@ -228,12 +108,6 @@ export function SettingsPage() {
       setIsDeleteAllDialogOpen(false);
     }
   };
-
-  useEffect(() => {
-    if (settings) {
-      setLocalSettings({ ...settings });
-    }
-  }, [settings]);
 
   const errorMessage = getErrorMessage(fetchError) ?? null;
 
@@ -269,8 +143,7 @@ export function SettingsPage() {
                 message="Couldn't load settings"
                 load={settingsLoad}
               />
-            ) : !settings || !localSettings ? (
-              // First load, or the frame before the sync effect copies settings → localSettings.
+            ) : !settings ? (
               tabLoadingFallback
             ) : (
               <>
@@ -280,132 +153,114 @@ export function SettingsPage() {
                   </div>
                 )}
 
-                <SettingsProvider localSettings={localSettings} persistSettings={persistSettings}>
-                  <ErrorBoundary>
-                    <div className={styles.panels}>
-                      {activeTab === 'general' && (
-                        <div role="tabpanel" id="general-panel" aria-labelledby="general-tab">
-                          <GeneralSettingsTab
-                            fields={generalSecretFields}
-                            settings={localSettings}
-                            onPersistSecret={handlePersistSecret}
-                            onDeleteAllChats={handleDeleteAllChats}
-                            onAutoSteerQueuedMessagesChange={handleAutoSteerQueuedMessagesChange}
-                            onTitleModelChange={handleTitleModelChange}
-                            onAutoArchiveIdleDaysChange={handleAutoArchiveIdleDaysChange}
-                          />
-                        </div>
-                      )}
+                <ErrorBoundary>
+                  <div className={styles.panels}>
+                    {activeTab === 'general' && (
+                      <div role="tabpanel" id="general-panel" aria-labelledby="general-tab">
+                        <GeneralSettingsTab
+                          fields={generalSecretFields}
+                          onDeleteAllChats={handleDeleteAllChats}
+                        />
+                      </div>
+                    )}
 
-                      {activeTab === 'appearance' && (
-                        <div role="tabpanel" id="appearance-panel" aria-labelledby="appearance-tab">
-                          <AppearanceSettingsTab />
-                        </div>
-                      )}
+                    {activeTab === 'appearance' && (
+                      <div role="tabpanel" id="appearance-panel" aria-labelledby="appearance-tab">
+                        <AppearanceSettingsTab />
+                      </div>
+                    )}
 
-                      {activeTab === 'notifications' && (
-                        <div
-                          role="tabpanel"
-                          id="notifications-panel"
-                          aria-labelledby="notifications-tab"
-                        >
-                          <NotificationsSettingsTab
-                            settings={localSettings}
-                            onNotificationsEnabledChange={handleNotificationsEnabledChange}
-                            onNotifySettingChange={handleNotifySettingChange}
-                          />
-                        </div>
-                      )}
+                    {activeTab === 'notifications' && (
+                      <div
+                        role="tabpanel"
+                        id="notifications-panel"
+                        aria-labelledby="notifications-tab"
+                      >
+                        <NotificationsSettingsTab />
+                      </div>
+                    )}
 
-                      {activeTab === 'personas' && (
-                        <div role="tabpanel" id="personas-panel" aria-labelledby="personas-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <PersonasSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'personas' && (
+                      <div role="tabpanel" id="personas-panel" aria-labelledby="personas-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <PersonasSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'providers' && (
-                        <div role="tabpanel" id="providers-panel" aria-labelledby="providers-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <ProvidersSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'providers' && (
+                      <div role="tabpanel" id="providers-panel" aria-labelledby="providers-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <ProvidersSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'memory' && (
-                        <div role="tabpanel" id="memory-panel" aria-labelledby="memory-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <MemorySettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'memory' && (
+                      <div role="tabpanel" id="memory-panel" aria-labelledby="memory-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <MemorySettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'stream_actions' && (
-                        <div
-                          role="tabpanel"
-                          id="stream_actions-panel"
-                          aria-labelledby="stream_actions-tab"
-                        >
-                          <Suspense fallback={tabLoadingFallback}>
-                            <StreamActionsSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'stream_actions' && (
+                      <div
+                        role="tabpanel"
+                        id="stream_actions-panel"
+                        aria-labelledby="stream_actions-tab"
+                      >
+                        <Suspense fallback={tabLoadingFallback}>
+                          <StreamActionsSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'automations' && (
-                        <div
-                          role="tabpanel"
-                          id="automations-panel"
-                          aria-labelledby="automations-tab"
-                        >
-                          <Suspense fallback={tabLoadingFallback}>
-                            <AutomationsSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'automations' && (
+                      <div role="tabpanel" id="automations-panel" aria-labelledby="automations-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <AutomationsSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'env_vars' && (
-                        <div role="tabpanel" id="env_vars-panel" aria-labelledby="env_vars-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <EnvVarsSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'env_vars' && (
+                      <div role="tabpanel" id="env_vars-panel" aria-labelledby="env_vars-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <EnvVarsSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'instructions' && (
-                        <div
-                          role="tabpanel"
-                          id="instructions-panel"
-                          aria-labelledby="instructions-tab"
-                        >
-                          <Suspense fallback={tabLoadingFallback}>
-                            <InstructionsSettingsTab
-                              instructions={localSettings.custom_instructions || ''}
-                              onPersist={handlePersistInstructions}
-                            />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'instructions' && (
+                      <div
+                        role="tabpanel"
+                        id="instructions-panel"
+                        aria-labelledby="instructions-tab"
+                      >
+                        <Suspense fallback={tabLoadingFallback}>
+                          <InstructionsSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'machines' && (
-                        <div role="tabpanel" id="machines-panel" aria-labelledby="machines-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <MachinesSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
+                    {activeTab === 'machines' && (
+                      <div role="tabpanel" id="machines-panel" aria-labelledby="machines-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <MachinesSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
 
-                      {activeTab === 'devices' && (
-                        <div role="tabpanel" id="devices-panel" aria-labelledby="devices-tab">
-                          <Suspense fallback={tabLoadingFallback}>
-                            <DevicesSettingsTab />
-                          </Suspense>
-                        </div>
-                      )}
-                    </div>
-                  </ErrorBoundary>
-                </SettingsProvider>
+                    {activeTab === 'devices' && (
+                      <div role="tabpanel" id="devices-panel" aria-labelledby="devices-tab">
+                        <Suspense fallback={tabLoadingFallback}>
+                          <DevicesSettingsTab />
+                        </Suspense>
+                      </div>
+                    )}
+                  </div>
+                </ErrorBoundary>
               </>
             )}
           </div>
