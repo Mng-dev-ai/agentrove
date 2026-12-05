@@ -1,11 +1,17 @@
+from collections.abc import Awaitable, Callable
+from functools import partial
+from uuid import UUID
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_mcp_access_token
+from app.db.session import SessionLocal
 from app.models.db_models.user import User, UserSettings
-from app.utils.cache import MemoryStore
+from app.services.user import UserService
+from app.utils.cache import CacheStore, MemoryStore
 
 from tests.conftest import LoginClient, UserFactory
 from tests.helpers import EndpointCache
@@ -34,6 +40,22 @@ async def read_stored_github_token(db_session: AsyncSession, user: User) -> str:
         {"user_id": user.id.hex},
     )
     return str(result.scalar_one())
+
+
+async def read_then_update_settings(
+    read: Callable[..., Awaitable[UserSettings]],
+    service: UserService,
+    cache: CacheStore,
+    user_id: UUID,
+    db: AsyncSession | None = None,
+) -> UserSettings:
+    row = await read(user_id=user_id, db=db)
+    async with SessionLocal() as writer_db:
+        await service.update_user_settings(
+            user_id, {"custom_instructions": "Updated."}, db=writer_db
+        )
+    await service.invalidate_settings_cache(cache, user_id)
+    return row
 
 
 async def test_get_settings_returns_current_user_settings(
@@ -339,3 +361,26 @@ async def test_patch_settings_checks_expected_version(
     stored = (await client.get("/api/v1/settings/", headers=headers)).json()
     assert stored["personas"] == newer
     assert stored["settings_version"] == 2
+
+
+async def test_settings_read_overlapping_update_leaves_no_stale_cache(
+    user: User,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = UserService(session_factory=SessionLocal)
+    cache = endpoint_cache.store
+    monkeypatch.setattr(
+        service,
+        "get_user_settings",
+        partial(read_then_update_settings, service.get_user_settings, service, cache),
+    )
+
+    overlapping = await service.get_user_settings_response(user.id, cache=cache)
+    following = await UserService(
+        session_factory=SessionLocal
+    ).get_user_settings_response(user.id, cache=cache)
+
+    assert overlapping.custom_instructions is None
+    assert following.custom_instructions == "Updated."
+    assert following.settings_version == 1

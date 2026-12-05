@@ -68,8 +68,25 @@ class UserService(BaseDbService[UserSettings]):
             settings.USER_SETTINGS_CACHE_TTL_SECONDS,
             response.model_dump_json(),
         )
+        # Writers delete after commit; a newer version means this entry may be stale.
+        if await self._settings_version(user_id, db) != response.settings_version:
+            await cache.delete(cache_key)
 
         return response
+
+    async def _settings_version(
+        self, user_id: UUID, db: AsyncSession | None
+    ) -> int | None:
+        stmt = select(UserSettings.settings_version).where(
+            UserSettings.user_id == user_id
+        )
+        version: int | None
+        if db is None:
+            async with self.session_factory() as session:
+                version = await session.scalar(stmt)
+        else:
+            version = await db.scalar(stmt)
+        return version
 
     async def update_user_settings(
         self,
