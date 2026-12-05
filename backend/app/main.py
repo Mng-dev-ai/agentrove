@@ -17,7 +17,9 @@ from app.api.endpoints import (
     attachments,
     auth,
     automations,
+    browser,
     chat,
+    chat_queue,
     channels,
     github,
     inbox,
@@ -142,6 +144,12 @@ def create_application() -> FastAPI:
     )
     application.include_router(
         chat.router, prefix=f"{settings.API_V1_STR}/chat", tags=["Chat"]
+    )
+    application.include_router(
+        chat_queue.router, prefix=f"{settings.API_V1_STR}/chat", tags=["Chat"]
+    )
+    application.include_router(
+        browser.router, prefix=f"{settings.API_V1_STR}/chat", tags=["Chat"]
     )
     application.include_router(
         sandbox.router, prefix=f"{settings.API_V1_STR}/sandbox", tags=["Sandbox"]

@@ -18,7 +18,7 @@ from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
-from app.services import chat as chat_service_module
+from app.services import chat_events as chat_events_module
 from app.models.schemas.queue import QueuedMessageBase
 from app.services.agent import AgentService
 from app.services.chat import ChatService
@@ -428,7 +428,7 @@ async def test_create_chat_publishes_best_effort_and_swallows_cache_errors(
         db_session, create_user, login
     )
     monkeypatch.setattr(
-        chat_service_module, "cache_connection", RaisingCacheConnection()
+        chat_events_module, "cache_connection", RaisingCacheConnection()
     )
 
     response = await client.post(

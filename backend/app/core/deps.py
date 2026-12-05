@@ -18,6 +18,8 @@ from app.services.automation import AutomationService
 from app.services.inbox import InboxService
 from app.services.memory import MemoryService
 from app.services.chat import ChatService
+from app.services.chat_feeds import ChatFeedService
+from app.services.chat_search import ChatSearchService
 from app.services.agent import AgentService
 from app.services.exceptions import ChatException, UserException
 from app.services.git import GitService
@@ -189,6 +191,14 @@ async def get_chat_service(
         user_service,
         session_factory=SessionLocal,
     )
+
+
+def get_chat_search_service() -> ChatSearchService:
+    return ChatSearchService(session_factory=SessionLocal)
+
+
+def get_chat_feed_service() -> ChatFeedService:
+    return ChatFeedService(session_factory=SessionLocal)
 
 
 async def get_automation_service(

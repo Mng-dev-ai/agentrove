@@ -8,7 +8,6 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
-    Body,
     Depends,
     File,
     Form,
@@ -23,13 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 from starlette.datastructures import Headers
 
-from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.config import get_settings
 from app.core.deps import (
     ensure_chat_access,
     ensure_member_chat_access,
     get_agent_service,
+    get_chat_feed_service,
+    get_chat_search_service,
     get_chat_service,
     get_queue_service,
 )
@@ -37,7 +37,7 @@ from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.db_models.chat import Chat, MessageAttachment
 from app.models.db_models.user import User
-from app.models.types import MessageAttachmentDict, PermissionMode, RateLimits
+from app.models.types import PermissionMode, RateLimits
 from app.models.schemas.chat import (
     ActiveStreamStatus,
     AskCodeRequest,
@@ -59,7 +59,6 @@ from app.models.schemas.chat import (
     PermissionRespondResponse,
     SandboxAttachmentRequest,
 )
-from app.models.schemas.browser import BROWSER_CONTROL_ACTIONS, BrowserActionRequest
 from app.models.schemas.sandbox import (
     GitCommandResponse,
 )
@@ -69,19 +68,11 @@ from app.models.schemas.pagination import (
     PaginatedResponse,
     PaginationParams,
 )
-from app.models.schemas.queue import (
-    QueueAddResponse,
-    QueuedMessage,
-    QueuedMessageBase,
-    QueuedMessageEdit,
-    QueueMessageContent,
-)
-from app.services.browser.control import BrowserError
-from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
-from app.services.chat_events import ChatEventPublisher
+from app.services.chat_feeds import ChatFeedService
+from app.services.chat_search import ChatSearchService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.device_session import DeviceSession
 from app.services.agent import AgentService
@@ -319,7 +310,7 @@ async def search_chats(
     limit: int = Query(50, ge=1, le=200),
     per_chat_limit: int = Query(5, ge=1, le=50),
     current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
+    chat_search_service: ChatSearchService = Depends(get_chat_search_service),
 ) -> ChatSearchResponse:
     # Whitespace-only would bypass min_length and match everything via %LIKE%.
     stripped = q.strip()
@@ -328,7 +319,7 @@ async def search_chats(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Query must contain at least 2 non-whitespace characters",
         )
-    chats = await chat_service.search_messages(
+    chats = await chat_search_service.search_messages(
         current_user,
         stripped,
         workspace_id=workspace_id,
@@ -363,7 +354,7 @@ async def get_active_streams(
 @router.get("/chats/events")
 async def stream_user_chat_events(
     current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
+    chat_feed_service: ChatFeedService = Depends(get_chat_feed_service),
     db: AsyncSession = Depends(get_db),
 ) -> EventSourceResponse:
     # Before /chats/{chat_id} so "events" isn't parsed as a UUID. Release the
@@ -371,7 +362,7 @@ async def stream_user_chat_events(
     await db.close()
     return EventSourceResponse(
         DeviceSession(current_user.id, current_user.device_ids).guard(
-            chat_service.create_chat_events_stream(current_user.id)
+            chat_feed_service.create_chat_events_stream(current_user.id)
         ),
         headers={
             "Cache-Control": "no-cache",
@@ -385,7 +376,7 @@ async def stream_user_chat_events(
 async def stream_user_streams(
     cursors: str | None = Query(None, max_length=8192),
     current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
+    chat_feed_service: ChatFeedService = Depends(get_chat_feed_service),
     db: AsyncSession = Depends(get_db),
 ) -> EventSourceResponse:
     # Multiplexed SSE for all active streams (chatId-routed client-side) so N
@@ -396,14 +387,16 @@ async def stream_user_streams(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
         ) from e
-    owned = await chat_service.filter_owned_chat_ids(current_user.id, list(requested))
+    owned = await chat_feed_service.filter_owned_chat_ids(
+        current_user.id, list(requested)
+    )
     replay_cursors = {cid: seq for cid, seq in requested.items() if cid in owned}
 
     # Same as /chats/events: release DB session before long-lived SSE.
     await db.close()
     return EventSourceResponse(
         DeviceSession(current_user.id, current_user.device_ids).guard(
-            chat_service.create_user_streams_feed(current_user.id, replay_cursors)
+            chat_feed_service.create_user_streams_feed(current_user.id, replay_cursors)
         ),
         headers={
             "Cache-Control": "no-cache",
@@ -711,50 +704,6 @@ async def attach_sandbox_file_to_current_message(
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 
-@router.post("/browser")
-async def browser_action(
-    request: BrowserActionRequest = Body(),
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
-) -> dict[str, Any]:
-    if current_user.agent_chat_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Browser tools need an Agentrove chat session.",
-        )
-    try:
-        chat = await chat_service.get_chat(
-            current_user.agent_chat_id, current_user, include_channel=True
-        )
-    except ChatException:
-        chat = None
-    # get_chat eager-loads the workspace but doesn't check that it is live.
-    if (
-        chat is None
-        or chat.workspace is None
-        or chat.workspace.deleted_at is not None
-        or chat.workspace.user_id != current_user.id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Chat not found or access denied",
-        )
-    if request.action in BROWSER_CONTROL_ACTIONS:
-        await ChatEventPublisher.publish_pane_requested(
-            current_user.id, chat.id, chat.channel_id
-        )
-    try:
-        sandbox = browser_registry.sandbox(
-            chat.sandbox_id,
-            SandboxProviderType(chat.sandbox_provider),
-            chat.workspace.workspace_path,
-        )
-        result = await sandbox.agent_action(chat.title, request)
-    except BrowserError as error:
-        return {"error": error.body()}
-    return {"result": result}
-
-
 @router.post(
     "/chats/{chat_id}/permissions/{request_id}/respond",
     response_model=PermissionRespondResponse,
@@ -810,162 +759,3 @@ async def respond_to_elicitation(
         )
 
     return PermissionRespondResponse(success=True)
-
-
-@router.post(
-    "/chats/{chat_id}/queue",
-    response_model=QueueAddResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def queue_message(
-    chat_id: UUID,
-    content: str = Form(...),
-    send_now: bool = Form(False),
-    turn: TurnSettingsForm = Depends(),
-    chat: Chat = Depends(ensure_chat_access),
-    current_user: User = Depends(get_current_user),
-    queue_service: QueueService = Depends(get_queue_service),
-    chat_service: ChatService = Depends(get_chat_service),
-) -> QueueAddResponse:
-    if turn.report_to_parent and chat.parent_chat_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="report_to_parent requires a sub-thread",
-        )
-    thinking_mode, persona_name = turn.resolve(
-        chat if turn.inherit_turn_settings else None
-    )
-    try:
-        queued_message = QueuedMessageBase(
-            content=content,
-            model_id=turn.model_id,
-            permission_mode=turn.permission_mode,
-            thinking_mode=thinking_mode,
-            worktree=turn.worktree,
-            base_branch=turn.base_branch,
-            fast_mode=turn.fast_mode,
-            selected_persona_name=persona_name,
-            report_to_parent=turn.report_to_parent,
-            device_ids=current_user.device_ids,
-        )
-    except ValidationError as e:
-        raise RequestValidationError(e.errors()) from e
-
-    attachments: list[MessageAttachmentDict] | None = None
-    files = turn.attached_files or []
-    if files:
-        ws_sandbox = ChatService.sandbox_for_workspace(chat.workspace)
-        file_storage = StorageService(ws_sandbox)
-        agent_kind = MODELS[turn.model_id].agent_kind
-        attachments = await file_storage.save_files(
-            files,
-            agent_kind=agent_kind,
-            sandbox_id=chat.workspace.sandbox_id,
-            user_id=str(current_user.id),
-        )
-    queue_attachments = [dict(item) for item in attachments] if attachments else None
-
-    response = await queue_service.add_message(
-        str(chat_id), queued_message, queue_attachments
-    )
-
-    if send_now:
-        try:
-            await chat_service.send_queued_now(
-                chat_id, response.id, current_user.device_ids, queue_service
-            )
-        except Exception:
-            response.send_now_failed = True
-            logger.exception(
-                "Failed to send newly queued message %s for chat %s",
-                response.id,
-                chat_id,
-            )
-    else:
-        try:
-            await ChatStreamRuntime.process_queue_after_turn(
-                str(chat_id), chat_service.session_factory
-            )
-            response.started = all(
-                item.id != response.id
-                for item in await queue_service.get_queue(str(chat_id))
-            )
-        except Exception:
-            logger.exception(
-                "Failed to start queued message %s after the turn for chat %s",
-                response.id,
-                chat_id,
-            )
-    return response
-
-
-@router.get(
-    "/chats/{chat_id}/queue",
-    response_model=list[QueuedMessage],
-)
-async def get_queue(
-    chat_id: UUID,
-    _chat: Chat = Depends(ensure_chat_access),
-    queue_service: QueueService = Depends(get_queue_service),
-) -> list[QueuedMessage]:
-    return await queue_service.get_queue(str(chat_id))
-
-
-@router.patch(
-    "/chats/{chat_id}/queue/{message_id}",
-    response_model=QueuedMessage,
-)
-async def update_queued_message(
-    chat_id: UUID,
-    message_id: UUID,
-    update: QueueMessageContent,
-    _chat: Chat = Depends(ensure_chat_access),
-    current_user: User = Depends(get_current_user),
-    queue_service: QueueService = Depends(get_queue_service),
-) -> QueuedMessage:
-    result = await queue_service.update_message(
-        str(chat_id),
-        str(message_id),
-        QueuedMessageEdit(content=update.content, device_ids=current_user.device_ids),
-    )
-    if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Queued message not found",
-        )
-    return result
-
-
-@router.delete(
-    "/chats/{chat_id}/queue/{message_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def delete_queued_message(
-    chat_id: UUID,
-    message_id: UUID,
-    _chat: Chat = Depends(ensure_chat_access),
-    queue_service: QueueService = Depends(get_queue_service),
-) -> None:
-    found = await queue_service.delete_message(str(chat_id), str(message_id))
-    if not found:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Queued message not found",
-        )
-
-
-@router.post(
-    "/chats/{chat_id}/queue/{message_id}/send-now",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def send_now_queued_message(
-    chat_id: UUID,
-    message_id: UUID,
-    _chat: Chat = Depends(ensure_chat_access),
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(get_chat_service),
-    queue_service: QueueService = Depends(get_queue_service),
-) -> None:
-    await chat_service.send_queued_now(
-        chat_id, message_id, current_user.device_ids, queue_service
-    )
