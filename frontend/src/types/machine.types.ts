@@ -36,6 +36,7 @@ export interface PairedDevice {
   current: boolean;
 }
 
+// frontend/src/test/machineCapabilities.json holds both sides to the same names.
 export type MachineCapability =
   | 'workspace_browser'
   | 'channel_member_turn'

@@ -12,6 +12,7 @@ import type {
   Message,
   ToolPermissionRequest,
 } from '@/types/chat.types';
+import type { MachineCapability } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
 
 type MessagesData = { pages: PaginatedMessages[]; pageParams: unknown[] };
@@ -45,6 +46,16 @@ export const CHAT_EVENT_KEYS = {
   chat_archived: { kind: true, chat_id: true },
   chat_unarchived: { kind: true, chat_id: true },
 } satisfies { [K in ChatEvent['kind']]: Record<keyof Extract<ChatEvent, { kind: K }>, true> };
+
+export const MACHINE_CAPABILITY_KEYS = {
+  workspace_browser: true,
+  channel_member_turn: true,
+  automation_run_once: true,
+  automation_targets: true,
+  chat_archive: true,
+  chat_auto_archive: true,
+  provider_toggles: true,
+} satisfies Record<MachineCapability, true>;
 
 export const CHANNEL_ACTIVITY_NOTICES = { asked: true, completed: true } satisfies Partial<
   Record<keyof ChannelPayload<'channel_member_activity'>, true>
