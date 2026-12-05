@@ -3,8 +3,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSWindow, NSWindowButton};
@@ -16,9 +17,26 @@ use tauri::Manager;
 use crate::machine;
 use crate::update;
 
+static PORT_REQUESTED: AtomicBool = AtomicBool::new(false);
+static WINDOW_FOCUSED: AtomicBool = AtomicBool::new(false);
+
+fn startup_mark(phase: &str) {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    eprintln!("[startup] {ms} {phase}");
+}
+
 #[tauri::command]
-fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
-    state.wait().clone()
+async fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
+    if !PORT_REQUESTED.swap(true, Ordering::Relaxed) {
+        startup_mark("port_requested");
+    }
+    let cell = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cell.wait().clone())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn data_dir() -> std::path::PathBuf {
@@ -205,6 +223,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    startup_mark("rust_run");
     let context = tauri::generate_context!();
     let data_dir = data_dir();
     let secret_key = ensure_secret_key(&data_dir);
@@ -214,6 +233,7 @@ pub fn run() {
     let backend_for_exit = backend_process.clone();
 
     let child = spawn_backend(context.package_info(), &data_dir, &secret_key, port);
+    startup_mark("sidecar_spawned");
     *backend_process.lock().unwrap() = Some(child);
 
     // A setup panic aborts on macOS (raised in an extern "C" callback), so no unwinding cleanup runs.
@@ -229,12 +249,14 @@ pub fn run() {
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             if backend_ready(port) {
+                startup_mark("readyz_ok");
                 let _ = port_ref.set(Ok(port));
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         eprintln!("[backend] readyz timeout");
+        startup_mark("readyz_timeout");
         let _ = port_ref.set(Err(
             "Backend failed readiness checks within startup timeout".to_string(),
         ));
@@ -261,10 +283,18 @@ pub fn run() {
             update::update_install
         ])
         .on_window_event(|window, event| {
-            // Close = hide to tray; real exit is tray Quit (app.exit bypasses this).
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            match event {
+                // Close = hide to tray; real exit is tray Quit (app.exit bypasses this).
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                tauri::WindowEvent::Focused(true) => {
+                    if !WINDOW_FOCUSED.swap(true, Ordering::Relaxed) {
+                        startup_mark("window_focused");
+                    }
+                }
+                _ => {}
             }
         })
         .setup(move |app| {

@@ -26,6 +26,7 @@ import { AuthRoute } from '@/components/routes/AuthRoute/AuthRoute';
 import { setApiPort } from '@/lib/api';
 import { isTauri, invoke } from '@tauri-apps/api/core';
 import { isDesktopApp, isMobileApp } from '@/utils/platform';
+import { startupMark } from '@/utils/startupMark';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { authStorage } from '@/utils/storage';
 import { useNotificationPermissionPrompt } from '@/hooks/useNotificationPermissionPrompt';
@@ -37,9 +38,13 @@ import { DesktopDragRegion } from '@/components/layout/TitleBar/TitleBar';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary/ErrorBoundary';
 import styles from './App.module.scss';
 
-const HomePage = lazyNamed(() => import('@/pages/HomePage/HomePage'), 'HomePage');
-const ChatPage = lazyNamed(() => import('@/pages/ChatPage/ChatPage'), 'ChatPage');
-const ChannelPage = lazyNamed(() => import('@/pages/ChannelPage/ChannelPage'), 'ChannelPage');
+const importHomePage = () => import('@/pages/HomePage/HomePage');
+const importChatPage = () => import('@/pages/ChatPage/ChatPage');
+const importChannelPage = () => import('@/pages/ChannelPage/ChannelPage');
+
+const HomePage = lazyNamed(importHomePage, 'HomePage');
+const ChatPage = lazyNamed(importChatPage, 'ChatPage');
+const ChannelPage = lazyNamed(importChannelPage, 'ChannelPage');
 const InboxPage = lazyNamed(() => import('@/pages/InboxPage/InboxPage'), 'InboxPage');
 const LoginPage = lazyNamed(() => import('@/pages/LoginPage/LoginPage'), 'LoginPage');
 const SignupPage = lazyNamed(() => import('@/pages/SignupPage/SignupPage'), 'SignupPage');
@@ -56,6 +61,8 @@ const ResetPasswordPage = lazyNamed(
   'ResetPasswordPage',
 );
 const SettingsPage = lazyNamed(() => import('@/pages/SettingsPage/SettingsPage'), 'SettingsPage');
+
+let revealedOnMount = false;
 
 function RemoteMachineSync({ machineId }: { machineId: string }) {
   useRemoteMachineSync(machineId);
@@ -208,11 +215,18 @@ function AppContent() {
   );
 }
 
-// Window starts hidden (visible:false); call once the shell can talk to a backend.
+// Window starts hidden (visible:false); call once a first screen has committed.
 function revealAppWindow() {
   getCurrentWindow()
     .show()
     .catch((error) => console.error('Failed to reveal app window:', error));
+}
+
+function preloadStartupRoutes() {
+  importHomePage().catch(() => undefined);
+  const lastThreadKind = useUIStore.getState().lastThread?.kind;
+  if (lastThreadKind === 'chat') importChatPage().catch(() => undefined);
+  if (lastThreadKind === 'channel') importChannelPage().catch(() => undefined);
 }
 
 export default function App() {
@@ -278,20 +292,26 @@ export default function App() {
 
     if (!isDesktopApp()) return;
 
+    // LoadingScreen has committed here. StrictMode re-runs this effect: show once per page load.
+    if (!revealedOnMount) {
+      revealedOnMount = true;
+      revealAppWindow();
+    }
+    preloadStartupRoutes();
+
     let cancelled = false;
 
     invoke<number>('get_backend_port')
       .then((port) => {
         if (cancelled) return;
+        startupMark('fe_port_resolved');
         setApiPort(port);
         setShellReady(true);
-        revealAppWindow();
       })
       .catch((error) => {
         if (cancelled) return;
         console.error('Failed to resolve desktop backend port:', error);
         setDesktopError('Desktop backend failed to start. Restart Agentrove and try again.');
-        revealAppWindow();
       });
 
     return () => {
