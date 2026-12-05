@@ -7,7 +7,7 @@ import { Switch } from '@/components/ui/primitives/Switch/Switch';
 import { useMachineSettings } from '@/hooks/useMachineSettings';
 import { LOCAL_MACHINE_NAME } from '@/store/machineStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
-import type { NotifySetting, UserSettings } from '@/types/user.types';
+import type { NotifySetting, UserSettings, UserSettingsUpdate } from '@/types/user.types';
 import styles from './NotificationsSettingsTab.module.scss';
 
 const NOTIFY_SETTINGS: { key: NotifySetting; title: string; desc: string }[] = [
@@ -32,22 +32,17 @@ const NOTIFY_SETTINGS: { key: NotifySetting; title: string; desc: string }[] = [
 
 interface NotificationCardsProps {
   settings: UserSettings;
-  onNotificationsEnabledChange: (enabled: boolean) => void;
-  onNotifySettingChange: (setting: NotifySetting, enabled: boolean) => void;
+  persist: (update: UserSettingsUpdate) => void;
 }
 
-function NotificationCards({
-  settings,
-  onNotificationsEnabledChange,
-  onNotifySettingChange,
-}: NotificationCardsProps) {
+function NotificationCards({ settings, persist }: NotificationCardsProps) {
   return (
     <>
       <SectionCard title="Alerts">
         <SettingRow title="Notifications" desc="Notify when an agent needs you or finishes.">
           <Switch
             checked={settings.notifications_enabled}
-            onCheckedChange={onNotificationsEnabledChange}
+            onCheckedChange={(enabled) => persist({ notifications_enabled: enabled })}
             aria-label="Notifications"
           />
         </SettingRow>
@@ -59,7 +54,7 @@ function NotificationCards({
             <SettingRow key={key} title={title} desc={desc}>
               <Switch
                 checked={settings[key]}
-                onCheckedChange={(enabled) => onNotifySettingChange(key, enabled)}
+                onCheckedChange={(enabled) => persist({ [key]: enabled })}
                 aria-label={`Notify for ${title.toLowerCase()}`}
               />
             </SettingRow>
@@ -90,11 +85,7 @@ export function NotificationsSettingsTab() {
       )}
 
       {settings ? (
-        <NotificationCards
-          settings={settings}
-          onNotificationsEnabledChange={(enabled) => persist({ notifications_enabled: enabled })}
-          onNotifySettingChange={(setting, enabled) => persist({ [setting]: enabled })}
-        />
+        <NotificationCards settings={settings} persist={persist} />
       ) : (
         <RemoteSettingsPending load={load} />
       )}

@@ -58,11 +58,13 @@ afterEach(() => {
 });
 
 function renderTab() {
+  const queryClient = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <GeneralSettingsTab fields={[]} onDeleteAllChats={vi.fn()} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 describe('GeneralSettingsTab on the local machine', () => {
@@ -80,6 +82,23 @@ describe('GeneralSettingsTab on the local machine', () => {
         expected_version: LOCAL_VERSION,
       }),
     );
+  });
+
+  it('restores the saved value when the write fails', async () => {
+    getSettings.mockResolvedValue(settingsFor(true, LOCAL_VERSION));
+    const queryClient = renderTab();
+
+    const toggle = await screen.findByRole('switch', { name: 'Auto-steer queued messages' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    getSettings.mockRejectedValue(new Error('offline'));
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe('error'),
+    );
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 });
 

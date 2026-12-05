@@ -34,20 +34,36 @@ export function useMachineSettings() {
     machineOptions[0];
   const query = useSettingsQuery({ machineId: machine.id });
   const queryClient = useQueryClient();
-  const mutation = useUpdateSettingsMutation({
-    scope: { id: 'machine-settings' },
-    onError: (_error, variables) =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(variables.machineId) }),
-  });
+  const mutation = useUpdateSettingsMutation({ scope: { id: 'machine-settings' } });
 
   const persist = (update: UserSettingsUpdate) => {
+    const queryKey = queryKeys.machine.settings(machine.id);
+    const previous = queryClient.getQueryData<UserSettings>(queryKey);
     queryClient.setQueryData<UserSettings>(
-      queryKeys.machine.settings(machine.id),
+      queryKey,
       (current) => current && { ...current, ...update },
     );
     mutation.mutateAsync({ machineId: machine.id, update: () => update }).then(
       () => toast.success('Saved', { id: 'settings-saved' }),
-      () => toast.error('Failed to update settings'),
+      () => {
+        const fields = Object.keys(update) as (keyof UserSettingsUpdate & keyof UserSettings)[];
+        // Only keys still holding this write's value: a newer write to the same key keeps its own.
+        queryClient.setQueryData<UserSettings>(
+          queryKey,
+          (current) =>
+            current &&
+            previous && {
+              ...current,
+              ...Object.fromEntries(
+                fields
+                  .filter((field) => current[field] === update[field])
+                  .map((field) => [field, previous[field]]),
+              ),
+            },
+        );
+        void queryClient.invalidateQueries({ queryKey });
+        toast.error('Failed to update settings');
+      },
     );
   };
 

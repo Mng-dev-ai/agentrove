@@ -10,7 +10,7 @@ import {
 } from '@/components/settings/MachineSettings/MachineSettings';
 import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/SettingsCard';
 import type { ApiFieldKey, GeneralSecretFieldConfig } from '@/types/settings.types';
-import type { UserSettings } from '@/types/user.types';
+import type { UserSettings, UserSettingsUpdate } from '@/types/user.types';
 import { SecretInput } from '@/components/settings/inputs/SecretInput/SecretInput';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
@@ -18,22 +18,16 @@ import styles from './GeneralSettingsTab.module.scss';
 
 const AUTO_ARCHIVE_IDLE_DAYS = [7, 14, 30, 90];
 
-interface MachineSettingsHandlers {
-  onPersistSecret: (field: ApiFieldKey, value: string) => void;
-  onAutoSteerQueuedMessagesChange: (enabled: boolean) => void;
-  onTitleModelChange: (modelId: string) => void;
-  onAutoArchiveIdleDaysChange: (days: number | null) => void;
-}
-
 interface GeneralSettingsTabProps {
   fields: GeneralSecretFieldConfig[];
   onDeleteAllChats: () => void;
 }
 
-interface MachineSettingsCardsProps extends MachineSettingsHandlers {
+interface MachineSettingsCardsProps {
   machineId: string;
   fields: GeneralSecretFieldConfig[];
   settings: UserSettings;
+  persist: (update: UserSettingsUpdate) => void;
 }
 
 function SecretField({
@@ -65,15 +59,7 @@ function SecretField({
   );
 }
 
-function MachineSettingsCards({
-  machineId,
-  fields,
-  settings,
-  onPersistSecret,
-  onAutoSteerQueuedMessagesChange,
-  onTitleModelChange,
-  onAutoArchiveIdleDaysChange,
-}: MachineSettingsCardsProps) {
+function MachineSettingsCards({ machineId, fields, settings, persist }: MachineSettingsCardsProps) {
   const canAutoArchive = useMachineCapability(machineId, 'chat_auto_archive') === true;
   const autoArchiveIdleDays = settings.auto_archive_idle_days ?? null;
   // A value set through the API outside the presets still shows as itself
@@ -90,7 +76,7 @@ function MachineSettingsCards({
             key={`${machineId}:${field.key}`}
             field={field}
             savedValue={settings[field.key] ?? ''}
-            onPersist={onPersistSecret}
+            onPersist={(key, value) => persist({ [key]: value || null })}
           />
         ))}
       </SectionCard>
@@ -102,7 +88,7 @@ function MachineSettingsCards({
         >
           <Switch
             checked={settings.auto_steer_queued_messages}
-            onCheckedChange={onAutoSteerQueuedMessagesChange}
+            onCheckedChange={(enabled) => persist({ auto_steer_queued_messages: enabled })}
             aria-label="Auto-steer queued messages"
           />
         </SettingRow>
@@ -110,7 +96,7 @@ function MachineSettingsCards({
           <ModelSelector
             machineId={machineId}
             selectedModelId={settings.title_model_id}
-            onModelChange={onTitleModelChange}
+            onModelChange={(modelId) => persist({ title_model_id: modelId })}
             compact={false}
             dropdownAlign="right"
           />
@@ -124,7 +110,9 @@ function MachineSettingsCards({
               <Select
                 value={autoArchiveIdleDays ?? ''}
                 onChange={(e) =>
-                  onAutoArchiveIdleDaysChange(e.target.value ? Number(e.target.value) : null)
+                  persist({
+                    auto_archive_idle_days: e.target.value ? Number(e.target.value) : null,
+                  })
                 }
                 aria-label="Auto-archive idle chats"
                 className={styles['auto-archive-select-input']}
@@ -148,13 +136,6 @@ export function GeneralSettingsTab({ fields, onDeleteAllChats }: GeneralSettings
   const { machineOptions, machine, selectMachine, settings, load, persist } = useMachineSettings();
   const hasMachineSelector = machineOptions.length > 1;
 
-  const handlers: MachineSettingsHandlers = {
-    onPersistSecret: (field, value) => persist({ [field]: value || null }),
-    onAutoSteerQueuedMessagesChange: (enabled) => persist({ auto_steer_queued_messages: enabled }),
-    onTitleModelChange: (modelId) => persist({ title_model_id: modelId }),
-    onAutoArchiveIdleDaysChange: (days) => persist({ auto_archive_idle_days: days }),
-  };
-
   return (
     <div className={styles.general}>
       <h2 className={styles['page-title']}>General</h2>
@@ -168,7 +149,7 @@ export function GeneralSettingsTab({ fields, onDeleteAllChats }: GeneralSettings
           machineId={machine.id}
           fields={fields}
           settings={settings}
-          {...handlers}
+          persist={persist}
         />
       ) : (
         <RemoteSettingsPending load={load} />
