@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -51,6 +52,16 @@ from tests.helpers import (
 
 
 pytestmark = pytest.mark.anyio
+
+MACHINE_CAPABILITIES: list[str] = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "src"
+        / "test"
+        / "machineCapabilities.json"
+    ).read_text()
+)
 
 
 def extract_html_body(message: MIMEMultipart) -> str:
@@ -1341,15 +1352,8 @@ async def test_instance_advertises_machine_capabilities(client: AsyncClient) -> 
     response = await client.get("/api/v1/instance")
 
     assert response.status_code == 200, response.text
-    assert response.json()["capabilities"] == [
-        "workspace_browser",
-        "channel_member_turn",
-        "automation_run_once",
-        "automation_targets",
-        "chat_archive",
-        "chat_auto_archive",
-        "provider_toggles",
-    ]
+    assert response.json()["capabilities"] == MACHINE_CAPABILITIES
+    assert len(set(MACHINE_CAPABILITIES)) == len(MACHINE_CAPABILITIES)
 
 
 async def test_pairing_rejects_expired_secret(
