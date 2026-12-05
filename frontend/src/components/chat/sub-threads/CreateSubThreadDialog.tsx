@@ -35,6 +35,7 @@ import {
   DEFAULT_PERMISSION_MODE,
 } from '@/store/chatSettingsStore';
 import { useAuthStore } from '@/store/authStore';
+import { useChatMachineId } from '@/store/machineOrigin';
 import type { Chat } from '@/types/chat.types';
 import type { SlashCommand } from '@/types/ui.types';
 import styles from './CreateSubThreadDialog.module.scss';
@@ -47,7 +48,8 @@ interface CreateSubThreadDialogProps {
 export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDialogProps) {
   const navigate = useNavigate();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const { data: models = [] } = useModelsQuery({ enabled: isAuthenticated });
+  const machineId = useChatMachineId(parentChat.id);
+  const { data: models = [] } = useModelsQuery({ enabled: isAuthenticated, machineId });
   // A sub-thread runs on the parent's instance — offer that instance's personas.
   const { data: settings } = useSettingsForChatQuery(parentChat.id, isAuthenticated);
   const personas = settings?.personas ?? [];
@@ -173,6 +175,7 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
             <ModelSelector
               selectedModelId={selectedModelId}
               onModelChange={setSelectedModelId}
+              machineId={machineId}
               // Persona, the mode row and the message below always leave this much room above the footer
               dropdownMaxHeight="var(--space-72)"
               dropdownPosition="auto"
