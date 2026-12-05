@@ -177,10 +177,6 @@ export function SettingsPage() {
     [instantUpdateMutation, buildChangedPayload],
   );
 
-  const [revealedFields, setRevealedFields] = useState<Record<ApiFieldKey, boolean>>({
-    github_personal_access_token: false,
-  });
-
   // persistSettings already surfaces failures via toast, so swallow the rejection here.
   const handlePersistSecret = (field: ApiFieldKey, value: string) => {
     void persistSettings((prev) => ({ ...prev, [field]: value || null })).catch(() => undefined);
@@ -190,10 +186,6 @@ export function SettingsPage() {
     void persistSettings((prev) => ({ ...prev, custom_instructions: value || null })).catch(
       () => undefined,
     );
-  };
-
-  const toggleFieldVisibility = (field: ApiFieldKey) => {
-    setRevealedFields((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
   const handleDeleteAllChats = () => {
@@ -296,9 +288,7 @@ export function SettingsPage() {
                           <GeneralSettingsTab
                             fields={generalSecretFields}
                             settings={localSettings}
-                            revealedFields={revealedFields}
                             onPersistSecret={handlePersistSecret}
-                            onToggleVisibility={toggleFieldVisibility}
                             onDeleteAllChats={handleDeleteAllChats}
                             onAutoSteerQueuedMessagesChange={handleAutoSteerQueuedMessagesChange}
                             onTitleModelChange={handleTitleModelChange}
