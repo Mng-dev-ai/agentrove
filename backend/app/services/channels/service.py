@@ -46,7 +46,8 @@ from app.services.channels.state import ChannelState
 from app.services.git import GitService
 from app.services.queue import ChannelQueueService
 from app.services.storage import StorageService
-from app.services.chat import SEARCH_MAX_ROWS, ChatService
+from app.services.chat import ChatService
+from app.services.chat_search import SEARCH_MAX_ROWS, build_snippet, group_search_rows
 from app.services.chat_events import ChatEventPublisher
 from app.services.db import BaseDbService
 from app.services.message import MessageService
@@ -131,7 +132,7 @@ class ChannelService(BaseDbService[Channel]):
                 stmt = stmt.where(Channel.workspace_id == workspace_id)
             rows = (await db.execute(stmt)).all()
 
-        groups, truncated = ChatService.group_search_rows(
+        groups, truncated = group_search_rows(
             rows, "channel_id", limit, per_channel_limit
         )
         query_lower = query.lower()
@@ -147,9 +148,7 @@ class ChannelService(BaseDbService[Channel]):
                 match_count=match_count,
             )
             for row in matches:
-                before, match_text, after = ChatService.build_snippet(
-                    row.content, query_lower
-                )
+                before, match_text, after = build_snippet(row.content, query_lower)
                 result.matches.append(
                     ChannelSearchMatch(
                         message_id=row.id,
