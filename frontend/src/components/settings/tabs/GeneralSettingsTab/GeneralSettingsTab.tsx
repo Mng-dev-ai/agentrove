@@ -1,29 +1,19 @@
-import { useMemo, useState } from 'react';
-import toast from 'react-hot-toast';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useDraftField } from '@/hooks/useDraftField';
+import { useMachineSettings } from '@/hooks/useMachineSettings';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { Label } from '@/components/ui/primitives/Label/Label';
 import { Select } from '@/components/ui/primitives/Select/Select';
-import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
-import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
+import {
+  MachineSelect,
+  RemoteSettingsPending,
+} from '@/components/settings/MachineSettings/MachineSettings';
 import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/SettingsCard';
 import type { ApiFieldKey, GeneralSecretFieldConfig } from '@/types/settings.types';
-import type { UserSettings, UserSettingsUpdate } from '@/types/user.types';
+import type { UserSettings } from '@/types/user.types';
 import { SecretInput } from '@/components/settings/inputs/SecretInput/SecretInput';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
-import { useDefaultMachineId } from '@/hooks/useMachineFilter';
-import { listLoadState } from '@/hooks/queries/listLoad';
-import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
-import { useSettingsQuery, useUpdateSettingsMutation } from '@/hooks/queries/useSettingsQueries';
-import {
-  LOCAL_MACHINE_NAME,
-  useMachineStore,
-  useOnlineRemoteMachineIds,
-} from '@/store/machineStore';
-import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import styles from './GeneralSettingsTab.module.scss';
 
 const AUTO_ARCHIVE_IDLE_DAYS = [7, 14, 30, 90];
@@ -161,46 +151,16 @@ export function GeneralSettingsTab({
   onDeleteAllChats,
   ...localHandlers
 }: GeneralSettingsTabProps) {
-  const remoteIds = useOnlineRemoteMachineIds();
-  const machines = useMachineStore((state) => state.machines);
-  const machineOptions = useMemo(
-    () => [
-      { id: LOCAL_MACHINE_ID, name: LOCAL_MACHINE_NAME },
-      ...remoteIds.map((id) => ({
-        id,
-        name: machines.find((machine) => machine.id === id)?.name ?? 'Machine',
-      })),
-    ],
-    [remoteIds, machines],
-  );
-  const defaultId = useDefaultMachineId(machineOptions) ?? LOCAL_MACHINE_ID;
-  const [selectedId, setSelectedId] = useState<string>();
-  const machineId =
-    selectedId && machineOptions.some((machine) => machine.id === selectedId)
-      ? selectedId
-      : defaultId;
-  const isRemote = machineId !== LOCAL_MACHINE_ID;
+  const {
+    machineOptions,
+    machine,
+    selectMachine,
+    isRemote,
+    remoteSettings,
+    remoteLoad,
+    persistRemote,
+  } = useMachineSettings();
   const hasMachineSelector = machineOptions.length > 1;
-
-  const remoteQuery = useSettingsQuery({ machineId, enabled: isRemote });
-  const remoteLoad = listLoadState([remoteQuery]);
-  const queryClient = useQueryClient();
-  const remoteMutation = useUpdateSettingsMutation({
-    scope: { id: 'machine-general-settings' },
-    onError: (_error, variables) =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(variables.machineId) }),
-  });
-
-  const persistRemote = (update: UserSettingsUpdate) => {
-    queryClient.setQueryData<UserSettings>(
-      queryKeys.machine.settings(machineId),
-      (current) => current && { ...current, ...update },
-    );
-    remoteMutation.mutateAsync({ machineId, update: () => update }).then(
-      () => toast.success('Saved', { id: 'settings-saved' }),
-      () => toast.error('Failed to update settings'),
-    );
-  };
 
   const remoteHandlers: MachineSettingsHandlers = {
     onPersistSecret: (field, value) => persistRemote({ [field]: value || null }),
@@ -215,43 +175,25 @@ export function GeneralSettingsTab({
       <h2 className={styles['page-title']}>General</h2>
 
       {hasMachineSelector && (
-        <div>
-          <Label className={styles.label}>Machine</Label>
-          <Select
-            value={machineId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            className={styles['machine-select']}
-            aria-label="Machine"
-          >
-            {machineOptions.map((machine) => (
-              <option key={machine.id} value={machine.id}>
-                {machine.name}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MachineSelect options={machineOptions} value={machine.id} onChange={selectMachine} />
       )}
 
       {!isRemote ? (
         <MachineSettingsCards
-          machineId={machineId}
+          machineId={machine.id}
           fields={fields}
           settings={settings}
           {...localHandlers}
         />
-      ) : remoteQuery.data ? (
+      ) : remoteSettings ? (
         <MachineSettingsCards
-          machineId={machineId}
+          machineId={machine.id}
           fields={fields}
-          settings={remoteQuery.data}
+          settings={remoteSettings}
           {...remoteHandlers}
         />
-      ) : remoteLoad.loadFailed ? (
-        <LoadErrorState variant="inline" message="Couldn't load settings" load={remoteLoad} />
       ) : (
-        <div className={styles.loading}>
-          <Spinner size="md" />
-        </div>
+        <RemoteSettingsPending load={remoteLoad} />
       )}
 
       <SectionCard title="Data Management">

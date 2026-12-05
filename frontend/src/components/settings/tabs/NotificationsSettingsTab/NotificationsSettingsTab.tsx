@@ -1,5 +1,11 @@
+import {
+  MachineSelect,
+  RemoteSettingsPending,
+} from '@/components/settings/MachineSettings/MachineSettings';
 import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/SettingsCard';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
+import { useMachineSettings } from '@/hooks/useMachineSettings';
+import { LOCAL_MACHINE_NAME } from '@/store/machineStore';
 import type { NotifySetting, UserSettings } from '@/types/user.types';
 import styles from './NotificationsSettingsTab.module.scss';
 
@@ -29,15 +35,13 @@ interface NotificationsSettingsTabProps {
   onNotifySettingChange: (setting: NotifySetting, enabled: boolean) => void;
 }
 
-export function NotificationsSettingsTab({
+function NotificationCards({
   settings,
   onNotificationsEnabledChange,
   onNotifySettingChange,
 }: NotificationsSettingsTabProps) {
   return (
-    <div className={styles.notifications}>
-      <h2 className={styles['page-title']}>Notifications</h2>
-
+    <>
       <SectionCard title="Alerts">
         <SettingRow title="Notifications" desc="Notify when an agent needs you or finishes.">
           <Switch
@@ -60,6 +64,50 @@ export function NotificationsSettingsTab({
             </SettingRow>
           ))}
         </SectionCard>
+      )}
+    </>
+  );
+}
+
+export function NotificationsSettingsTab(props: NotificationsSettingsTabProps) {
+  const {
+    machineOptions,
+    machine,
+    selectMachine,
+    isRemote,
+    remoteSettings,
+    remoteLoad,
+    persistRemote,
+  } = useMachineSettings();
+
+  return (
+    <div className={styles.notifications}>
+      <h2 className={styles['page-title']}>Notifications</h2>
+
+      {machineOptions.length > 1 && (
+        <div>
+          <MachineSelect options={machineOptions} value={machine.id} onChange={selectMachine} />
+          {isRemote && (
+            <p className={styles.description}>
+              These settings apply to devices signed in to {machine.name} directly. Notifications in
+              this app follow {LOCAL_MACHINE_NAME}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {!isRemote ? (
+        <NotificationCards {...props} />
+      ) : remoteSettings ? (
+        <NotificationCards
+          settings={remoteSettings}
+          onNotificationsEnabledChange={(enabled) =>
+            persistRemote({ notifications_enabled: enabled })
+          }
+          onNotifySettingChange={(setting, enabled) => persistRemote({ [setting]: enabled })}
+        />
+      ) : (
+        <RemoteSettingsPending load={remoteLoad} />
       )}
     </div>
   );
