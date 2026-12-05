@@ -482,11 +482,23 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:opencode/subq-savant-1.4-free": ModelInfo(
+        "SubQ Savant 1.4 Free (OpenCode)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:opencode/tidepool-alpha-free": ModelInfo(
         "Tidepool Alpha Free (OpenCode)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:opencode/tinsel-alpha-free": ModelInfo(
+        "Tinsel Alpha Free (OpenCode)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("max",),
     ),
     "opencode:opencode-go/beam-contributor": ModelInfo(
         "Beam Contributor (Opencode Go)",
@@ -2613,6 +2625,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
+    "opencode:openrouter/deepseek/deepseek-v4.1-flash-1017:tee": ModelInfo(
+        "DeepSeek V4.1 Flash 1017 (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
     "opencode:openrouter/elorian/glimpse": ModelInfo(
         "Glimpse (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
@@ -2933,6 +2951,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/minimax/minimax-m4": ModelInfo(
+        "MiniMax-M4 (Openrouter)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/mistralai/codestral-2508": ModelInfo(
         "Codestral 25.08 (Openrouter)", AgentKind.OPENCODE, 256_000
     ),
@@ -3051,7 +3075,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("none", "medium", "high"),
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-lightning": ModelInfo(
-        "Nemotron 3.5 Lightning 30B A3B (Openrouter)", AgentKind.OPENCODE, 1_048_576
+        "Nemotron 3.5 Lightning 30B A3B (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-lightning:free": ModelInfo(
         "Nemotron 3.5 Lightning (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
@@ -3373,6 +3397,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/particle-ai/particle-1:free": ModelInfo(
+        "Particle-1 (free) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/perceptron/perceptron-mk1": ModelInfo(
         "Perceptron Mk1 (Openrouter)", AgentKind.OPENCODE, 32_768, legacy=True
     ),
@@ -3535,6 +3565,12 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/qwen/qwen3.8-omni-flash": ModelInfo(
         "Qwen3.8 Omni Flash (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
+    "opencode:openrouter/qwen/qwen4-35b-a3b": ModelInfo(
+        "Qwen4 35B-A3B (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "xhigh"),
+    ),
     "opencode:openrouter/qwen/qwen4-max": ModelInfo(
         "Qwen4 Max (Openrouter)",
         AgentKind.OPENCODE,
@@ -3547,8 +3583,8 @@ MODELS: dict[str, ModelInfo] = {
         262_144,
         effort_levels=("none", "low", "medium", "xhigh"),
     ),
-    "opencode:openrouter/recursive/flint-v1.0:free": ModelInfo(
-        "Flint (free) (Openrouter)", AgentKind.OPENCODE, 262_144
+    "opencode:openrouter/recursive/flint-v1.1:free": ModelInfo(
+        "Flint 1.1 (free) (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/reflection/beam-1.0-501b-a23b": ModelInfo(
         "Beam 1.0 501B A23B (Openrouter)",
@@ -3569,7 +3605,7 @@ MODELS: dict[str, ModelInfo] = {
         "Relace Search (Openrouter)", AgentKind.OPENCODE, 256_000
     ),
     "opencode:openrouter/ricursiveai/ripple-65b-preview": ModelInfo(
-        "Ripple 65B Preview (Openrouter)", AgentKind.OPENCODE, 1_048_576
+        "Ripple 65B Preview (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
     "opencode:openrouter/sakana/fugu-max": ModelInfo(
         "Fugu Max (Openrouter)",
@@ -3613,14 +3649,8 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/stepfun/step-5": ModelInfo(
         "Step 5 (Openrouter)",
         AgentKind.OPENCODE,
-        1_000_000,
+        1_048_576,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
-    ),
-    "opencode:openrouter/stepfun/step-5-preview": ModelInfo(
-        "Step 5 Preview (Openrouter)",
-        AgentKind.OPENCODE,
-        262_144,
-        effort_levels=("low", "medium", "high"),
     ),
     "opencode:openrouter/tencent/hy-mt2-1.8b": ModelInfo(
         "Hy-MT2-1.8B (Openrouter)", AgentKind.OPENCODE, 8192
@@ -3693,7 +3723,7 @@ MODELS: dict[str, ModelInfo] = {
         "ReMM SLERP 13B (Openrouter)", AgentKind.OPENCODE, 6144
     ),
     "opencode:openrouter/upstage/solar-mini-4-5": ModelInfo(
-        "Solar Mini 4.5 (Preview) (Openrouter)",
+        "Solar Mini 4.5 (Openrouter)",
         AgentKind.OPENCODE,
         524_288,
         effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
@@ -3804,6 +3834,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
+    "opencode:openrouter/z-ai/glm-5.3-flash:tee": ModelInfo(
+        "GLM 5.3 Flash (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:openrouter/z-ai/glm-5.3-flashx": ModelInfo(
         "GLM-5.3-FlashX (Openrouter)",
         AgentKind.OPENCODE,
@@ -3857,6 +3893,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/~deepseek/deepseek-flash-latest": ModelInfo(
         "DeepSeek Flash Latest (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
+    "opencode:openrouter/~deepseek/deepseek-flash-latest:tee": ModelInfo(
+        "DeepSeek Flash Latest (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
@@ -3953,6 +3995,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/~z-ai/glm-flash-latest": ModelInfo(
         "GLM Flash Latest (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:openrouter/~z-ai/glm-flash-latest:tee": ModelInfo(
+        "GLM Flash Latest (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("low", "high", "max"),
