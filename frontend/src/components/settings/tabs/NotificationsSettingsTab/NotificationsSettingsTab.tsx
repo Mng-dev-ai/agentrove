@@ -6,6 +6,7 @@ import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/Sett
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
 import { useMachineSettings } from '@/hooks/useMachineSettings';
 import { LOCAL_MACHINE_NAME } from '@/store/machineStore';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { NotifySetting, UserSettings } from '@/types/user.types';
 import styles from './NotificationsSettingsTab.module.scss';
 
@@ -29,7 +30,7 @@ const NOTIFY_SETTINGS: { key: NotifySetting; title: string; desc: string }[] = [
   },
 ];
 
-interface NotificationsSettingsTabProps {
+interface NotificationCardsProps {
   settings: UserSettings;
   onNotificationsEnabledChange: (enabled: boolean) => void;
   onNotifySettingChange: (setting: NotifySetting, enabled: boolean) => void;
@@ -39,7 +40,7 @@ function NotificationCards({
   settings,
   onNotificationsEnabledChange,
   onNotifySettingChange,
-}: NotificationsSettingsTabProps) {
+}: NotificationCardsProps) {
   return (
     <>
       <SectionCard title="Alerts">
@@ -69,16 +70,8 @@ function NotificationCards({
   );
 }
 
-export function NotificationsSettingsTab(props: NotificationsSettingsTabProps) {
-  const {
-    machineOptions,
-    machine,
-    selectMachine,
-    isRemote,
-    remoteSettings,
-    remoteLoad,
-    persistRemote,
-  } = useMachineSettings();
+export function NotificationsSettingsTab() {
+  const { machineOptions, machine, selectMachine, settings, load, persist } = useMachineSettings();
 
   return (
     <div className={styles.notifications}>
@@ -87,7 +80,7 @@ export function NotificationsSettingsTab(props: NotificationsSettingsTabProps) {
       {machineOptions.length > 1 && (
         <div>
           <MachineSelect options={machineOptions} value={machine.id} onChange={selectMachine} />
-          {isRemote && (
+          {machine.id !== LOCAL_MACHINE_ID && (
             <p className={styles.description}>
               These settings apply to devices signed in to {machine.name} directly. Notifications in
               this app follow {LOCAL_MACHINE_NAME}.
@@ -96,18 +89,14 @@ export function NotificationsSettingsTab(props: NotificationsSettingsTabProps) {
         </div>
       )}
 
-      {!isRemote ? (
-        <NotificationCards {...props} />
-      ) : remoteSettings ? (
+      {settings ? (
         <NotificationCards
-          settings={remoteSettings}
-          onNotificationsEnabledChange={(enabled) =>
-            persistRemote({ notifications_enabled: enabled })
-          }
-          onNotifySettingChange={(setting, enabled) => persistRemote({ [setting]: enabled })}
+          settings={settings}
+          onNotificationsEnabledChange={(enabled) => persist({ notifications_enabled: enabled })}
+          onNotifySettingChange={(setting, enabled) => persist({ [setting]: enabled })}
         />
       ) : (
-        <RemoteSettingsPending load={remoteLoad} />
+        <RemoteSettingsPending load={load} />
       )}
     </div>
   );

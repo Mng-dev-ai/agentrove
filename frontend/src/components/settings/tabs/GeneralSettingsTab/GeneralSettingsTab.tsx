@@ -25,9 +25,8 @@ interface MachineSettingsHandlers {
   onAutoArchiveIdleDaysChange: (days: number | null) => void;
 }
 
-interface GeneralSettingsTabProps extends MachineSettingsHandlers {
+interface GeneralSettingsTabProps {
   fields: GeneralSecretFieldConfig[];
-  settings: UserSettings;
   onDeleteAllChats: () => void;
 }
 
@@ -145,29 +144,15 @@ function MachineSettingsCards({
   );
 }
 
-export function GeneralSettingsTab({
-  fields,
-  settings,
-  onDeleteAllChats,
-  ...localHandlers
-}: GeneralSettingsTabProps) {
-  const {
-    machineOptions,
-    machine,
-    selectMachine,
-    isRemote,
-    remoteSettings,
-    remoteLoad,
-    persistRemote,
-  } = useMachineSettings();
+export function GeneralSettingsTab({ fields, onDeleteAllChats }: GeneralSettingsTabProps) {
+  const { machineOptions, machine, selectMachine, settings, load, persist } = useMachineSettings();
   const hasMachineSelector = machineOptions.length > 1;
 
-  const remoteHandlers: MachineSettingsHandlers = {
-    onPersistSecret: (field, value) => persistRemote({ [field]: value || null }),
-    onAutoSteerQueuedMessagesChange: (enabled) =>
-      persistRemote({ auto_steer_queued_messages: enabled }),
-    onTitleModelChange: (modelId) => persistRemote({ title_model_id: modelId }),
-    onAutoArchiveIdleDaysChange: (days) => persistRemote({ auto_archive_idle_days: days }),
+  const handlers: MachineSettingsHandlers = {
+    onPersistSecret: (field, value) => persist({ [field]: value || null }),
+    onAutoSteerQueuedMessagesChange: (enabled) => persist({ auto_steer_queued_messages: enabled }),
+    onTitleModelChange: (modelId) => persist({ title_model_id: modelId }),
+    onAutoArchiveIdleDaysChange: (days) => persist({ auto_archive_idle_days: days }),
   };
 
   return (
@@ -178,22 +163,15 @@ export function GeneralSettingsTab({
         <MachineSelect options={machineOptions} value={machine.id} onChange={selectMachine} />
       )}
 
-      {!isRemote ? (
+      {settings ? (
         <MachineSettingsCards
           machineId={machine.id}
           fields={fields}
           settings={settings}
-          {...localHandlers}
-        />
-      ) : remoteSettings ? (
-        <MachineSettingsCards
-          machineId={machine.id}
-          fields={fields}
-          settings={remoteSettings}
-          {...remoteHandlers}
+          {...handlers}
         />
       ) : (
-        <RemoteSettingsPending load={remoteLoad} />
+        <RemoteSettingsPending load={load} />
       )}
 
       <SectionCard title="Data Management">

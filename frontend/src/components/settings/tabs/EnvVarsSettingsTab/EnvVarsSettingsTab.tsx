@@ -3,7 +3,6 @@ import { Key, Server } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { ListManagementTab } from '@/components/ui/ListManagementTab/ListManagementTab';
-import { useSettingsContext } from '@/hooks/useSettingsContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import {
   type MachineSettingsItem,
@@ -51,17 +50,16 @@ function deleteEnvVar(envVars: CustomEnvVar[], key: string) {
 }
 
 export function EnvVarsSettingsTab() {
-  const { persistSettings } = useSettingsContext();
   const {
     machineOptions,
     machineName,
     machineId: machineFilter,
     filter,
     items,
-    load: remoteLoad,
+    load,
   } = useMachinesSettingsList('custom_env_vars', 'No environment variables match these filters');
   const queryClient = useQueryClient();
-  const remoteMutation = useUpdateSettingsMutation({
+  const mutation = useUpdateSettingsMutation({
     scope: { id: 'machine-env-vars' },
     onError: (_error, { machineId }) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(machineId) }),
@@ -91,15 +89,8 @@ export function EnvVarsSettingsTab() {
     update: (envVars: CustomEnvVar[]) => CustomEnvVar[] | null,
     errorMessage: string,
   ) => {
-    if (machineId === LOCAL_MACHINE_ID) {
-      await persistSettings(
-        (prev) => ({ ...prev, custom_env_vars: update(prev.custom_env_vars ?? []) }),
-        { errorMessage, versioned: true },
-      );
-      return;
-    }
     try {
-      await remoteMutation.mutateAsync({
+      await mutation.mutateAsync({
         machineId,
         update: (settings) => ({ custom_env_vars: update(settings.custom_env_vars ?? []) }),
       });
@@ -155,7 +146,7 @@ export function EnvVarsSettingsTab() {
         title="Environment Variables"
         description="Configure environment variables that will be available in every sandbox on the machine they are saved to. Perfect for API keys like OPENAI_API_KEY, GEMINI_API_KEY, etc."
         items={items}
-        loadError={{ message: "Couldn't load environment variables", load: remoteLoad }}
+        loadError={{ message: "Couldn't load environment variables", load }}
         emptyIcon={Key}
         emptyText="No custom environment variables configured yet"
         addButtonText="Add Variable"
@@ -192,7 +183,7 @@ export function EnvVarsSettingsTab() {
             envVar={form}
             machineOptions={machineOptions}
             error={formError}
-            isSaving={remoteMutation.isPending}
+            isSaving={mutation.isPending}
             onClose={() => setIsDialogOpen(false)}
             onSubmit={() => void handleSave()}
             onEnvVarChange={handleFormChange}

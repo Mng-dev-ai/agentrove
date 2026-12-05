@@ -21,7 +21,9 @@ const settingsFor = (notificationsEnabled: boolean) =>
 vi.mock('@/services/settingsService', () => ({ settingsService: { getSettings, updateSettings } }));
 
 beforeEach(() => {
-  getSettings.mockResolvedValue(settingsFor(true));
+  getSettings.mockImplementation((machineId: string) =>
+    Promise.resolve(settingsFor(machineId !== LOCAL_MACHINE_ID)),
+  );
   updateSettings.mockImplementation((_machineId: string, data: UserSettingsUpdate) =>
     Promise.resolve({ ...settingsFor(true), ...data }),
   );
@@ -38,14 +40,9 @@ afterEach(() => {
 
 describe('NotificationsSettingsTab on a remote machine', () => {
   it('shows and saves the remote machine settings, not the local ones', async () => {
-    const onNotificationsEnabledChange = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <NotificationsSettingsTab
-          settings={settingsFor(false)}
-          onNotificationsEnabledChange={onNotificationsEnabledChange}
-          onNotifySettingChange={vi.fn()}
-        />
+        <NotificationsSettingsTab />
       </QueryClientProvider>,
     );
 
@@ -65,6 +62,5 @@ describe('NotificationsSettingsTab on a remote machine', () => {
       ),
     );
     expect(updateSettings).not.toHaveBeenCalledWith(LOCAL_MACHINE_ID, expect.anything());
-    expect(onNotificationsEnabledChange).not.toHaveBeenCalled();
   });
 });

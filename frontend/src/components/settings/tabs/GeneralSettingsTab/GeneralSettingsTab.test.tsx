@@ -15,12 +15,14 @@ const { getSettings, updateSettings } = vi.hoisted(() => ({
   updateSettings: vi.fn(),
 }));
 
-const settingsFor = (autoSteer: boolean) =>
+const LOCAL_VERSION = 7;
+
+const settingsFor = (autoSteer: boolean, settingsVersion = 1) =>
   ({
     github_personal_access_token: null,
     auto_steer_queued_messages: autoSteer,
     title_model_id: 'sonnet',
-    settings_version: 1,
+    settings_version: settingsVersion,
   }) as UserSettings;
 
 vi.mock('@/services/settingsService', () => ({ settingsService: { getSettings, updateSettings } }));
@@ -36,7 +38,11 @@ vi.mock('@/services/modelService', () => ({
 }));
 
 beforeEach(() => {
-  getSettings.mockResolvedValue(settingsFor(true));
+  getSettings.mockImplementation((machineId: string) =>
+    Promise.resolve(
+      machineId === LOCAL_MACHINE_ID ? settingsFor(false, LOCAL_VERSION) : settingsFor(true),
+    ),
+  );
   updateSettings.mockImplementation((_machineId: string, data: UserSettingsUpdate) =>
     Promise.resolve({ ...settingsFor(true), ...data }),
   );
@@ -51,22 +57,35 @@ afterEach(() => {
   useMachineStore.setState({ machines: [], connections: {} });
 });
 
+function renderTab() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GeneralSettingsTab fields={[]} onDeleteAllChats={vi.fn()} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('GeneralSettingsTab on the local machine', () => {
+  it('sends the local settings version with a toggle write', async () => {
+    renderTab();
+
+    const toggle = await screen.findByRole('switch', { name: 'Auto-steer queued messages' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(LOCAL_MACHINE_ID, {
+        auto_steer_queued_messages: true,
+        expected_version: LOCAL_VERSION,
+      }),
+    );
+  });
+});
+
 describe('GeneralSettingsTab on a remote machine', () => {
   it('shows and saves the remote machine settings, not the local ones', async () => {
-    const onAutoSteerQueuedMessagesChange = vi.fn();
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <GeneralSettingsTab
-          fields={[]}
-          settings={settingsFor(false)}
-          onPersistSecret={vi.fn()}
-          onDeleteAllChats={vi.fn()}
-          onAutoSteerQueuedMessagesChange={onAutoSteerQueuedMessagesChange}
-          onTitleModelChange={vi.fn()}
-          onAutoArchiveIdleDaysChange={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
+    renderTab();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Machine' }), {
       target: { value: REMOTE_ID },
@@ -84,6 +103,5 @@ describe('GeneralSettingsTab on a remote machine', () => {
       ),
     );
     expect(updateSettings).not.toHaveBeenCalledWith(LOCAL_MACHINE_ID, expect.anything());
-    expect(onAutoSteerQueuedMessagesChange).not.toHaveBeenCalled();
   });
 });

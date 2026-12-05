@@ -7,7 +7,6 @@ import { listLoadState } from '@/hooks/queries/listLoad';
 import { settingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { workspacesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { useMachineFilter } from '@/hooks/useMachineFilter';
-import { useSettingsContext } from '@/hooks/useSettingsContext';
 import {
   LOCAL_MACHINE_NAME,
   useMachineOnline,
@@ -53,7 +52,6 @@ export interface MachineSettingsItem<T> {
 }
 
 export const useMachinesSettingsList = <K extends SettingsListKey>(key: K, emptyText: string) => {
-  const { localSettings } = useSettingsContext();
   const remoteIds = useOnlineRemoteMachineIds();
   const machines = useMachineStore((state) => state.machines);
   const machineNames = useMemo(
@@ -68,29 +66,25 @@ export const useMachinesSettingsList = <K extends SettingsListKey>(key: K, empty
     [remoteIds, machineNames],
   );
   const { machineId, filter } = useMachineFilter(machineOptions, emptyText);
-  const localEntries: SettingsListEntry<K>[] | null = localSettings[key];
+  const machineIds = useMemo(() => machineOptions.map((option) => option.id), [machineOptions]);
   const combine = useCallback(
     (results: UseQueryResult<UserSettings>[]) => {
-      const shown = remoteIds
+      const shown = machineIds
         .map((id, index) => ({ id, result: results[index] }))
         .filter(({ id }) => !machineId || id === machineId);
       const load = listLoadState(shown.map(({ result }) => result));
       if (shown.some(({ result }) => result.isLoading)) return { items: null, load };
-      const local = !machineId || machineId === LOCAL_MACHINE_ID ? (localEntries ?? []) : [];
       return {
-        items: [
-          ...local.map((entry) => ({ entry, machineId: LOCAL_MACHINE_ID })),
-          ...shown.flatMap(({ id, result }) => {
-            const entries: SettingsListEntry<K>[] = result.data?.[key] ?? [];
-            return entries.map((entry) => ({ entry, machineId: id }));
-          }),
-        ],
+        items: shown.flatMap(({ id, result }) => {
+          const entries: SettingsListEntry<K>[] = result.data?.[key] ?? [];
+          return entries.map((entry) => ({ entry, machineId: id }));
+        }),
         load,
       };
     },
-    [remoteIds, key, machineId, localEntries],
+    [machineIds, key, machineId],
   );
-  const { items, load } = useQueries({ queries: remoteIds.map(settingsQuery), combine });
+  const { items, load } = useQueries({ queries: machineIds.map(settingsQuery), combine });
   const machineName = (id: string) => machineNames.get(id) ?? 'Machine';
   return { machineOptions, machineName, machineId, filter, items, load };
 };

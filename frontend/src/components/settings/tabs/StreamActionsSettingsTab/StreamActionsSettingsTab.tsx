@@ -4,7 +4,6 @@ import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { ListManagementTab } from '@/components/ui/ListManagementTab/ListManagementTab';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
-import { useSettingsContext } from '@/hooks/useSettingsContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import {
   type MachineSettingsItem,
@@ -54,17 +53,16 @@ function toggleAction(actions: StreamAction[], label: string, enabled: boolean) 
 }
 
 export function StreamActionsSettingsTab() {
-  const { localSettings, persistSettings } = useSettingsContext();
   const {
     machineOptions,
     machineName,
     machineId: machineFilter,
     filter,
     items,
-    load: remoteLoad,
+    load,
   } = useMachinesSettingsList('stream_actions', 'No stream actions match these filters');
   const queryClient = useQueryClient();
-  const remoteMutation = useUpdateSettingsMutation({
+  const mutation = useUpdateSettingsMutation({
     scope: { id: 'machine-stream-actions' },
     onError: (_error, { machineId }) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(machineId) }),
@@ -74,12 +72,11 @@ export function StreamActionsSettingsTab() {
   const [editingItem, setEditingItem] = useState<MachineStreamAction | null>(null);
   const [form, setForm] = useState<StreamActionForm>(() => createDefaultForm(LOCAL_MACHINE_ID));
   const [formError, setFormError] = useState<string | null>(null);
-  const isRemoteForm = form.machineId !== LOCAL_MACHINE_ID;
-  const { data: remoteFormSettings } = useSettingsQuery({
+  const { data: formSettings } = useSettingsQuery({
     machineId: form.machineId,
-    enabled: isDialogOpen && isRemoteForm,
+    enabled: isDialogOpen,
   });
-  const formPersonas = (isRemoteForm ? remoteFormSettings : localSettings)?.personas ?? [];
+  const formPersonas = formSettings?.personas ?? [];
 
   const handleFormChange = useCallback(
     <K extends keyof StreamActionForm>(field: K, value: StreamActionForm[K]) => {
@@ -100,15 +97,8 @@ export function StreamActionsSettingsTab() {
     update: (actions: StreamAction[]) => StreamAction[] | null,
     errorMessage: string,
   ) => {
-    if (machineId === LOCAL_MACHINE_ID) {
-      await persistSettings(
-        (prev) => ({ ...prev, stream_actions: update(prev.stream_actions ?? []) }),
-        { errorMessage, versioned: true },
-      );
-      return;
-    }
     try {
-      await remoteMutation.mutateAsync({
+      await mutation.mutateAsync({
         machineId,
         update: (settings) => ({ stream_actions: update(settings.stream_actions ?? []) }),
       });
@@ -176,7 +166,7 @@ export function StreamActionsSettingsTab() {
         title="Stream actions"
         description="Buttons shown when a thread finishes streaming. Each runs its command on the selected model in a new sub-thread."
         items={items}
-        loadError={{ message: "Couldn't load stream actions", load: remoteLoad }}
+        loadError={{ message: "Couldn't load stream actions", load }}
         emptyIcon={GitBranch}
         emptyText="No stream actions configured yet"
         addButtonText="Add action"
@@ -226,7 +216,7 @@ export function StreamActionsSettingsTab() {
             machineOptions={machineOptions}
             personas={formPersonas}
             error={formError}
-            isSaving={remoteMutation.isPending}
+            isSaving={mutation.isPending}
             onClose={() => setIsDialogOpen(false)}
             onSubmit={() => void handleSave()}
             onActionChange={handleFormChange}

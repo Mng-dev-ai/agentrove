@@ -4,12 +4,12 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SettingsContext } from '@/contexts/SettingsContextDefinition';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useMachinesSettingsList } from '@/hooks/queries/useMachineQueries';
 import { ServiceError } from '@/services/base/ServiceError';
 import { settingsService } from '@/services/settingsService';
 import { useMachineStore } from '@/store/machineStore';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { Persona, UserSettings } from '@/types/user.types';
 
 const SELECTED_ID = 'selected';
@@ -39,24 +39,12 @@ function settingsWith(personas: Persona[]): UserSettings {
   };
 }
 
-const localSettings = settingsWith([LOCAL_PERSONA]);
 const pending = () => new Promise<UserSettings>(() => {});
 
 let queryClient: QueryClient;
 
 function wrapper({ children }: { children: ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <SettingsContext.Provider
-        value={{
-          localSettings,
-          persistSettings: async () => {},
-        }}
-      >
-        {children}
-      </SettingsContext.Provider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
 function renderWithSelectedMachine() {
@@ -86,6 +74,7 @@ describe('useMachinesSettingsList with a machine selected in the filter', () => 
 
   it('ignores a failing unselected machine', async () => {
     vi.spyOn(settingsService, 'getSettings').mockImplementation(async (machineId) => {
+      if (machineId === LOCAL_MACHINE_ID) return settingsWith([LOCAL_PERSONA]);
       if (machineId === OTHER_ID) throw new ServiceError('Forbidden', undefined, undefined, 403);
       return settingsWith([SELECTED_PERSONA]);
     });
@@ -104,7 +93,11 @@ describe('useMachinesSettingsList with a machine selected in the filter', () => 
 
   it('ignores a still-loading unselected machine', async () => {
     vi.spyOn(settingsService, 'getSettings').mockImplementation((machineId) =>
-      machineId === OTHER_ID ? pending() : Promise.resolve(settingsWith([SELECTED_PERSONA])),
+      machineId === OTHER_ID
+        ? pending()
+        : Promise.resolve(
+            settingsWith([machineId === LOCAL_MACHINE_ID ? LOCAL_PERSONA : SELECTED_PERSONA]),
+          ),
     );
     const { result } = renderWithSelectedMachine();
 
@@ -116,7 +109,7 @@ describe('useMachinesSettingsList with a machine selected in the filter', () => 
 
   it('returns null while the selected machine is loading', async () => {
     vi.spyOn(settingsService, 'getSettings').mockImplementation((machineId) =>
-      machineId === SELECTED_ID ? pending() : Promise.resolve(settingsWith([])),
+      machineId === SELECTED_ID ? pending() : Promise.resolve(settingsWith([LOCAL_PERSONA])),
     );
     const { result } = renderWithSelectedMachine();
 

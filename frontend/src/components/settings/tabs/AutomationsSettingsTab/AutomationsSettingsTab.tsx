@@ -6,7 +6,6 @@ import {
   ListManagementTab,
 } from '@/components/ui/ListManagementTab/ListManagementTab';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
-import { useSettingsContext } from '@/hooks/useSettingsContext';
 import { useMachineFilter } from '@/hooks/useMachineFilter';
 import { LOCAL_MACHINE_NAME, useMachineStore } from '@/store/machineStore';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
@@ -111,7 +110,6 @@ function requestFromAutomation(automation: Automation): AutomationCreateRequest 
 }
 
 export function AutomationsSettingsTab() {
-  const { localSettings } = useSettingsContext();
   const machines = useMachineStore((state) => state.machines);
   const connections = useMachineStore((state) => state.connections);
   const machineNames = useMemo(
@@ -147,11 +145,9 @@ export function AutomationsSettingsTab() {
   const { data: formModels = [] } = useModelsQuery({ machineId: formMachineId });
   const { data: formMachineSettings } = useSettingsQuery({
     machineId: formMachineId,
-    enabled: isDialogOpen && formMachineId !== LOCAL_MACHINE_ID,
+    enabled: isDialogOpen,
   });
-  const formPersonas =
-    (formMachineId === LOCAL_MACHINE_ID ? localSettings.personas : formMachineSettings?.personas) ??
-    [];
+  const formPersonas = formMachineSettings?.personas ?? [];
 
   const handleFormChange = useCallback(
     <K extends keyof AutomationForm>(field: K, value: AutomationForm[K]) => {
@@ -365,7 +361,7 @@ export function AutomationsSettingsTab() {
             isEditing={editingItem !== null}
             form={form}
             personas={formPersonas}
-            personasLoaded={formMachineId === LOCAL_MACHINE_ID || formMachineSettings !== undefined}
+            personasLoaded={formMachineSettings !== undefined}
             machineOptions={machineOptions}
             error={formError}
             isSaving={

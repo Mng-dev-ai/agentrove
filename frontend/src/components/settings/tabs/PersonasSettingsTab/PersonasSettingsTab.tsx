@@ -3,7 +3,6 @@ import { Server, UserCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { ListManagementTab } from '@/components/ui/ListManagementTab/ListManagementTab';
-import { useSettingsContext } from '@/hooks/useSettingsContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import {
   type MachineSettingsItem,
@@ -45,17 +44,16 @@ function deletePersona(personas: Persona[], name: string) {
 }
 
 export function PersonasSettingsTab() {
-  const { persistSettings } = useSettingsContext();
   const {
     machineOptions,
     machineName,
     machineId: machineFilter,
     filter,
     items,
-    load: remoteLoad,
+    load,
   } = useMachinesSettingsList('personas', 'No personas match these filters');
   const queryClient = useQueryClient();
-  const remoteMutation = useUpdateSettingsMutation({
+  const mutation = useUpdateSettingsMutation({
     scope: { id: 'machine-personas' },
     onError: (_error, { machineId }) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.machine.settings(machineId) }),
@@ -85,15 +83,8 @@ export function PersonasSettingsTab() {
     update: (personas: Persona[]) => Persona[] | null,
     errorMessage: string,
   ) => {
-    if (machineId === LOCAL_MACHINE_ID) {
-      await persistSettings((prev) => ({ ...prev, personas: update(prev.personas ?? []) }), {
-        errorMessage,
-        versioned: true,
-      });
-      return;
-    }
     try {
-      await remoteMutation.mutateAsync({
+      await mutation.mutateAsync({
         machineId,
         update: (settings) => ({ personas: update(settings.personas ?? []) }),
       });
@@ -148,7 +139,7 @@ export function PersonasSettingsTab() {
         title="Personas"
         description="Create personas with custom system prompts. Select from the persona dropdown in the input bar. Claude, Codex, Grok, and OpenCode support replacing the system prompt; the persona selector is hidden for Copilot."
         items={items}
-        loadError={{ message: "Couldn't load personas", load: remoteLoad }}
+        loadError={{ message: "Couldn't load personas", load }}
         emptyIcon={UserCircle}
         emptyText="No personas configured yet"
         addButtonText="Add Persona"
@@ -185,7 +176,7 @@ export function PersonasSettingsTab() {
             persona={form}
             machineOptions={machineOptions}
             error={formError}
-            isSaving={remoteMutation.isPending}
+            isSaving={mutation.isPending}
             onClose={() => setIsDialogOpen(false)}
             onSubmit={() => void handleSave()}
             onPersonaChange={handleFormChange}
