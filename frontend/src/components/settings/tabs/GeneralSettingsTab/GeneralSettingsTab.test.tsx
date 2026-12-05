@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMachineStore } from '@/store/machineStore';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import type { UserSettings, UserSettingsUpdate } from '@/types/user.types';
+import { GeneralSettingsTab } from './GeneralSettingsTab';
+
+const REMOTE_ID = 'remote-1';
+
+const { getSettings, updateSettings } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  updateSettings: vi.fn(),
+}));
+
+const settingsFor = (autoSteer: boolean) =>
+  ({
+    github_personal_access_token: null,
+    auto_steer_queued_messages: autoSteer,
+    title_model_id: 'sonnet',
+    settings_version: 1,
+  }) as UserSettings;
+
+vi.mock('@/services/settingsService', () => ({ settingsService: { getSettings, updateSettings } }));
+
+vi.mock('@/services/instanceService', () => ({
+  instanceService: {
+    getInstance: () => Promise.resolve({ instance_id: 'x', capabilities: [] }),
+  },
+}));
+
+vi.mock('@/services/modelService', () => ({
+  modelService: { getModels: () => Promise.resolve([]) },
+}));
+
+beforeEach(() => {
+  getSettings.mockResolvedValue(settingsFor(true));
+  updateSettings.mockImplementation((_machineId: string, data: UserSettingsUpdate) =>
+    Promise.resolve({ ...settingsFor(true), ...data }),
+  );
+  useMachineStore.setState({
+    machines: [{ id: REMOTE_ID, name: 'Remote', url: 'https://remote.test', pairing: null }],
+    connections: { [REMOTE_ID]: { status: 'online' } },
+  });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  useMachineStore.setState({ machines: [], connections: {} });
+});
+
+describe('GeneralSettingsTab on a remote machine', () => {
+  it('shows and saves the remote machine settings, not the local ones', async () => {
+    const onAutoSteerQueuedMessagesChange = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GeneralSettingsTab
+          fields={[]}
+          settings={settingsFor(false)}
+          onPersistSecret={vi.fn()}
+          onDeleteAllChats={vi.fn()}
+          onAutoSteerQueuedMessagesChange={onAutoSteerQueuedMessagesChange}
+          onTitleModelChange={vi.fn()}
+          onAutoArchiveIdleDaysChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Machine' }), {
+      target: { value: REMOTE_ID },
+    });
+    const toggle = await screen.findByRole('switch', { name: 'Auto-steer queued messages' });
+    expect(getSettings).toHaveBeenCalledWith(REMOTE_ID);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(
+        REMOTE_ID,
+        expect.objectContaining({ auto_steer_queued_messages: false }),
+      ),
+    );
+    expect(updateSettings).not.toHaveBeenCalledWith(LOCAL_MACHINE_ID, expect.anything());
+    expect(onAutoSteerQueuedMessagesChange).not.toHaveBeenCalled();
+  });
+});

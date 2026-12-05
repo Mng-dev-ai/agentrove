@@ -41,3 +41,21 @@
   height: var(--space-8);
   padding-block: var(--space-1-5);
 }
+
+.label {
+  @include type.type-default;
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--theme-text-secondary);
+}
+
+.machine-select {
+  @include type.type-default;
+}
+
+.loading {
+  display: flex;
+  min-height: var(--space-32);
+  align-items: center;
+  justify-content: center;
+}
