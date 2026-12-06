@@ -232,4 +232,39 @@ describe('MessageRenderer streaming wiring', () => {
     );
     expect(order).toEqual(['Worked for 1m 5s', 'steering-S', 'Worked', 'text-0']);
   });
+
+  it('keeps render_ui emitted before a steering bubble above it', () => {
+    const renderUi = (id: string): AssistantStreamEvent => ({
+      type: 'tool_completed',
+      tool: tool({ id, name: 'mcp__agentrove__render_ui', status: 'completed' }),
+    });
+    const events: AssistantStreamEvent[] = [
+      { type: 'assistant_text', text: 'the answer' },
+      renderUi('R'),
+      { type: 'user_steering', queued_message_id: 'S', text: 'one more thing', attachments: [] },
+      { type: 'tool_completed', tool: tool({ id: 'B', status: 'completed' }) },
+    ];
+    const order = (container: HTMLElement) =>
+      Array.from(
+        container.querySelectorAll('button, [data-testid="segment"]'),
+        (el) => el.getAttribute('data-id') ?? el.textContent,
+      );
+
+    const steered = render(<MessageRenderer events={events} isCompleted durationMs={65_000} />, {
+      wrapper,
+    });
+    expect(order(steered.container)).toEqual([
+      'tool-R',
+      'steering-S',
+      'Worked for 1m 5s',
+      'text-0',
+    ]);
+    steered.unmount();
+
+    const unsteered = render(
+      <MessageRenderer events={[events[0], events[1], events[3]]} isCompleted />,
+      { wrapper },
+    );
+    expect(order(unsteered.container)).toEqual(['Worked', 'text-0', 'tool-R']);
+  });
 });

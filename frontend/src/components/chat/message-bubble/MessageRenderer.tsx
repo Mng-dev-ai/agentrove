@@ -130,9 +130,13 @@ export const MessageRenderer = memo(function MessageRenderer({
       isCompleted && lastText >= 0 ? Math.min(lastText, traceEnd + 1) : traceEnd + 1;
     const rest = segments.slice(tailStart);
     const lastMoved = rest.map(movesToTrace).lastIndexOf(true);
+    const lastMovedSteering = rest
+      .map((segment, i) => segment.kind === 'steering' && i < lastMoved)
+      .lastIndexOf(true);
     // A steering bubble follows the work it prompted into the trace.
     const moved = (segment: MessageSegment, i: number) =>
-      movesToTrace(segment) || (segment.kind === 'steering' && i < lastMoved);
+      movesToTrace(segment) ||
+      ((segment.kind === 'steering' || isRenderUiSegment(segment)) && i <= lastMovedSteering);
     return {
       traceSegments: [...segments.slice(0, tailStart), ...rest.filter(moved)],
       tailSegments: rest.filter((segment, i) => !moved(segment, i)),
