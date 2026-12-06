@@ -1,9 +1,15 @@
+import gc
+import importlib
 import os
 from pathlib import Path
 from urllib.parse import urlparse
 
-import uvicorn
-from migrate import check_and_run_migrations
+# Boot allocates hundreds of thousands of long-lived objects that collections
+# would only re-scan; they are frozen once the app is imported.
+gc.disable()
+
+import uvicorn  # noqa: E402
+from migrate import check_and_run_migrations  # noqa: E402
 
 
 def _load_desktop_env() -> None:
@@ -28,6 +34,9 @@ def main() -> None:
     _load_desktop_env()
     os.chdir(Path(__file__).resolve().parent)
     check_and_run_migrations()
+    importlib.import_module("app.main")
+    gc.freeze()
+    gc.enable()
 
     base_url = os.environ.get("BASE_URL", "http://127.0.0.1:8081")
     parsed = urlparse(base_url)
