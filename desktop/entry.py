@@ -1,8 +1,18 @@
-import gc
-import importlib
-import os
-from pathlib import Path
-from urllib.parse import urlparse
+import sys
+import time
+
+
+def _mark(phase: str) -> None:
+    print(f"[startup] {int(time.time() * 1000)} {phase}", file=sys.stderr, flush=True)
+
+
+_mark("py_start")
+
+import gc  # noqa: E402
+import importlib  # noqa: E402
+import os  # noqa: E402
+from pathlib import Path  # noqa: E402
+from urllib.parse import urlparse  # noqa: E402
 
 # Boot allocates hundreds of thousands of long-lived objects that collections
 # would only re-scan; they are frozen once the app is imported.
@@ -10,6 +20,8 @@ gc.disable()
 
 import uvicorn  # noqa: E402
 from migrate import check_and_run_migrations  # noqa: E402
+
+_mark("py_imported")
 
 
 def _load_desktop_env() -> None:
@@ -34,7 +46,9 @@ def main() -> None:
     _load_desktop_env()
     os.chdir(Path(__file__).resolve().parent)
     check_and_run_migrations()
+    _mark("py_migrated")
     importlib.import_module("app.main")
+    _mark("py_app_imported")
     gc.freeze()
     gc.enable()
 

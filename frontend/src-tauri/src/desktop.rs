@@ -4,7 +4,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSWindow, NSWindowButton};
@@ -15,6 +15,14 @@ use tauri::Manager;
 
 use crate::machine;
 use crate::update;
+
+fn startup_mark(phase: &str) {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    eprintln!("[startup] {ms} {phase}");
+}
 
 #[tauri::command]
 async fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
@@ -208,6 +216,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    startup_mark("rust_run");
     let context = tauri::generate_context!();
     let data_dir = data_dir();
     let secret_key = ensure_secret_key(&data_dir);
@@ -217,6 +226,7 @@ pub fn run() {
     let backend_for_exit = backend_process.clone();
 
     let child = spawn_backend(context.package_info(), &data_dir, &secret_key, port);
+    startup_mark("sidecar_spawned");
     *backend_process.lock().unwrap() = Some(child);
 
     // A setup panic aborts on macOS (raised in an extern "C" callback), so no unwinding cleanup runs.
@@ -232,6 +242,7 @@ pub fn run() {
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             if backend_ready(port) {
+                startup_mark("readyz_ok");
                 let _ = port_ref.set(Ok(port));
                 return;
             }
