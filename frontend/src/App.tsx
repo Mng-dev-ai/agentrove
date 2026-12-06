@@ -26,7 +26,6 @@ import { AuthRoute } from '@/components/routes/AuthRoute/AuthRoute';
 import { setApiPort } from '@/lib/api';
 import { isTauri, invoke } from '@tauri-apps/api/core';
 import { isDesktopApp, isMobileApp } from '@/utils/platform';
-import { startupMark } from '@/utils/startupMark';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { authStorage } from '@/utils/storage';
 import { useNotificationPermissionPrompt } from '@/hooks/useNotificationPermissionPrompt';
@@ -304,7 +303,6 @@ export default function App() {
     invoke<number>('get_backend_port')
       .then((port) => {
         if (cancelled) return;
-        startupMark('fe_port_resolved');
         setApiPort(port);
         setShellReady(true);
       })
