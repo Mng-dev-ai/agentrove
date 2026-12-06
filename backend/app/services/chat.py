@@ -126,7 +126,6 @@ class ChatService(BaseDbService[Chat]):
                 select(func.count())
                 .where(
                     SubThread.parent_chat_id == Chat.id,
-                    SubThread.user_id == user.id,
                     SubThread.deleted_at.is_(None),
                     SubThread.is_visible(),
                 )
