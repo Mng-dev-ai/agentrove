@@ -129,17 +129,24 @@ export const MessageRenderer = memo(function MessageRenderer({
     const tailStart =
       isCompleted && lastText >= 0 ? Math.min(lastText, traceEnd + 1) : traceEnd + 1;
     const rest = segments.slice(tailStart);
+    const lastMoved = rest.map(movesToTrace).lastIndexOf(true);
+    // A steering bubble follows the work it prompted into the trace.
+    const moved = (segment: MessageSegment, i: number) =>
+      movesToTrace(segment) || (segment.kind === 'steering' && i < lastMoved);
     return {
-      traceSegments: [...segments.slice(0, tailStart), ...rest.filter(movesToTrace)],
-      tailSegments: rest.filter((segment) => !movesToTrace(segment)),
+      traceSegments: [...segments.slice(0, tailStart), ...rest.filter(moved)],
+      tailSegments: rest.filter((segment, i) => !moved(segment, i)),
     };
   }, [segments, isStreaming, isCompleted]);
   // If a turn is cut off before an answer, the trace is the only visible content —
   // unless its tool results were omitted, where showing it would mean fetching
-  // the full render on chat open.
+  // the full render on chat open, or it has steering bubbles, which stay visible.
   const rollUpTrace =
     traceSegments.length > 0 &&
-    (rollUp || tailSegments.length > 0 || omittedToolResults !== undefined);
+    (rollUp ||
+      tailSegments.length > 0 ||
+      omittedToolResults !== undefined ||
+      traceSegments.some((segment) => segment.kind === 'steering'));
   const traceGroups = React.useMemo(() => {
     const groups: TraceGroup[] = [{ steering: null, work: [], renderUi: [] }];
     for (const segment of traceSegments) {
@@ -154,6 +161,7 @@ export const MessageRenderer = memo(function MessageRenderer({
     }
     return groups;
   }, [traceSegments]);
+  const durationGroup = traceGroups.find((group) => group.work.length > 0);
   const segmentViewProps = {
     chatId,
     agentKind,
@@ -177,13 +185,13 @@ export const MessageRenderer = memo(function MessageRenderer({
     <AgentToolsContext value={agentTools}>
       <div>
         {rollUpTrace
-          ? traceGroups.map((group, i) => (
+          ? traceGroups.map((group) => (
               <React.Fragment key={group.steering?.id ?? 'trace'}>
                 {group.steering && renderSegment(group.steering)}
                 {group.work.length > 0 && (
                   // durationMs covers the whole turn, so only the first rollup shows it.
                   <WorkedRollup
-                    durationMs={i === 0 ? durationMs : null}
+                    durationMs={group === durationGroup ? durationMs : null}
                     onExpand={requestFullRender}
                   >
                     {awaitingFullRender ? (

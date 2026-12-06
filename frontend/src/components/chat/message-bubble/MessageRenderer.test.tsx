@@ -213,4 +213,23 @@ describe('MessageRenderer streaming wiring', () => {
     expect(screen.getByText('out1')).toBeTruthy();
     expect(getMessageRender).toHaveBeenCalledTimes(1);
   });
+
+  it('places a steering bubble before the work it prompted after the last text', () => {
+    const events: AssistantStreamEvent[] = [
+      { type: 'tool_completed', tool: tool({ id: 'A', status: 'completed' }) },
+      { type: 'assistant_text', text: 'the answer' },
+      { type: 'user_steering', queued_message_id: 'S', text: 'one more thing', attachments: [] },
+      { type: 'tool_completed', tool: tool({ id: 'B', status: 'completed' }) },
+    ];
+    const { container } = render(
+      <MessageRenderer events={events} isCompleted durationMs={65_000} />,
+      { wrapper },
+    );
+
+    const order = Array.from(
+      container.querySelectorAll('button, [data-testid="segment"]'),
+      (el) => el.getAttribute('data-id') ?? el.textContent,
+    );
+    expect(order).toEqual(['Worked for 1m 5s', 'steering-S', 'Worked', 'text-0']);
+  });
 });
