@@ -665,6 +665,12 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:opencode-go/step-5": ModelInfo(
         "Step 5 (Opencode Go)", AgentKind.OPENCODE, 1_000_000
     ),
+    "opencode:opencode-go/subq-savant-1.4-free": ModelInfo(
+        "SubQ Savant 1.4 Free (Opencode Go)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:amazon-bedrock/amazon.nova-2-lite-v1:0": ModelInfo(
         "Nova 2 Lite (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1119,7 +1125,7 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:amazon-bedrock/global.xai.grok-4.7": ModelInfo(
         "Grok 4.7 (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
-        500_000,
+        524_288,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
     "opencode:amazon-bedrock/global.zai.glm-5.3": ModelInfo(
@@ -1593,7 +1599,7 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:amazon-bedrock/us.xai.grok-4.7": ModelInfo(
         "Grok 4.7 (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
-        500_000,
+        524_288,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
     "opencode:amazon-bedrock/us.zai.glm-5.3": ModelInfo(
@@ -2406,9 +2412,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/amazon/nova-pro-v1": ModelInfo(
         "Nova Pro 1.0 (Openrouter)", AgentKind.OPENCODE, 300_000
     ),
-    "opencode:openrouter/anthracite-org/magnum-v4-72b": ModelInfo(
-        "Magnum v4 72B (Openrouter)", AgentKind.OPENCODE, 32_768
-    ),
     "opencode:openrouter/anthropic/claude-fable-5": ModelInfo(
         "Claude Fable 5 (Openrouter)",
         AgentKind.OPENCODE,
@@ -2814,7 +2817,7 @@ MODELS: dict[str, ModelInfo] = {
         "Lyria 3 Pro Preview (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:openrouter/gryphe/mythomax-l2-13b": ModelInfo(
-        "MythoMax 13B (Openrouter)", AgentKind.OPENCODE, 8192
+        "MythoMax 13B (Openrouter)", AgentKind.OPENCODE, 4096
     ),
     "opencode:openrouter/ibm-granite/granite-4.2-8b": ModelInfo(
         "Granite 4.2 8B (Openrouter)",
@@ -2854,9 +2857,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/liquid/lfm-3-1.7b:free": ModelInfo(
         "LFM3-1.7B (free) (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
-    "opencode:openrouter/mancer/weaver": ModelInfo(
-        "Weaver (alpha) (Openrouter)", AgentKind.OPENCODE, 8000
     ),
     "opencode:openrouter/meta-llama/llama-3.1-70b-instruct": ModelInfo(
         "Llama-3.1-70B-Instruct (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
@@ -2960,9 +2960,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/mistralai/codestral-2508": ModelInfo(
         "Codestral 25.08 (Openrouter)", AgentKind.OPENCODE, 256_000
     ),
-    "opencode:openrouter/mistralai/devstral-2512": ModelInfo(
-        "Devstral 2 (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
     "opencode:openrouter/mistralai/ministral-14b-2512": ModelInfo(
         "Ministral 3 14B 2512 (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
@@ -2971,12 +2968,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/mistralai/ministral-8b-2512": ModelInfo(
         "Ministral 3 8B 2512 (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
-    "opencode:openrouter/mistralai/mistral-large": ModelInfo(
-        "Mistral Large (Openrouter)", AgentKind.OPENCODE, 128_000
-    ),
-    "opencode:openrouter/mistralai/mistral-large-2407": ModelInfo(
-        "Mistral Large 2407 (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
     ),
     "opencode:openrouter/mistralai/mistral-large-2512": ModelInfo(
         "Mistral Large 3 (Openrouter)", AgentKind.OPENCODE, 262_144, legacy=True
@@ -2989,9 +2980,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/mistralai/mistral-nemo": ModelInfo(
         "Mistral Nemo (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
-    "opencode:openrouter/mistralai/mistral-saba": ModelInfo(
-        "Saba (Openrouter)", AgentKind.OPENCODE, 32_768
     ),
     "opencode:openrouter/mistralai/mistral-small-24b-instruct-2501": ModelInfo(
         "Mistral Small 3 (Openrouter)", AgentKind.OPENCODE, 32_768, legacy=True
@@ -3007,9 +2995,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/mistralai/mistral-small-3.2-24b-instruct": ModelInfo(
         "Mistral Small 3.2 24B (Openrouter)", AgentKind.OPENCODE, 256_000
-    ),
-    "opencode:openrouter/mistralai/mixtral-8x22b-instruct": ModelInfo(
-        "Mixtral 8x22B Instruct (Openrouter)", AgentKind.OPENCODE, 65_536
     ),
     "opencode:openrouter/mistralai/pixtral-large-2502": ModelInfo(
         "Pixtral Large (25.02) (Openrouter)", AgentKind.OPENCODE, 128_000
@@ -3085,18 +3070,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-super-vl:free": ModelInfo(
         "Nemotron 3.5 Super VL (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
-    ),
-    "opencode:openrouter/openai/gpt-3.5-turbo-0613": ModelInfo(
-        "GPT-3.5 Turbo (older v0613) (Openrouter)",
-        AgentKind.OPENCODE,
-        4095,
-        legacy=True,
-    ),
-    "opencode:openrouter/openai/gpt-3.5-turbo-16k": ModelInfo(
-        "GPT-3.5 Turbo 16k (Openrouter)", AgentKind.OPENCODE, 16_385
-    ),
-    "opencode:openrouter/openai/gpt-4": ModelInfo(
-        "GPT-4 (Openrouter)", AgentKind.OPENCODE, 8191, legacy=True
     ),
     "opencode:openrouter/openai/gpt-4.1": ModelInfo(
         "GPT-4.1 (Openrouter)", AgentKind.OPENCODE, 1_047_576, legacy=True
@@ -3640,6 +3613,12 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/scaledown/toolcall:free": ModelInfo(
         "Toolcall (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
+    "opencode:openrouter/stealth/tinsel-alpha": ModelInfo(
+        "Tinsel Alpha (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("max",),
+    ),
     "opencode:openrouter/stepfun/step-3.7-flash": ModelInfo(
         "Step 3.7 Flash (Openrouter)",
         AgentKind.OPENCODE,
@@ -3718,9 +3697,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/tngtech/deepseek-r1t2-chimera": ModelInfo(
         "DeepSeek R1T2 Chimera (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
-    "opencode:openrouter/undi95/remm-slerp-l2-13b": ModelInfo(
-        "ReMM SLERP 13B (Openrouter)", AgentKind.OPENCODE, 6144
     ),
     "opencode:openrouter/upstage/solar-mini-4-5": ModelInfo(
         "Solar Mini 4.5 (Openrouter)",
