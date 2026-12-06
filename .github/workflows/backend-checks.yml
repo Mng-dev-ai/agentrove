@@ -10,6 +10,7 @@ on:
       - 'mcp-server/**'
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
+      - 'desktop/stage_source*'
       - 'desktop/entry.py'
       - '.github/actions/sidecar-smoke/desktop-pins-changed.sh'
       - '.github/actions/core-boot-smoke/**'
@@ -24,6 +25,7 @@ on:
       - 'mcp-server/**'
       - 'desktop/requirements*'
       - 'desktop/run_build.mjs'
+      - 'desktop/stage_source*'
       - 'desktop/entry.py'
       - '.github/actions/sidecar-smoke/desktop-pins-changed.sh'
       - '.github/actions/core-boot-smoke/**'
@@ -167,6 +169,9 @@ jobs:
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: backend/requirements.lock
+
+      - name: Test sidecar source staging
+        run: node --test desktop/stage_source.test.mjs
 
       - name: Boot the sidecar layout without server-only packages
         run: .github/actions/core-boot-smoke/smoke.sh 3.12
