@@ -17,8 +17,11 @@ use crate::machine;
 use crate::update;
 
 #[tauri::command]
-fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
-    state.wait().clone()
+async fn get_backend_port(state: tauri::State<'_, Arc<OnceLock<Result<u16, String>>>>) -> Result<u16, String> {
+    let cell = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cell.wait().clone())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn data_dir() -> std::path::PathBuf {
