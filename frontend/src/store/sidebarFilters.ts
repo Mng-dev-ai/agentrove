@@ -1,4 +1,4 @@
-import type { AgentKind } from '@/types/chat.types';
+import { AGENT_LABELS, type AgentKind } from '@/types/chat.types';
 
 // Shared filter model for uiStore, Sidebar, and SidebarFilterMenu.
 
@@ -25,14 +25,9 @@ export const STATUS_OPTIONS: { value: SidebarStatusFilter; label: string }[] = [
   { value: 'needs-you', label: 'Needs you' },
 ];
 
-export const AGENT_OPTIONS: { value: AgentKind; label: string }[] = [
-  { value: 'antigravity', label: 'Antigravity' },
-  { value: 'claude', label: 'Claude' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'copilot', label: 'Copilot' },
-  { value: 'grok', label: 'Grok' },
-  { value: 'opencode', label: 'OpenCode' },
-];
+export const AGENT_OPTIONS: { value: AgentKind; label: string }[] = (
+  Object.entries(AGENT_LABELS) as [AgentKind, string][]
+).map(([value, label]) => ({ value, label }));
 
 export const THREAD_TYPE_OPTIONS: { value: SidebarThreadType; label: string }[] = [
   { value: 'all', label: 'All' },

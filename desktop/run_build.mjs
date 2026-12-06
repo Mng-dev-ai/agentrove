@@ -2,7 +2,6 @@ import {
   chmodSync,
   closeSync,
   copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -20,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { stageSource } from './stage_source.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(dir, '..');
@@ -297,22 +297,7 @@ function writeAcpLaunchers() {
 
 function copySource() {
   console.log('Copying source...');
-  const filter = (src) => !src.includes('__pycache__') && !src.endsWith('.pyc');
-  rmSync(join(sidecarDir, 'app'), { recursive: true, force: true });
-  rmSync(join(sidecarDir, 'migrations'), { recursive: true, force: true });
-  cpSync(join(backendDir, 'app'), join(sidecarDir, 'app'), { recursive: true, filter });
-  cpSync(join(backendDir, 'migrations'), join(sidecarDir, 'migrations'), { recursive: true, filter });
-  copyFileSync(join(backendDir, 'alembic.ini'), join(sidecarDir, 'alembic.ini'));
-  copyFileSync(join(backendDir, 'migrate.py'), join(sidecarDir, 'migrate.py'));
-  copyFileSync(join(dir, 'entry.py'), join(sidecarDir, 'entry.py'));
-  // Bundle the MCP server alongside the backend so agent.py can compute its path
-  // (sidecar/app/services/agent.py -> sidecar/mcp-server/server.py) without config
-  rmSync(join(sidecarDir, 'mcp-server'), { recursive: true, force: true });
-  cpSync(join(rootDir, 'mcp-server'), join(sidecarDir, 'mcp-server'), {
-    recursive: true,
-    filter: (src) =>
-      !src.includes('__pycache__') && !src.endsWith('.pyc') && !src.includes('.venv'),
-  });
+  stageSource(rootDir, sidecarDir);
 }
 
 // checked-hash: the interpreter verifies each .pyc against its source's hash, so a stale one

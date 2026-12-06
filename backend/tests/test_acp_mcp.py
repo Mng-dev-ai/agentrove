@@ -32,7 +32,7 @@ from app.services.agent import AgentService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.session_registry import SessionRegistry
-from server import AgentroveError, _SandboxClient
+from server import AgentroveError, _SandboxClient, mcp
 from tests.conftest import (
     FakeAgentHandle,
     FakeBrowserWorker,
@@ -1711,3 +1711,10 @@ async def test_mcp_models_follow_disabled_providers_within_one_session(
     assert await agent.list_models(None) == []
     with pytest.raises(AgentroveError, match="No enabled models"):
         await agent.resolve_model(None)
+
+
+async def test_list_models_agent_kind_schema_matches_agent_kind() -> None:
+    tool = next(t for t in await mcp.list_tools() if t.name == "list_models")
+    variants = tool.inputSchema["properties"]["agent_kind"]["anyOf"]
+    (enum,) = [v["enum"] for v in variants if "enum" in v]
+    assert set(enum) == {kind.value for kind in AgentKind}

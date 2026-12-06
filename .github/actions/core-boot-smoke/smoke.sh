@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: smoke.sh <python>. Boots the backend from a sidecar-layout copy in a venv holding only backend/requirements-core.txt; needs uv on PATH.
+# Usage: smoke.sh <python>. Boots the backend from a sidecar-layout copy in a venv holding only backend/requirements-core.txt; needs uv and node on PATH.
 set -euo pipefail
 
 READY_TIMEOUT_SECONDS=60
@@ -35,10 +35,7 @@ sys.exit(f"Server-only packages installed by the core set: {present}" if present
 '
 
 sidecar="$scratch/sidecar"
-mkdir "$sidecar"
-cp -R "$root/backend/app" "$root/backend/migrations" "$root/backend/alembic.ini" "$root/backend/migrate.py" "$root/desktop/entry.py" "$root/mcp-server" "$sidecar/"
-find "$sidecar" -name __pycache__ -prune -exec rm -rf {} +
-rm -rf "$sidecar/mcp-server/.venv"
+node "$root/desktop/stage_source.mjs" "$sidecar"
 
 export HOME="$scratch/home"
 mkdir "$HOME"
