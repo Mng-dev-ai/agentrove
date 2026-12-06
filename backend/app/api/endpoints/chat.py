@@ -428,7 +428,7 @@ async def get_chat_detail(
 ) -> ChatSchema:
     # Channel member chats back the channel's terminal, editor and diff views.
     chat = await chat_service.get_chat(chat_id, current_user, include_channel=True)
-    chat.sub_thread_count = await chat_service.count_sub_threads(chat_id)
+    chat.sub_thread_count = await chat_service.count_sub_threads(chat_id, current_user)
     return chat
 
 
