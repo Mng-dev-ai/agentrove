@@ -126,7 +126,6 @@ class ChatService(BaseDbService[Chat]):
                 select(func.count())
                 .where(
                     SubThread.parent_chat_id == Chat.id,
-                    SubThread.user_id == user.id,
                     SubThread.deleted_at.is_(None),
                     SubThread.is_visible(),
                 )
@@ -389,7 +388,6 @@ class ChatService(BaseDbService[Chat]):
                 .options(selectinload(Chat.workspace))
                 .filter(
                     Chat.parent_chat_id == chat_id,
-                    Chat.user_id == user.id,
                     Chat.deleted_at.is_(None),
                     Chat.is_visible(),
                 )
@@ -670,12 +668,11 @@ class ChatService(BaseDbService[Chat]):
             )
             await db.commit()
 
-    async def count_sub_threads(self, chat_id: UUID, user: User) -> int:
+    async def count_sub_threads(self, chat_id: UUID) -> int:
         async with self.session_factory() as db:
             result = await db.execute(
                 select(func.count(Chat.id)).filter(
                     Chat.parent_chat_id == chat_id,
-                    Chat.user_id == user.id,
                     Chat.deleted_at.is_(None),
                     Chat.is_visible(),
                 )

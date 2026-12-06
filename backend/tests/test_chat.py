@@ -14,6 +14,7 @@ from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.deps import get_agent_service
 from app.db.session import SessionLocal
+from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User, UserSettings
@@ -700,6 +701,58 @@ async def test_list_chats_pages_pinned_first_then_newest_and_hides_sub_threads(
     assert last_item["id"] == str(with_sub_thread.id)
     assert last_item["sub_thread_count"] == 1
     assert with_sub_threads.json()["total"] == 4
+
+
+async def test_sub_thread_count_skips_deleted_and_hidden_children(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    parent = await create_chat_row(db_session, user, workspace, title="Parent")
+    channel = Channel(user_id=user.id, workspace_id=workspace.id, name="C")
+    db_session.add(channel)
+    await db_session.flush()
+    visible = Chat(
+        title="Visible",
+        user_id=user.id,
+        workspace_id=workspace.id,
+        parent_chat_id=parent.id,
+    )
+    db_session.add_all(
+        [
+            visible,
+            Chat(
+                title="Deleted",
+                user_id=user.id,
+                workspace_id=workspace.id,
+                parent_chat_id=parent.id,
+                deleted_at=datetime.now(timezone.utc),
+            ),
+            Chat(
+                title="Hidden",
+                user_id=user.id,
+                workspace_id=workspace.id,
+                parent_chat_id=parent.id,
+                channel_id=channel.id,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    listed = await client.get("/api/v1/chat/chats", headers=headers)
+    detail = await client.get(f"/api/v1/chat/chats/{parent.id}", headers=headers)
+    sub_threads = await client.get(
+        f"/api/v1/chat/chats/{parent.id}/sub-threads", headers=headers
+    )
+
+    [item] = listed.json()["items"]
+    assert item["sub_thread_count"] == 1
+    assert detail.json()["sub_thread_count"] == 1
+    assert [chat["id"] for chat in sub_threads.json()] == [str(visible.id)]
 
 
 async def test_get_chats_filters_by_workspace_id(
