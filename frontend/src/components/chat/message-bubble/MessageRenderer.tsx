@@ -2,7 +2,12 @@ import React, { memo } from 'react';
 import { SegmentView } from './SegmentView';
 import { TraceLoadState, WorkedRollup } from './WorkedRollup';
 import { useMessageRenderQuery } from '@/hooks/queries/useChatQueries';
-import { buildSegments, segmentsEqual, type MessageSegment } from './segmentBuilder';
+import {
+  buildSegments,
+  segmentsEqual,
+  type MessageSegment,
+  type SteeringSegment,
+} from './segmentBuilder';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import type { AgentKind, AssistantStreamEvent } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
@@ -22,6 +27,13 @@ interface MessageRendererProps {
   mentions?: 'all' | ReadonlySet<string>;
   // Roll up the trace even without a tail: the caller renders the answer below.
   rollUp?: boolean;
+}
+
+// A steering bubble stays visible and starts a new rollup for the work after it.
+interface TraceGroup {
+  steering: SteeringSegment | null;
+  work: MessageSegment[];
+  renderUi: MessageSegment[];
 }
 
 const isTraceSegment = (segment: MessageSegment): boolean =>
@@ -48,11 +60,10 @@ export const MessageRenderer = memo(function MessageRenderer({
 }: MessageRendererProps) {
   const prevSegmentsRef = React.useRef<Map<string, MessageSegment>>(new Map());
   const [fullRenderRequested, setFullRenderRequested] = React.useState(false);
-  const hasSteering = initialEvents.some((event) => event.type === 'user_steering');
   const fullRender = useMessageRenderQuery(
     omittedToolResults?.chatId ?? '',
     omittedToolResults?.messageId ?? '',
-    omittedToolResults !== undefined && (fullRenderRequested || hasSteering),
+    omittedToolResults !== undefined && fullRenderRequested,
   );
   const events = fullRender.data?.events ?? initialEvents;
   const awaitingFullRender = omittedToolResults !== undefined && !fullRender.data;
@@ -107,7 +118,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   // Finished turns: collapsible work trace ends at last tool/thinking/plan, except that a
   // completed turn's final text always stays in the tail; streaming stays flat.
   const { traceSegments, tailSegments } = React.useMemo(() => {
-    if (isStreaming || hasSteering) return { traceSegments: [], tailSegments: segments };
+    if (isStreaming) return { traceSegments: [], tailSegments: segments };
     let traceEnd = -1;
     let lastText = -1;
     segments.forEach((segment, i) => {
@@ -122,26 +133,27 @@ export const MessageRenderer = memo(function MessageRenderer({
       traceSegments: [...segments.slice(0, tailStart), ...rest.filter(movesToTrace)],
       tailSegments: rest.filter((segment) => !movesToTrace(segment)),
     };
-  }, [segments, isStreaming, isCompleted, hasSteering]);
+  }, [segments, isStreaming, isCompleted]);
   // If a turn is cut off before an answer, the trace is the only visible content —
   // unless its tool results were omitted, where showing it would mean fetching
   // the full render on chat open.
   const rollUpTrace =
     traceSegments.length > 0 &&
     (rollUp || tailSegments.length > 0 || omittedToolResults !== undefined);
-  const { rollupSegments, renderUiSegments } = React.useMemo(() => {
-    if (!rollUpTrace) return { rollupSegments: traceSegments, renderUiSegments: [] };
-    const rollupSegments: MessageSegment[] = [];
-    const renderUiSegments: MessageSegment[] = [];
+  const traceGroups = React.useMemo(() => {
+    const groups: TraceGroup[] = [{ steering: null, work: [], renderUi: [] }];
     for (const segment of traceSegments) {
-      if (isRenderUiSegment(segment)) {
-        renderUiSegments.push(segment);
+      const group = groups[groups.length - 1];
+      if (segment.kind === 'steering') {
+        groups.push({ steering: segment, work: [], renderUi: [] });
+      } else if (isRenderUiSegment(segment)) {
+        group.renderUi.push(segment);
       } else {
-        rollupSegments.push(segment);
+        group.work.push(segment);
       }
     }
-    return { rollupSegments, renderUiSegments };
-  }, [traceSegments, rollUpTrace]);
+    return groups;
+  }, [traceSegments]);
   const segmentViewProps = {
     chatId,
     agentKind,
@@ -151,20 +163,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   };
   // Per-segment booleans instead of the active ids: when the active segment
   // changes, only the segments whose flag flipped lose their memo bailout.
-  const traceNodes = awaitingFullRender ? (
-    <TraceLoadState failed={fullRender.isError} onRetry={() => void fullRender.refetch()} />
-  ) : (
-    rollupSegments.map((segment) => (
-      <SegmentView
-        key={segment.id}
-        segment={segment}
-        isActiveThinking={segment.id === activeThinkingId}
-        isActiveText={segment.id === activeTextId}
-        {...segmentViewProps}
-      />
-    ))
-  );
-  const tailNodes = tailSegments.map((segment) => (
+  const renderSegment = (segment: MessageSegment) => (
     <SegmentView
       key={segment.id}
       segment={segment}
@@ -172,31 +171,36 @@ export const MessageRenderer = memo(function MessageRenderer({
       isActiveText={segment.id === activeTextId}
       {...segmentViewProps}
     />
-  ));
+  );
 
   return (
     <AgentToolsContext value={agentTools}>
       <div>
-        {hasSteering && awaitingFullRender && (
-          <TraceLoadState failed={fullRender.isError} onRetry={() => void fullRender.refetch()} />
-        )}
         {rollUpTrace
-          ? rollupSegments.length > 0 && (
-              <WorkedRollup durationMs={durationMs} onExpand={requestFullRender}>
-                {traceNodes}
-              </WorkedRollup>
-            )
-          : traceNodes}
-        {renderUiSegments.map((segment) => (
-          <SegmentView
-            key={segment.id}
-            segment={segment}
-            isActiveThinking={segment.id === activeThinkingId}
-            isActiveText={segment.id === activeTextId}
-            {...segmentViewProps}
-          />
-        ))}
-        {tailNodes}
+          ? traceGroups.map((group, i) => (
+              <React.Fragment key={group.steering?.id ?? 'trace'}>
+                {group.steering && renderSegment(group.steering)}
+                {group.work.length > 0 && (
+                  // durationMs covers the whole turn, so only the first rollup shows it.
+                  <WorkedRollup
+                    durationMs={i === 0 ? durationMs : null}
+                    onExpand={requestFullRender}
+                  >
+                    {awaitingFullRender ? (
+                      <TraceLoadState
+                        failed={fullRender.isError}
+                        onRetry={() => void fullRender.refetch()}
+                      />
+                    ) : (
+                      group.work.map(renderSegment)
+                    )}
+                  </WorkedRollup>
+                )}
+                {group.renderUi.map(renderSegment)}
+              </React.Fragment>
+            ))
+          : traceSegments.map(renderSegment)}
+        {tailSegments.map(renderSegment)}
       </div>
     </AgentToolsContext>
   );

@@ -17,7 +17,7 @@ vi.mock('./SegmentView', () => ({
     isActiveThinking,
     isActiveText,
   }: {
-    segment: { id: string; kind: string; text?: string };
+    segment: { id: string; kind: string; text?: string; tool?: { result?: unknown } };
     isActiveThinking: boolean;
     isActiveText: boolean;
   }) => (
@@ -28,7 +28,7 @@ vi.mock('./SegmentView', () => ({
       data-active-thinking={String(isActiveThinking)}
       data-active-text={String(isActiveText)}
     >
-      {segment.text ?? ''}
+      {segment.text ?? String(segment.tool?.result ?? '')}
     </div>
   ),
 }));
@@ -49,6 +49,19 @@ const wrapper = ({ children }: { children: ReactNode }) => (
     {children}
   </QueryClientProvider>
 );
+
+const steered = (withResults: boolean): AssistantStreamEvent[] => [
+  {
+    type: 'tool_completed',
+    tool: tool({ id: 't1', status: 'completed', ...(withResults && { result: 'out1' }) }),
+  },
+  { type: 'user_steering', queued_message_id: 's1', text: 'also check the docs', attachments: [] },
+  {
+    type: 'tool_completed',
+    tool: tool({ id: 't2', status: 'completed', ...(withResults && { result: 'out2' }) }),
+  },
+  { type: 'assistant_text', text: 'the answer' },
+];
 
 function renderedOrder() {
   return screen.getAllByTestId('segment').map((el) => el.getAttribute('data-id'));
@@ -158,5 +171,46 @@ describe('MessageRenderer streaming wiring', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(getMessageRender).toHaveBeenCalledTimes(2);
     expect(getMessageRender).toHaveBeenCalledWith('c1', 'm1');
+  });
+
+  it('keeps steering visible between collapsed rollups without fetching the full render', async () => {
+    const getMessageRender = vi.mocked(chatService.getMessageRender);
+    getMessageRender.mockReset();
+    render(
+      <MessageRenderer
+        events={steered(false)}
+        isCompleted
+        durationMs={65_000}
+        omittedToolResults={{ chatId: 'c1', messageId: 'm1' }}
+      />,
+      { wrapper },
+    );
+    await Promise.resolve();
+
+    expect(screen.getByText('also check the docs')).toBeTruthy();
+    expect(renderedOrder()).toEqual(['steering-s1', 'text-0']);
+    expect(screen.getAllByRole('button', { name: /^Worked/ })).toHaveLength(2);
+    expect(getMessageRender).not.toHaveBeenCalled();
+  });
+
+  it('loads the full render once when any rollup of a steered message expands', async () => {
+    const getMessageRender = vi.mocked(chatService.getMessageRender);
+    getMessageRender.mockReset().mockResolvedValue({ events: steered(true) });
+    render(
+      <MessageRenderer
+        events={steered(false)}
+        isCompleted
+        durationMs={65_000}
+        omittedToolResults={{ chatId: 'c1', messageId: 'm1' }}
+      />,
+      { wrapper },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Worked' }));
+    expect(await screen.findByText('out2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Worked for/ }));
+    expect(renderedOrder()).toEqual(['tool-t1', 'steering-s1', 'tool-t2', 'text-0']);
+    expect(screen.getByText('out1')).toBeTruthy();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
   });
 });
