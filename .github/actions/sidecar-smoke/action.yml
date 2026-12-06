@@ -4,6 +4,10 @@ description: Builds the macOS desktop sidecar twice (fresh, then stamp-cached as
 runs:
   using: composite
   steps:
+    - name: Test sidecar source staging
+      shell: bash
+      run: node --test desktop/stage_source.test.mjs
+
     - name: Build sidecar
       shell: bash
       run: node desktop/run_build.mjs
