@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 import subprocess
 import time
@@ -15,7 +16,7 @@ import uvicorn
 from acp.schema import PermissionOption, ToolCallStart, ToolCallUpdate, UsageUpdate
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import event as sa_event, select, update
+from sqlalchemy import event as sa_event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
@@ -2632,6 +2633,61 @@ async def test_history_omits_tool_results_only_when_requested(
         f"/api/v1/chat/messages/{completed.id}/render", headers=other_headers
     )
     assert denied.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("accept_encoding", "content_encoding"), [("gzip", "gzip"), ("identity", None)]
+)
+async def test_large_render_is_stored_text_compressed_once_off_the_event_loop(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+    accept_encoding: str,
+    content_encoding: str | None,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = Message(
+        chat_id=chat.id,
+        content_text="done",
+        content_render={
+            "events": [{"type": "assistant_text", "text": "x" * 1_048_576}]
+        },
+        role=MessageRole.ASSISTANT,
+        model_id=TEST_MODEL_ID,
+        stream_status=MessageStreamStatus.COMPLETED,
+    )
+    db_session.add(message)
+    await db_session.commit()
+    stored = await db_session.scalar(
+        text("SELECT content_render FROM messages WHERE id = :id"),
+        {"id": message.id.hex},
+    )
+    threaded = []
+    to_thread = asyncio.to_thread
+
+    async def record_to_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        threaded.append(func)
+        return await to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", record_to_thread)
+
+    response = await client.get(
+        f"/api/v1/chat/messages/{message.id}/render",
+        headers={**headers, "Accept-Encoding": accept_encoding},
+    )
+
+    assert response.status_code == 200
+    assert response.headers.get("content-encoding") == content_encoding
+    assert ("Accept-Encoding" in response.headers.get("vary", "")) == bool(
+        content_encoding
+    )
+    assert response.content == stored.encode()
+    assert (gzip.compress in threaded) == bool(content_encoding)
 
 
 async def test_history_omits_tool_images_without_a_result(

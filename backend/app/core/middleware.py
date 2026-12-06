@@ -23,7 +23,12 @@ logger = logging.getLogger(__name__)
 
 GZIP_MINIMUM_SIZE = 1000
 GZIP_COMPRESS_LEVEL = 6
+GZIP_THREAD_MINIMUM_SIZE = 1_048_576
 COMPRESSIBLE_CONTENT_TYPES = ("application/json", "text/")
+
+
+def accepts_gzip(headers: Headers) -> bool:
+    return "gzip" in headers.get("Accept-Encoding", "")
 
 
 class _RequestIdSend:
@@ -127,9 +132,7 @@ class _TextGZipResponder(GZipResponder):
 
 class TextGZipMiddleware(GZipMiddleware):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or "gzip" not in Headers(scope=scope).get(
-            "Accept-Encoding", ""
-        ):
+        if scope["type"] != "http" or not accepts_gzip(Headers(scope=scope)):
             await self.app(scope, receive, send)
             return
         responder = _TextGZipResponder(

@@ -4,7 +4,8 @@ from collections.abc import Sequence
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, case, delete, insert, or_, select, update
+from sqlalchemy import LargeBinary, and_, case, delete, insert, or_, select, update
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
@@ -144,6 +145,22 @@ class MessageService(BaseDbService[Message]):
             )
             result = await db.execute(query)
             return cast(Message | None, result.scalar_one_or_none())
+
+    async def get_message_chat_id(self, message_id: UUID) -> UUID | None:
+        async with self.session_factory() as db:
+            chat_id = await db.scalar(
+                select(Message.chat_id).where(Message.id == message_id)
+            )
+            return cast(UUID | None, chat_id)
+
+    async def get_message_render_json(self, message_id: UUID) -> bytes | None:
+        async with self.session_factory() as db:
+            render = await db.scalar(
+                select(sql_cast(Message.content_render, LargeBinary)).where(
+                    Message.id == message_id
+                )
+            )
+            return cast(bytes | None, render)
 
     async def get_in_progress_assistant_message(self, chat_id: UUID) -> Message | None:
         message = await self.get_latest_assistant_message(chat_id)
