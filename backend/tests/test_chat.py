@@ -8,14 +8,14 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import create_engine, event as sa_event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.deps import get_agent_service
 from app.db.base_class import Base
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, engine
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
@@ -1443,6 +1443,89 @@ async def test_chat_messages_pagination_cursor_round_trip_and_rejects_invalid_cu
     assert invalid_cursor_response.json()["detail"] == "Invalid pagination cursor"
 
 
+async def test_chat_messages_never_sort_the_render_blob(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    await create_message_row(db_session, chat, content="Older message")
+    await create_message_row(db_session, chat, content="Newer message")
+    statements: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    sa_event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        for omit in ("true", "false"):
+            response = await client.get(
+                f"/api/v1/chat/chats/{chat.id}/messages",
+                params={"limit": 1, "omit_tool_results": omit},
+                headers=headers,
+            )
+            assert response.status_code == 200
+    finally:
+        sa_event.remove(engine.sync_engine, "before_cursor_execute", capture)
+
+    ordered = [s for s in statements if "ORDER BY messages.created_at" in s]
+    assert len(ordered) == 2
+    assert not [s for s in ordered if "messages.content_render" in s]
+
+
+async def test_chat_messages_pages_same_timestamp_messages_by_id(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db_session.add_all(
+        Message(
+            chat_id=chat.id,
+            content_text=str(i),
+            role=MessageRole.USER,
+            stream_status=MessageStreamStatus.COMPLETED,
+            created_at=created_at,
+        )
+        for i in range(5)
+    )
+    await db_session.commit()
+    expected = [
+        str(message_id)
+        for message_id in await db_session.scalars(
+            select(Message.id)
+            .where(Message.chat_id == chat.id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+        )
+    ]
+
+    seen: list[str] = []
+    params: dict[str, Any] = {"limit": 2}
+    while True:
+        body = (
+            await client.get(
+                f"/api/v1/chat/chats/{chat.id}/messages",
+                params=params,
+                headers=headers,
+            )
+        ).json()
+        seen += [item["id"] for item in body["items"]]
+        if not body["has_more"]:
+            break
+        params["cursor"] = body["next_cursor"]
+
+    assert seen == expected
+
+
 async def test_chat_messages_include_assistant_checkpoint_id(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -2200,11 +2283,13 @@ def explain_query_plan(
 def test_search_statement_plan_reads_role_from_index_only_when_unscoped(
     tmp_path: Path,
 ) -> None:
-    engine = create_engine(f"sqlite:///{tmp_path / 'search.db'}")
-    Base.metadata.create_all(engine)
-    event.listen(engine, "before_cursor_execute", explain_query_plan, retval=True)
+    search_engine = create_engine(f"sqlite:///{tmp_path / 'search.db'}")
+    Base.metadata.create_all(search_engine)
+    sa_event.listen(
+        search_engine, "before_cursor_execute", explain_query_plan, retval=True
+    )
     plans = {}
-    with engine.connect() as connection:
+    with search_engine.connect() as connection:
         for scope, workspace_id in (("unscoped", None), ("scoped", uuid4())):
             result = connection.execute(
                 ChatSearchService.build_search_statement(
@@ -2216,7 +2301,7 @@ def test_search_statement_plan_reads_role_from_index_only_when_unscoped(
                 for row in result.cursor.fetchall()
                 if row[-1].startswith("SEARCH messages ")
             ]
-    engine.dispose()
+    search_engine.dispose()
 
     assert len(plans["unscoped"]) == 1
     assert "(chat_id=? AND role=? AND deleted_at=?)" in plans["unscoped"][0]
