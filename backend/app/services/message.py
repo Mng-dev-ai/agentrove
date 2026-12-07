@@ -361,13 +361,13 @@ class MessageService(BaseDbService[Message]):
         # (created_at, id) tiebreak matters — user + empty-assistant pairs
         # created in the same tick share a timestamp.
         async with self.session_factory() as db:
+            # Ordering whole rows makes SQLite copy content_render into its sorter.
             query = (
-                select(Message, ChatCheckpoint.id)
+                select(Message.id, Message.created_at, ChatCheckpoint.id)
                 .outerjoin(
                     ChatCheckpoint,
                     ChatCheckpoint.assistant_message_id == Message.id,
                 )
-                .options(selectinload(Message.attachments))
                 .filter(Message.chat_id == chat_id, Message.deleted_at.is_(None))
                 .order_by(Message.created_at.desc(), Message.id.desc())
                 .limit(limit + 1)
@@ -389,12 +389,24 @@ class MessageService(BaseDbService[Message]):
                     )
                 )
 
-            result = await db.execute(query)
-            rows = list(result.all())
-
+            rows = list((await db.execute(query)).all())
             has_more = len(rows) > limit
+            page = rows[:limit]
+            loaded = await db.execute(
+                select(Message)
+                .options(selectinload(Message.attachments))
+                .filter(
+                    Message.id.in_([message_id for message_id, _, _ in page]),
+                    Message.deleted_at.is_(None),
+                )
+            )
+            messages = {message.id: message for message in loaded.scalars()}
+
             items = []
-            for message, checkpoint_id in rows[:limit]:
+            for message_id, _, checkpoint_id in page:
+                message = messages.get(message_id)
+                if message is None:
+                    continue
                 message.checkpoint_id = checkpoint_id
                 item = MessageSchema.model_validate(message)
                 if (
@@ -406,9 +418,9 @@ class MessageService(BaseDbService[Message]):
                 items.append(item)
 
             next_cursor = None
-            if has_more and items:
-                last = items[-1]
-                next_cursor = Cursor.encode(last.created_at, last.id)
+            if has_more:
+                last_id, last_created_at, _ = page[-1]
+                next_cursor = Cursor.encode(last_created_at, last_id)
 
             return CursorPaginatedResponse[MessageSchema](
                 items=items,
