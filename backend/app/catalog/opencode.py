@@ -586,12 +586,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "high"),
     ),
-    "opencode:opencode-go/hy4-preview": ModelInfo(
-        "Hy4 preview (Opencode Go)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("none", "high"),
-    ),
     "opencode:opencode-go/iceman-contributor-free": ModelInfo(
         "Iceman Contributor Free (Opencode Go)", AgentKind.OPENCODE, 262_144
     ),
