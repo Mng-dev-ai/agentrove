@@ -1,18 +1,20 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import event as sa_event, func, select
+from sqlalchemy import create_engine, event as sa_event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.deps import get_agent_service
+from app.db.base_class import Base
 from app.db.session import SessionLocal, engine
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
@@ -24,6 +26,7 @@ from app.models.schemas.queue import QueuedMessageBase
 from app.services.agent import AgentService
 from app.services.chat import ChatService
 from app.services.chat_events import ChatEvent, ChatEventPublisher
+from app.services.chat_search import ChatSearchService
 from app.services.exceptions import AgentException, ChatException, SandboxException
 from app.services.queue import QueueService
 from app.services.sandbox_providers.base import SandboxProvider
@@ -2264,6 +2267,87 @@ async def test_search_chats_returns_only_own_matches_and_rejects_blank_query(
     assert result["matches"][0]["message_id"] == str(message.id)
     assert result["matches"][0]["snippet_match"] == "needle"
     assert blank_response.status_code == 422
+
+
+def explain_query_plan(
+    _connection: Any,
+    _cursor: Any,
+    statement: str,
+    parameters: Any,
+    _context: Any,
+    _executemany: bool,
+) -> tuple[str, Any]:
+    return f"EXPLAIN QUERY PLAN {statement}", parameters
+
+
+def test_search_statement_plan_reads_role_from_index_only_when_unscoped(
+    tmp_path: Path,
+) -> None:
+    search_engine = create_engine(f"sqlite:///{tmp_path / 'search.db'}")
+    Base.metadata.create_all(search_engine)
+    sa_event.listen(
+        search_engine, "before_cursor_execute", explain_query_plan, retval=True
+    )
+    plans = {}
+    with search_engine.connect() as connection:
+        for scope, workspace_id in (("unscoped", None), ("scoped", uuid4())):
+            result = connection.execute(
+                ChatSearchService.build_search_statement(
+                    uuid4(), "needle", workspace_id
+                )
+            )
+            plans[scope] = [
+                row[-1]
+                for row in result.cursor.fetchall()
+                if row[-1].startswith("SEARCH messages ")
+            ]
+    search_engine.dispose()
+
+    assert len(plans["unscoped"]) == 1
+    assert "(chat_id=? AND role=? AND deleted_at=?)" in plans["unscoped"][0]
+    assert len(plans["scoped"]) == 1
+    assert plans["scoped"][0].endswith("(chat_id=? AND deleted_at=?)")
+
+
+async def test_search_messages_ignores_ascii_case_and_matches_wildcards_literally(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    for content in (
+        "build failed with an error",
+        "progress reached 50% today",
+        "progress reached 500 today",
+        "renamed snake_case value",
+        "renamed snakeXcase value",
+        "opened src/app path",
+        "opened srcapp path",
+    ):
+        await create_message_row(db_session, chat, content=content)
+
+    matches = {}
+    for query in ("ERROR", "50%", "e_c", "src/app"):
+        response = await client.get(
+            "/api/v1/chat/chats/search", params={"q": query}, headers=headers
+        )
+        assert response.status_code == 200
+        matches[query] = [
+            match["snippet_match"]
+            for result in response.json()["results"]
+            for match in result["matches"]
+        ]
+
+    assert matches == {
+        "ERROR": ["error"],
+        "50%": ["50%"],
+        "e_c": ["e_c"],
+        "src/app": ["src/app"],
+    }
 
 
 async def test_search_messages_reports_truncation_from_chat_cap_and_per_chat_limits(

@@ -2,9 +2,10 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, select
+from sqlalchemy import Row, Select, select
 
 from app.models.db_models.chat import Chat, Message
+from app.models.db_models.enums import MessageRole
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.chat import (
@@ -77,6 +78,43 @@ def build_snippet(content: str, query_lower: str) -> tuple[str, str, str]:
 
 
 class ChatSearchService(BaseDbService[Chat]):
+    @staticmethod
+    def build_search_statement(
+        user_id: UUID, query: str, workspace_id: UUID | None
+    ) -> Select[Any]:
+        visible_chats = (
+            Chat.user_id == user_id,
+            Chat.deleted_at.is_(None),
+            Chat.is_visible(),
+        )
+        stmt = (
+            select(
+                Message.id,
+                Message.chat_id,
+                Message.role,
+                Message.content_text,
+                Message.created_at,
+                Chat.title,
+                Chat.workspace_id,
+                Workspace.name.label("workspace_name"),
+            )
+            .join(Chat, Chat.id == Message.chat_id)
+            .join(Workspace, Workspace.id == Chat.workspace_id)
+            .where(
+                *visible_chats,
+                Message.deleted_at.is_(None),
+                Message.content_text.contains(query, autoescape=True),
+            )
+            .order_by(Message.created_at.desc())
+            .limit(SEARCH_MAX_ROWS)
+        )
+        if workspace_id is None:
+            return stmt.where(
+                Message.role.in_(tuple(MessageRole)),
+                Message.chat_id.in_(select(Chat.id).where(*visible_chats)),
+            )
+        return stmt.where(Chat.workspace_id == workspace_id)
+
     async def search_messages(
         self,
         user: User,
@@ -90,32 +128,9 @@ class ChatSearchService(BaseDbService[Chat]):
         workspace_id = self.agent_workspace_filter(user, workspace_id)
 
         async with self.session_factory() as db:
-            stmt = (
-                select(
-                    Message.id,
-                    Message.chat_id,
-                    Message.role,
-                    Message.content_text,
-                    Message.created_at,
-                    Chat.title,
-                    Chat.workspace_id,
-                    Workspace.name.label("workspace_name"),
-                )
-                .join(Chat, Chat.id == Message.chat_id)
-                .join(Workspace, Workspace.id == Chat.workspace_id)
-                .where(
-                    Chat.user_id == user.id,
-                    Chat.deleted_at.is_(None),
-                    Chat.is_visible(),
-                    Message.deleted_at.is_(None),
-                    Message.content_text.icontains(query, autoescape=True),
-                )
-                .order_by(Message.created_at.desc())
-                .limit(SEARCH_MAX_ROWS)
+            result = await db.execute(
+                self.build_search_statement(user.id, query, workspace_id)
             )
-            if workspace_id is not None:
-                stmt = stmt.where(Chat.workspace_id == workspace_id)
-            result = await db.execute(stmt)
             rows = result.all()
 
         groups, truncated = group_search_rows(rows, "chat_id", limit, per_chat_limit)

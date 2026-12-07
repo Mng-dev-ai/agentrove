@@ -1,9 +1,11 @@
+import asyncio
+import gzip
 import io
 import json
 import logging
 import mimetypes
 import posixpath
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from fastapi import (
@@ -13,6 +15,8 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Request,
+    Response,
     UploadFile,
     status,
 )
@@ -33,6 +37,7 @@ from app.core.deps import (
     get_chat_service,
     get_queue_service,
 )
+from app.core.middleware import GZIP_THREAD_MINIMUM_SIZE, accepts_gzip
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.db_models.chat import Chat, MessageAttachment
@@ -593,20 +598,30 @@ async def get_stream_status(
 @router.get("/messages/{message_id}/render", response_model=dict[str, Any])
 async def get_message_render(
     message_id: UUID,
+    request: Request,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
-) -> dict[str, Any]:
-    message = await chat_service.message_service.get_message(message_id)
-    if not message:
+) -> Response:
+    chat_id = await chat_service.message_service.get_message_chat_id(message_id)
+    if chat_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
     try:
-        await chat_service.get_chat(message.chat_id, current_user)
+        await chat_service.get_chat(chat_id, current_user)
     except ChatException:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Chat not found or access denied",
         )
-    return cast(dict[str, Any], message.content_render)
+    render = await chat_service.message_service.get_message_render_json(message_id)
+    if render is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if len(render) < GZIP_THREAD_MINIMUM_SIZE or not accepts_gzip(request.headers):
+        return Response(render, media_type="application/json")
+    return Response(
+        await asyncio.to_thread(gzip.compress, render, compresslevel=1),
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+    )
 
 
 @router.post(
