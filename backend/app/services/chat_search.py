@@ -82,6 +82,11 @@ class ChatSearchService(BaseDbService[Chat]):
     def build_search_statement(
         user_id: UUID, query: str, workspace_id: UUID | None
     ) -> Select[Any]:
+        visible_chats = (
+            Chat.user_id == user_id,
+            Chat.deleted_at.is_(None),
+            Chat.is_visible(),
+        )
         stmt = (
             select(
                 Message.id,
@@ -96,9 +101,7 @@ class ChatSearchService(BaseDbService[Chat]):
             .join(Chat, Chat.id == Message.chat_id)
             .join(Workspace, Workspace.id == Chat.workspace_id)
             .where(
-                Chat.user_id == user_id,
-                Chat.deleted_at.is_(None),
-                Chat.is_visible(),
+                *visible_chats,
                 Message.deleted_at.is_(None),
                 Message.content_text.contains(query, autoescape=True),
             )
@@ -106,7 +109,10 @@ class ChatSearchService(BaseDbService[Chat]):
             .limit(SEARCH_MAX_ROWS)
         )
         if workspace_id is None:
-            return stmt.where(Message.role.in_(tuple(MessageRole)))
+            return stmt.where(
+                Message.role.in_(tuple(MessageRole)),
+                Message.chat_id.in_(select(Chat.id).where(*visible_chats)),
+            )
         return stmt.where(Chat.workspace_id == workspace_id)
 
     async def search_messages(
