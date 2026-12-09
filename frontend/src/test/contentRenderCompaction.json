@@ -1,0 +1,797 @@
+[
+  {
+    "name": "repeated title and input are dropped once the result is omitted",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "a failed tool keeps its error",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Bash",
+          "status": "started",
+          "title": "Run tests",
+          "input": {
+            "command": "pytest"
+          }
+        }
+      },
+      {
+        "type": "tool_failed",
+        "tool": {
+          "id": "t1",
+          "name": "Bash",
+          "status": "failed",
+          "title": "Run tests",
+          "input": {
+            "command": "pytest"
+          },
+          "result": "1 failed",
+          "error": "exit code 1"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Bash",
+          "status": "started",
+          "title": "Run tests",
+          "input": {
+            "command": "pytest"
+          }
+        }
+      },
+      {
+        "type": "tool_failed",
+        "tool": {
+          "id": "t1",
+          "name": "Bash",
+          "status": "failed",
+          "error": "exit code 1"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "an updated title on a later event is kept",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "an updated input on a later event is kept",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read",
+          "input": {
+            "path": "b.txt"
+          },
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "input": {
+            "path": "b.txt"
+          }
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "a title and input that change and return are kept every time",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read b.txt",
+          "input": {
+            "path": "b.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read b.txt",
+          "input": {
+            "path": "b.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "images are omitted",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Screenshot",
+          "status": "started",
+          "title": "Screenshot"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Screenshot",
+          "status": "completed",
+          "title": "Screenshot",
+          "images": [
+            {
+              "mime_type": "image/png",
+              "data": "iVBORw0KGgo="
+            }
+          ]
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Screenshot",
+          "status": "started",
+          "title": "Screenshot"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Screenshot",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "a child tool after its parent",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "started",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p",
+          "result": "contents"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "completed",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          },
+          "result": "found it"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "started",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "completed",
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "a child tool before its parent",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p",
+          "result": "contents"
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "started",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "completed",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          },
+          "result": "found it"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "c",
+          "name": "Read",
+          "status": "completed",
+          "parent_id": "p"
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "started",
+          "title": "Explore",
+          "input": {
+            "prompt": "look"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "p",
+          "name": "Task",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "two interleaved tools fold per id",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t2",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "b.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "a contents"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t2",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read",
+          "input": {
+            "path": "b.txt"
+          },
+          "result": "b contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t2",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "b.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t2",
+          "name": "Read",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "non-tool events pass through",
+    "events": [
+      {
+        "type": "assistant_thinking",
+        "thinking": "Check the file."
+      },
+      {
+        "type": "assistant_text",
+        "text": "Reading it."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "user_steering",
+        "queued_message_id": "6f1f2b2e-0d8e-4a1c-9a43-3f6a1c2d9b10",
+        "text": "Also b.txt",
+        "attachments": []
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "contents"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "Done."
+      }
+    ],
+    "compacted": [
+      {
+        "type": "assistant_thinking",
+        "thinking": "Check the file."
+      },
+      {
+        "type": "assistant_text",
+        "text": "Reading it."
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "user_steering",
+        "queued_message_id": "6f1f2b2e-0d8e-4a1c-9a43-3f6a1c2d9b10",
+        "text": "Also b.txt",
+        "attachments": []
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed"
+        }
+      },
+      {
+        "type": "assistant_text",
+        "text": "Done."
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "without a result or images nothing is compacted",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      }
+    ],
+    "tool_results_omitted": false
+  }
+]

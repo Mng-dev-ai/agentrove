@@ -471,6 +471,7 @@ class MessageService(BaseDbService[Message]):
                     continue
                 # The client fold keeps the prior input/title when a later
                 # event omits them, so repeats of the folded value are dropped.
+                # frontend/src/test/contentRenderCompaction.json holds both sides to it.
                 if key in ("input", "title"):
                     if value and seen.get(key) == value:
                         continue
