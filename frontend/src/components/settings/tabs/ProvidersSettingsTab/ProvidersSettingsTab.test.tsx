@@ -2,17 +2,21 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMachineStore } from '@/store/machineStore';
 import type { Model } from '@/types/chat.types';
 import type { UserSettings, UserSettingsUpdate } from '@/types/user.types';
 import { ProvidersSettingsTab } from './ProvidersSettingsTab';
+
+const REMOTE_ID = 'remote-1';
 
 const { server, getInstance } = vi.hoisted(() => ({
   server: {
     disabled: [] as string[],
     version: 0,
     conflicts: 0,
-    patches: [] as { data: UserSettingsUpdate; respond: () => void }[],
+    patches: [] as { machineId: string; data: UserSettingsUpdate; respond: () => void }[],
+    fetched: [] as string[],
   },
   getInstance: vi.fn(),
 }));
@@ -40,17 +44,26 @@ const snapshot = () =>
   ({ disabled_providers: server.disabled, settings_version: server.version }) as UserSettings;
 
 vi.mock('@/services/modelService', () => ({
-  modelService: { getModels: () => Promise.resolve(MODELS) },
+  modelService: {
+    getModels: (machineId: string) => {
+      server.fetched.push(`models:${machineId}`);
+      return Promise.resolve(MODELS);
+    },
+  },
 }));
 
 vi.mock('@/services/instanceService', () => ({ instanceService: { getInstance } }));
 
 vi.mock('@/services/settingsService', () => ({
   settingsService: {
-    getSettings: () => Promise.resolve(snapshot()),
-    updateSettings: (_machineId: string, data: UserSettingsUpdate) =>
+    getSettings: (machineId: string) => {
+      server.fetched.push(`settings:${machineId}`);
+      return Promise.resolve(snapshot());
+    },
+    updateSettings: (machineId: string, data: UserSettingsUpdate) =>
       new Promise<UserSettings>((resolve, reject) => {
         server.patches.push({
+          machineId,
           data,
           respond: () => {
             if (data.expected_version !== server.version) {
@@ -85,7 +98,11 @@ async function respondToNextPatch(index: number) {
 }
 
 beforeEach(() => {
-  Object.assign(server, { disabled: [], version: 0, conflicts: 0, patches: [] });
+  Object.assign(server, { disabled: [], version: 0, conflicts: 0, patches: [], fetched: [] });
+});
+
+afterEach(() => {
+  useMachineStore.setState({ machines: [], connections: {} });
 });
 
 describe('ProvidersSettingsTab', () => {
@@ -148,5 +165,25 @@ describe('ProvidersSettingsTab', () => {
 
     expect((toggle('Claude') as HTMLButtonElement).disabled).toBe(true);
     expect(server.patches).toHaveLength(0);
+  });
+
+  it('reads and writes the selected remote machine', async () => {
+    useMachineStore.setState({
+      machines: [{ id: REMOTE_ID, name: 'Remote', url: 'https://remote.test', pairing: null }],
+      connections: { [REMOTE_ID]: { status: 'online' } },
+    });
+    renderTab();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Machine' }), {
+      target: { value: REMOTE_ID },
+    });
+    await waitFor(() => expect((toggle('Claude') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(toggle('Claude'));
+    await respondToNextPatch(0);
+
+    expect(server.patches[0].machineId).toBe(REMOTE_ID);
+    expect(server.fetched).toEqual(
+      expect.arrayContaining([`settings:${REMOTE_ID}`, `models:${REMOTE_ID}`]),
+    );
   });
 });
