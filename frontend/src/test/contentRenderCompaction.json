@@ -739,6 +739,181 @@
     "tool_results_omitted": true
   },
   {
+    "name": "an empty input between equal inputs is kept",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {}
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          },
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "input": {}
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "a repeated empty input is dropped",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {}
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "Read",
+          "input": {},
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read",
+          "input": {}
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed"
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
+    "name": "an empty title and a null input keep the earlier values",
+    "events": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "",
+          "input": null,
+          "result": "contents"
+        }
+      }
+    ],
+    "compacted": [
+      {
+        "type": "tool_started",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "started",
+          "title": "Read a.txt",
+          "input": {
+            "path": "a.txt"
+          }
+        }
+      },
+      {
+        "type": "tool_completed",
+        "tool": {
+          "id": "t1",
+          "name": "Read",
+          "status": "completed",
+          "title": "",
+          "input": null
+        }
+      }
+    ],
+    "tool_results_omitted": true
+  },
+  {
     "name": "without a result or images nothing is compacted",
     "events": [
       {
