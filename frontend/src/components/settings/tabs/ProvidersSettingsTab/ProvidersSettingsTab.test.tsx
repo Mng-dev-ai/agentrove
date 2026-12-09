@@ -167,6 +167,23 @@ describe('ProvidersSettingsTab', () => {
     expect(server.patches).toHaveLength(0);
   });
 
+  it('shows the update note only once the machine answers without provider toggles', async () => {
+    let answer: (instance: { instance_id: string; capabilities: string[] }) => void = () => {};
+    getInstance.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProvidersSettingsTab />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('1 model');
+
+    expect(screen.queryByText('Update this machine to choose its providers.')).toBeNull();
+    expect((toggle('Claude') as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => answer({ instance_id: 'local', capabilities: [] }));
+    expect(await screen.findByText('Update this machine to choose its providers.')).toBeTruthy();
+  });
+
   it('reads and writes the selected remote machine', async () => {
     useMachineStore.setState({
       machines: [{ id: REMOTE_ID, name: 'Remote', url: 'https://remote.test', pairing: null }],

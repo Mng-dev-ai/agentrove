@@ -11,7 +11,7 @@ import { SectionCard, SettingRow } from '@/components/settings/SettingsCard/Sett
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Switch } from '@/components/ui/primitives/Switch/Switch';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
+import { useMachineCapabilityQuery } from '@/hooks/queries/useMachineQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useUpdateSettingsMutation } from '@/hooks/queries/useSettingsQueries';
 import { useMachineSettings } from '@/hooks/useMachineSettings';
@@ -199,7 +199,8 @@ function ProviderCards({ machineId, settings, canToggle }: ProviderCardsProps) {
 
 export function ProvidersSettingsTab() {
   const { machineOptions, machine, selectMachine, settings, load } = useMachineSettings();
-  const canToggle = useMachineCapability(machine.id, 'provider_toggles') === true;
+  const capability = useMachineCapabilityQuery(machine.id, 'provider_toggles');
+  const canToggle = capability.data === true;
   const showSelect = machineOptions.length > 1;
 
   return (
@@ -210,7 +211,7 @@ export function ProvidersSettingsTab() {
           Turn off the agents you don&apos;t use. Their models disappear from every model picker.
           {!showSelect && ' Applies to this machine.'}
         </p>
-        {!canToggle && (
+        {capability.isSuccess && !canToggle && (
           <p className={styles.description}>
             Update {machine.id === LOCAL_MACHINE_ID ? 'this machine' : machine.name} to choose its
             providers.

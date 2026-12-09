@@ -109,18 +109,19 @@ export const useUploadLimits = (machineId: string): UploadLimits => {
 const hasCapability = (instance: InstanceInfo | undefined, capability: MachineCapability) =>
   instance?.capabilities?.includes(capability);
 
-export const useMachineCapability = (
-  machineId: string,
-  capability: MachineCapability,
-): boolean | undefined => {
+export const useMachineCapabilityQuery = (machineId: string, capability: MachineCapability) => {
   const online = useMachineOnline(machineId);
-  const { data } = useQuery({
+  return useQuery({
     ...instanceQuery(machineId),
     select: (instance: InstanceInfo) => hasCapability(instance, capability),
     enabled: online,
   });
-  return data;
 };
+
+export const useMachineCapability = (
+  machineId: string,
+  capability: MachineCapability,
+): boolean | undefined => useMachineCapabilityQuery(machineId, capability).data;
 
 export type OutsideFilesSupport = 'pending' | 'offline' | 'supported' | 'unsupported';
 
