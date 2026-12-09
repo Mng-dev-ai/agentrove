@@ -5,7 +5,11 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import type { ToolPermissionRequest } from '@/types/chat.types';
+import type {
+  ChatElicitationRequest,
+  ServerNotification,
+  ToolPermissionRequest,
+} from '@/types/chat.types';
 import { logger } from '@/utils/logger';
 
 // Dedup OS notifications when SSE envelopes replay on reconnect.
@@ -163,16 +167,28 @@ export async function notifyStreamComplete(options: NotifyOptions = {}): Promise
   }
 }
 
-export async function notifyQuestion(
-  message: string,
+export async function notifyServerNotification(
+  notification: ServerNotification,
   options: NotifyOptions = {},
 ): Promise<boolean> {
   try {
-    return await deliver(
-      'Question for you',
-      assistantBody(message, 'The agent is waiting for your answer.'),
-      options.onClick,
-    );
+    return await deliver(notification.title, notification.body, options.onClick);
+  } catch (error) {
+    logger.debug('Failed to send server notification', 'notifications', error);
+    return false;
+  }
+}
+
+export async function notifyQuestion(
+  request: ChatElicitationRequest,
+  options: NotifyOptions = {},
+): Promise<boolean> {
+  const { title, body } = request.notification ?? {
+    title: 'Question for you',
+    body: assistantBody(request.message, 'The agent is waiting for your answer.'),
+  };
+  try {
+    return await deliver(title, body, options.onClick);
   } catch (error) {
     logger.debug('Failed to send question notification', 'notifications', error);
     return false;
@@ -180,7 +196,7 @@ export async function notifyQuestion(
 }
 
 export async function notifyPermissionRequest(
-  request: ToolPermissionRequest,
+  request: ToolPermissionRequest & { notification?: ServerNotification },
   options: NotifyOptions = {},
 ): Promise<boolean> {
   // Claimed synchronously so concurrent replays can't double-notify, and
@@ -190,7 +206,7 @@ export async function notifyPermissionRequest(
   }
   NOTIFIED_PERMISSION_REQUESTS.add(request.request_id);
 
-  const { title, body } = buildPermissionNotification(request);
+  const { title, body } = request.notification ?? buildPermissionNotification(request);
 
   try {
     const delivered = await deliver(title, body, options.onClick);

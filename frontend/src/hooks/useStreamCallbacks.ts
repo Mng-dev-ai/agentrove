@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { extractAssistantText, type StreamContentBuffer } from '@/utils/stream';
-import { notifyStreamComplete } from '@/utils/notifications';
+import { notifyServerNotification, notifyStreamComplete } from '@/utils/notifications';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatMachineId } from '@/store/machineOrigin';
 import { markChatViewed } from '@/hooks/queries/useChatQueries';
@@ -16,10 +16,11 @@ import { useBackgroundNotify } from '@/hooks/useBackgroundNotify';
 import type {
   AssistantStreamEvent,
   Chat,
+  ChatElicitationRequest,
   ContextUsage,
-  ElicitationRequest,
   Message,
   PermissionRequest,
+  ServerNotification,
 } from '@/types/chat.types';
 import type { QueueProcessingData, StreamEnvelope, StreamState } from '@/types/stream.types';
 import { streamService } from '@/services/streamService';
@@ -64,7 +65,7 @@ interface UseStreamCallbacksParams {
   queryClient: QueryClient;
   onContextUsageUpdate?: (data: ContextUsage, chatId?: string) => void;
   onPermissionRequest?: (request: PermissionRequest) => void;
-  onElicitationRequest?: (request: ElicitationRequest) => void;
+  onElicitationRequest?: (request: ChatElicitationRequest) => void;
   onElicitationDismissed?: (requestId: string) => void;
   setMessages: Dispatch<SetStateAction<Message[]>>;
   setStreamState: Dispatch<SetStateAction<StreamState>>;
@@ -82,6 +83,7 @@ interface UseStreamCallbacksResult {
     streamId?: string,
     terminalKind?: 'complete' | 'cancelled',
     durationMs?: number | null,
+    notification?: ServerNotification,
   ) => void;
   onError: (error: Error, messageId?: string, streamId?: string) => void;
   onQueueProcess: (data: QueueProcessingData) => void;
@@ -131,6 +133,7 @@ export function useStreamCallbacks({
       streamId?: string,
       terminalKind?: 'complete' | 'cancelled',
       durationMs?: number | null,
+      notification?: ServerNotification,
     ) => void;
     onError?: (error: Error, messageId?: string, streamId?: string) => void;
     onQueueProcess?: (data: QueueProcessingData) => void;
@@ -298,6 +301,7 @@ export function useStreamCallbacks({
             tool_name,
             tool_input,
             options,
+            notification: payload.notification,
             seq: envelope.seq,
           });
         }
@@ -326,6 +330,7 @@ export function useStreamCallbacks({
             message: typeof data.message === 'string' ? data.message : '',
             tool_call_id: typeof data.tool_call_id === 'string' ? data.tool_call_id : null,
             requested_schema: data.requested_schema ?? {},
+            notification: payload.notification,
           });
         }
         return;
@@ -372,6 +377,14 @@ export function useStreamCallbacks({
         return;
       }
 
+      if (envelope.kind === 'error' && envelope.payload.notification) {
+        const { notification } = envelope.payload;
+        notifyBackground(`/chat/${envelope.chatId}`, 'notify_completions', (options) =>
+          notifyServerNotification(notification, options),
+        );
+        return;
+      }
+
       if (envelope.kind === 'tool_completed') {
         scheduleGitRefresh(envelope.chatId, () =>
           refreshChatGitState(queryClient, envelope.chatId),
@@ -403,6 +416,7 @@ export function useStreamCallbacks({
     [
       chatId,
       ensureBuffer,
+      notifyBackground,
       onContextUsageUpdate,
       onElicitationDismissed,
       onElicitationRequest,
@@ -421,6 +435,7 @@ export function useStreamCallbacks({
       streamId?: string,
       terminalKind: 'complete' | 'cancelled' = 'complete',
       durationMs?: number | null,
+      notification?: ServerNotification,
     ) => {
       if (messageId && pendingStopRef.current.delete(messageId)) {
         for (const envelope of takePendingStopEnvelopes(messageId)) {
@@ -506,7 +521,10 @@ export function useStreamCallbacks({
         notifyBackground(
           targetChatId ? `/chat/${targetChatId}` : undefined,
           'notify_completions',
-          (options) => notifyStreamComplete({ ...options, message: assistantText }),
+          (options) =>
+            notification
+              ? notifyServerNotification(notification, options)
+              : notifyStreamComplete({ ...options, message: assistantText }),
         );
       }
 

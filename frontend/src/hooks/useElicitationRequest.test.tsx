@@ -43,6 +43,6 @@ describe('useElicitationRequest', () => {
     const [, , notifyFn] = h.notifyBackground.mock.calls[0];
     const onClick = vi.fn();
     notifyFn({ onClick });
-    expect(h.notifyQuestion).toHaveBeenCalledWith('Which branch?', { onClick });
+    expect(h.notifyQuestion).toHaveBeenCalledWith(request, { onClick });
   });
 });

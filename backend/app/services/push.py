@@ -2,7 +2,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
 import httpx
@@ -35,6 +35,12 @@ DEAD_TOKEN_REASONS = frozenset(
     {"BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"}
 )
 SEND_BATCH_SIZE = 100
+QUESTION_TITLE = "Question for you"
+
+
+class PushNotice(TypedDict):
+    title: str
+    body: str
 
 
 class PushService:
@@ -109,34 +115,22 @@ class PushService:
         path: str,
         request_id: str,
         tool_name: str,
+        notice: PushNotice,
         sub_thread: bool,
     ) -> None:
-        setting = UserSettings.notify_permission_requests
-        if tool_name == "AskUserQuestion":
-            setting = UserSettings.notify_questions
-            title, body = (
-                "Question for you",
-                "The agent is waiting for your answer.",
-            )
-        elif tool_name == "ExitPlanMode":
-            title, body = (
-                "Plan ready for approval",
-                "Review the plan and approve or reject it.",
-            )
-        else:
-            title, body = (
-                "Permission needed",
-                f'Tool "{tool_name}" is waiting for your approval.',
-            )
         await self.enqueue(
             user_id=user_id,
             event_key=f"{path}:perm:{request_id}",
-            title=title,
-            body=body,
+            title=notice["title"],
+            body=notice["body"],
             path=path,
             collapse_id=f"perm:{request_id}",
             ttl_seconds=PERMISSION_TTL_SECONDS,
-            setting=setting,
+            setting=(
+                UserSettings.notify_questions
+                if tool_name == "AskUserQuestion"
+                else UserSettings.notify_permission_requests
+            ),
             sub_thread=sub_thread,
         )
 
@@ -168,15 +162,14 @@ class PushService:
         user_id: UUID,
         chat_id: str,
         message_id: str,
-        failed: bool,
-        reply: str,
+        notice: PushNotice,
         sub_thread: bool,
     ) -> None:
         await self.enqueue(
             user_id=user_id,
             event_key=f"{message_id}:complete",
-            title="Task failed" if failed else "Task completed",
-            body=self.truncated(reply.strip()) or "Open the chat to see the result.",
+            title=notice["title"],
+            body=notice["body"],
             path=f"/chat/{chat_id}",
             collapse_id=f"{chat_id}:complete",
             ttl_seconds=COMPLETION_TTL_SECONDS,
@@ -209,6 +202,38 @@ class PushService:
         if len(text) > BODY_MAX_CHARS:
             return text[:BODY_MAX_CHARS].rstrip() + "…"
         return text
+
+    @staticmethod
+    def permission_notice(tool_name: str) -> PushNotice:
+        if tool_name == "AskUserQuestion":
+            return {
+                "title": QUESTION_TITLE,
+                "body": "The agent is waiting for your answer.",
+            }
+        if tool_name == "ExitPlanMode":
+            return {
+                "title": "Plan ready for approval",
+                "body": "Review the plan and approve or reject it.",
+            }
+        return {
+            "title": "Permission needed",
+            "body": f'Tool "{tool_name}" is waiting for your approval.',
+        }
+
+    @classmethod
+    def question_notice(cls, message: str) -> PushNotice:
+        return {
+            "title": QUESTION_TITLE,
+            "body": cls.truncated(message.strip())
+            or "The agent is waiting for your answer.",
+        }
+
+    @classmethod
+    def completion_notice(cls, *, failed: bool, reply: str) -> PushNotice:
+        return {
+            "title": "Task failed" if failed else "Task completed",
+            "body": cls.truncated(reply.strip()) or "Open the chat to see the result.",
+        }
 
     async def enqueue(
         self,

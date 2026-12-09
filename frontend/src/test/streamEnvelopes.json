@@ -89,6 +89,10 @@
             "permission_mode": "acceptEdits"
           }
         ]
+      },
+      "notification": {
+        "title": "Permission needed",
+        "body": "Tool \"Bash\" is waiting for your approval."
       }
     }
   },
@@ -123,7 +127,8 @@
           "type": "object",
           "properties": { "directory": { "type": "string" } }
         }
-      }
+      },
+      "notification": { "title": "Question for you", "body": "Which directory?" }
     }
   },
   {
@@ -264,7 +269,11 @@
     "streamId": "33333333-3333-4333-8333-333333333333",
     "seq": 22,
     "kind": "complete",
-    "payload": { "status": "completed", "duration_ms": 1200 }
+    "payload": {
+      "status": "completed",
+      "duration_ms": 1200,
+      "notification": { "title": "Task completed", "body": "Listing the files." }
+    }
   },
   {
     "chatId": "11111111-1111-4111-8111-111111111111",
@@ -280,6 +289,12 @@
     "streamId": "33333333-3333-4333-8333-333333333333",
     "seq": 24,
     "kind": "error",
-    "payload": { "error": "Stream ended unexpectedly" }
+    "payload": {
+      "error": "Agent crashed",
+      "notification": {
+        "title": "Task failed",
+        "body": "Listing the files.\n\nError: Agent crashed"
+      }
+    }
   }
 ]

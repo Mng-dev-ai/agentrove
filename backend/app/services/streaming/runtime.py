@@ -259,7 +259,15 @@ class ChatStreamRuntime:
                 kind, payload = StreamEnvelope.terminal_event_payload(
                     status, duration_ms, str(exc)
                 )
-                await self._emit_terminal_signal(kind, payload)
+                if status == MessageStreamStatus.FAILED:
+                    await self._emit_outcome(
+                        kind,
+                        payload,
+                        failed=True,
+                        reply=self.event_log.snapshot.content_text,
+                    )
+                else:
+                    await self._emit_terminal_signal(kind, payload)
             raise
 
     async def _consume_stream(
@@ -524,6 +532,14 @@ class ChatStreamRuntime:
         apply_snapshot: bool = True,
     ) -> int:
         is_terminal_signal = kind in MessageService.TERMINAL_SIGNAL_KINDS
+        if self.member_turn is None and kind == "permission_request":
+            payload["notification"] = PushService.permission_notice(
+                payload["tool_name"]
+            )
+        if self.member_turn is None and kind == "elicitation_request":
+            payload["notification"] = PushService.question_notice(
+                payload["data"]["message"]
+            )
         if self.member_turn is not None and not is_terminal_signal:
             await self.member_turn.event_sink(kind, payload)
 
@@ -540,6 +556,7 @@ class ChatStreamRuntime:
                 path=f"/chat/{self.chat_id}",
                 request_id=payload["request_id"],
                 tool_name=payload["tool_name"],
+                notice=payload["notification"],
                 sub_thread=self.chat.parent_chat_id is not None,
             )
         if kind == "elicitation_request" and self.member_turn is None:
@@ -547,8 +564,8 @@ class ChatStreamRuntime:
                 user_id=self.chat.user_id,
                 path=f"/chat/{self.chat_id}",
                 request_id=f"{self.assistant_message_id}:{payload['request_id']}",
-                title="Question for you",
-                body=payload["data"]["message"],
+                title=payload["notification"]["title"],
+                body=payload["notification"]["body"],
                 sub_thread=self.chat.parent_chat_id is not None,
             )
         if (
@@ -599,9 +616,10 @@ class ChatStreamRuntime:
             )
             if not queue_processed:
                 await self._emit_context_usage(stream_result)
-                await self._emit_terminal_signal(kind, payload)
-                await self._push_completion(failed=False, reply=final_content)
-        elif status == MessageStreamStatus.INTERRUPTED:
+                await self._emit_outcome(
+                    kind, payload, failed=False, reply=final_content
+                )
+        else:
             if await self._process_next_queued(
                 include_normal=False, prior_duration_ms=duration_ms
             ):
@@ -609,10 +627,6 @@ class ChatStreamRuntime:
                 return final_content
             await self._emit_context_usage(stream_result)
             await self._emit_terminal_signal(kind, payload)
-        else:
-            await self._emit_context_usage(stream_result)
-            await self._emit_terminal_signal(kind, payload)
-            await self._push_completion(failed=True, reply=final_content)
 
         return final_content
 
@@ -635,15 +649,24 @@ class ChatStreamRuntime:
                 logger.exception("Failed to emit terminal signal during cancellation")
             raise
 
-    async def _push_completion(self, *, failed: bool, reply: str) -> None:
+    async def _emit_outcome(
+        self,
+        kind: StreamEnvelopeKind,
+        payload: dict[str, Any],
+        *,
+        failed: bool,
+        reply: str,
+    ) -> None:
         if self.member_turn is not None:
+            await self._emit_terminal_signal(kind, payload)
             return
+        notice = PushService.completion_notice(failed=failed, reply=reply)
+        await self._emit_terminal_signal(kind, {**payload, "notification": notice})
         await PushService(self.session_factory).notify_completion(
             user_id=self.chat.user_id,
             chat_id=self.chat_id,
             message_id=self.assistant_message_id,
-            failed=failed,
-            reply=reply,
+            notice=notice,
             sub_thread=self.chat.parent_chat_id is not None,
         )
 

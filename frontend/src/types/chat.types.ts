@@ -341,6 +341,12 @@ export interface PermissionOption {
   permission_mode?: PermissionMode | null;
 }
 
+// Title and body the backend also pushed for the event; absent from older machines.
+export interface ServerNotification {
+  title: string;
+  body: string;
+}
+
 export interface ToolPermissionRequest {
   request_id: string;
   tool_name: string;
@@ -351,6 +357,7 @@ export interface ToolPermissionRequest {
 export interface PermissionRequest extends ToolPermissionRequest {
   // Envelope seq for dedupe on reconnect (request_id can be reused across turns).
   seq: number;
+  notification?: ServerNotification;
 }
 
 // Flat JSON-schema subset the agent may ask the user to fill in. Property values
@@ -366,6 +373,10 @@ export interface ElicitationRequest {
   message: string;
   tool_call_id: string | null;
   requested_schema: ElicitationSchema;
+}
+
+export interface ChatElicitationRequest extends ElicitationRequest {
+  notification?: ServerNotification;
 }
 
 export type ElicitationAction = 'accept' | 'decline' | 'cancel';

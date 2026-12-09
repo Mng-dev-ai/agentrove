@@ -71,6 +71,7 @@ class ChannelRequests:
             path=f"/channels/{state.channel.id}",
             request_id=request_id,
             tool_name=payload["tool_name"],
+            notice=PushService.permission_notice(payload["tool_name"]),
             sub_thread=False,
         )
 

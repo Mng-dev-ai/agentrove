@@ -14,7 +14,7 @@ import {
   type ChannelEnvelope,
   type ChannelMessage,
 } from '@/types/channel.types';
-import type { ChatRequest } from '@/types/chat.types';
+import type { ChatRequest, ServerNotification } from '@/types/chat.types';
 import type {
   ActiveStream,
   ApiStreamResponse,
@@ -37,6 +37,7 @@ export interface StreamOptions {
     streamId?: string,
     terminalKind?: 'complete' | 'cancelled',
     durationMs?: number | null,
+    notification?: ServerNotification,
   ) => void;
   onError?: (error: Error, messageId?: string, streamId?: string) => void;
   onQueueProcess?: (data: QueueProcessingData) => void;
@@ -52,6 +53,7 @@ interface StreamReconnectOptions {
     streamId?: string,
     terminalKind?: 'complete' | 'cancelled',
     durationMs?: number | null,
+    notification?: ServerNotification,
   ) => void;
   onError?: (error: Error, messageId?: string, streamId?: string) => void;
   onQueueProcess?: (data: QueueProcessingData) => void;
@@ -289,7 +291,13 @@ class StreamService {
       if (parsed.kind === 'complete') {
         useStreamStore.getState().markCompleted(chatId);
       }
-      callbacks?.onComplete?.(parsed.messageId, parsed.streamId, parsed.kind, durationMs);
+      callbacks?.onComplete?.(
+        parsed.messageId,
+        parsed.streamId,
+        parsed.kind,
+        durationMs,
+        parsed.kind === 'complete' ? parsed.payload.notification : undefined,
+      );
       return;
     }
 

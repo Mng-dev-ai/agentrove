@@ -62,6 +62,14 @@ describe('notifyPermissionRequest', () => {
     });
   });
 
+  it("delivers the server's title and body verbatim when the request carries them", async () => {
+    const { notifyPermissionRequest } = await load();
+    const notification = { title: 'Server title', body: `  ${'y'.repeat(250)}` };
+    await notifyPermissionRequest(request({ tool_name: 'ExitPlanMode', notification }));
+
+    expect(sendNotification).toHaveBeenCalledWith(notification);
+  });
+
   it('deduplicates repeat notifications for the same request id', async () => {
     const { notifyPermissionRequest } = await load();
     await notifyPermissionRequest(request({ request_id: 'dup' }));
@@ -181,6 +189,28 @@ describe('app badge', () => {
     const { bumpAppBadge } = await load();
 
     await expect(bumpAppBadge()).resolves.toBeUndefined();
+  });
+});
+
+describe('notifyQuestion', () => {
+  const question = {
+    request_id: 'e1',
+    message: '  Which branch?  ',
+    tool_call_id: null,
+    requested_schema: {},
+  };
+
+  it("delivers the server's title and body verbatim, else builds them from the message", async () => {
+    const { notifyQuestion } = await load();
+    const notification = { title: 'Server title', body: `  ${'y'.repeat(250)}` };
+    await notifyQuestion({ ...question, notification });
+    expect(sendNotification).toHaveBeenLastCalledWith(notification);
+
+    await notifyQuestion(question);
+    expect(sendNotification).toHaveBeenLastCalledWith({
+      title: 'Question for you',
+      body: 'Which branch?',
+    });
   });
 });
 

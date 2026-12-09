@@ -24,6 +24,12 @@ import channelEnvelopes from '@/test/channelEnvelopes.json';
 import streamEnvelopes from '@/test/streamEnvelopes.json';
 import { useStreamCallbacks } from './useStreamCallbacks';
 
+const notifyBackground = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useBackgroundNotify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useBackgroundNotify')>()),
+  useBackgroundNotify: () => notifyBackground,
+}));
+
 // The real connection opens an EventSource for any registered stream and fails it.
 vi.mock('@/services/streamConnection', () => ({
   streamConnection: { configure: vi.fn(), requestReplay: vi.fn() },
@@ -34,6 +40,8 @@ const deliverRawEnvelope = vi.mocked(streamConnection.configure).mock.calls[0][0
 const ENVELOPE_IDS: EnvelopeIds = { chatId: 'c1', messageId: 'a1', streamId: 's1', seq: 1 };
 const CHANNEL_ENVELOPES = channelEnvelopes as ChannelEnvelope[];
 const CHANNEL_ID = CHANNEL_ENVELOPES[0].channelId;
+const COMPLETED = { title: 'Task completed', body: 'Renamed the guard.' };
+const FAILED = { title: 'Task failed', body: 'Error: Overloaded' };
 const ALLOW_OPTION: PermissionOption = {
   kind: 'allow_once',
   name: 'Allow',
@@ -114,6 +122,20 @@ function renderCallbacks(initialMessages: Message[] = [makeMessage('a1')]) {
 
 const flushTimers = () => act(() => vi.advanceTimersByTime(50));
 
+function stubWebNotifications() {
+  const shown: { title: string; body?: string }[] = [];
+  vi.stubGlobal(
+    'Notification',
+    class {
+      static permission = 'granted';
+      constructor(title: string, options?: NotificationOptions) {
+        shown.push({ title, body: options?.body });
+      }
+    },
+  );
+  return shown;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
@@ -130,6 +152,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('content envelopes', () => {
@@ -302,8 +325,14 @@ describe('side-effect envelopes', () => {
       priorDurationMs: queued.prior_duration_ms,
     });
     expect(callbacks.onComplete.mock.calls).toEqual([
-      ['a1', 's1', 'complete', entryOf('complete').payload.duration_ms],
-      ['a1', 's1', 'cancelled', entryOf('cancelled').payload.duration_ms],
+      [
+        'a1',
+        's1',
+        'complete',
+        entryOf('complete').payload.duration_ms,
+        entryOf('complete').payload.notification,
+      ],
+      ['a1', 's1', 'cancelled', entryOf('cancelled').payload.duration_ms, undefined],
     ]);
     expect(callbacks.onError.mock.calls[0][0].getDetailedMessage()).toContain(
       entryOf('error').payload.error,
@@ -315,6 +344,7 @@ describe('side-effect envelopes', () => {
       tool_name: permission.payload.tool_name,
       tool_input: permission.payload.tool_input,
       options: permission.payload.data?.options,
+      notification: permission.payload.notification,
       seq: permission.seq,
     });
     const elicitation = entryOf('elicitation_request').payload;
@@ -323,6 +353,7 @@ describe('side-effect envelopes', () => {
       message: elicitation.data?.message,
       tool_call_id: elicitation.data?.tool_call_id,
       requested_schema: elicitation.data?.requested_schema,
+      notification: elicitation.notification,
     });
     expect(handlers.onElicitationDismissed).toHaveBeenCalledWith(
       entryOf('elicitation_dismissed').payload.request_id,
@@ -507,6 +538,38 @@ describe('terminal events', () => {
 
     expect(toastError).toHaveBeenCalledWith('Connection lost');
     expect(result.current.streamState).toBe('idle');
+  });
+
+  it('notifies the server copy of a completed or failed turn under notify_completions', async () => {
+    const shown = stubWebNotifications();
+    const { result } = renderCallbacks();
+
+    act(() => {
+      result.current.onEnvelope(text('Done'));
+      result.current.onComplete('a1', 's1', 'complete', 1, COMPLETED);
+      result.current.onEnvelope(
+        envelope({ kind: 'error', payload: { error: 'Overloaded', notification: FAILED } }),
+      );
+    });
+
+    expect(notifyBackground.mock.calls.map(([path, event]) => [path, event])).toEqual([
+      ['/chat/c1', 'notify_completions'],
+      ['/chat/c1', 'notify_completions'],
+    ]);
+    for (const [, , notify] of notifyBackground.mock.calls) await notify({});
+    expect(shown).toEqual([COMPLETED, FAILED]);
+  });
+
+  it('stays silent on a connection failure and on an error envelope without server copy', () => {
+    const { result } = renderCallbacks();
+
+    act(() => {
+      result.current.onEnvelope(envelope({ kind: 'error', payload: { error: 'Overloaded' } }));
+      result.current.onError(new Error('Overloaded'), 'a1', 's1');
+      result.current.onError(new Error('Stream connection error'), 'a1');
+    });
+
+    expect(notifyBackground).not.toHaveBeenCalled();
   });
 });
 

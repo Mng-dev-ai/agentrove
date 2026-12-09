@@ -5,6 +5,7 @@ import type {
   MessageAttachment,
   PermissionOption,
   PlanEntry,
+  ServerNotification,
 } from './chat.types';
 import type { ToolEventPayload } from './tools.types';
 
@@ -87,6 +88,7 @@ export type StreamEnvelope =
         tool_name: string;
         tool_input: Record<string, unknown>;
         data: { options: PermissionOption[] };
+        notification?: ServerNotification;
       }
     >
   | StreamEnvelopeBase<
@@ -104,12 +106,14 @@ export type StreamEnvelope =
           tool_call_id: string | null;
           requested_schema: ElicitationSchema;
         };
+        notification?: ServerNotification;
       }
     >
   | StreamEnvelopeBase<'prompt_suggestions', { suggestions: string[] }>
   | StreamEnvelopeBase<'plan', { data: { entries: PlanEntry[] } }>
-  | StreamEnvelopeBase<'complete' | 'cancelled', TerminalPayload>
-  | StreamEnvelopeBase<'error', { error: string }>
+  | StreamEnvelopeBase<'complete', TerminalPayload & { notification?: ServerNotification }>
+  | StreamEnvelopeBase<'cancelled', TerminalPayload>
+  | StreamEnvelopeBase<'error', { error: string; notification?: ServerNotification }>
   | StreamEnvelopeBase<
       'queue_processing',
       {
@@ -158,6 +162,7 @@ export interface ActiveStream {
       streamId?: string,
       terminalKind?: 'complete' | 'cancelled',
       durationMs?: number | null,
+      notification?: ServerNotification,
     ) => void;
     onError?: (error: Error, messageId?: string, streamId?: string) => void;
     onQueueProcess?: (data: QueueProcessingData) => void;
