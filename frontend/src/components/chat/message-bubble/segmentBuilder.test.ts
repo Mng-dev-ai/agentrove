@@ -6,13 +6,30 @@ import {
   type ToolSegment,
 } from './segmentBuilder';
 import type { AssistantStreamEvent, PlanEntry } from '@/types/chat.types';
-import type { ToolEventPayload } from '@/types/tools.types';
+import type { ToolAggregate, ToolEventPayload } from '@/types/tools.types';
+import contentRenderCompaction from '@/test/contentRenderCompaction.json';
+
+const COMPACTION_CASES = contentRenderCompaction as CompactionCase[];
+
+interface CompactionCase {
+  name: string;
+  events: AssistantStreamEvent[];
+  compacted: AssistantStreamEvent[];
+  tool_results_omitted: boolean;
+}
 
 const toolPayload = (over: Partial<ToolEventPayload> & { id: string }): ToolEventPayload => ({
   name: 'Bash',
   title: 'run',
   status: 'started',
   ...over,
+});
+
+const withoutResults = (tool: ToolAggregate): ToolAggregate => ({
+  ...tool,
+  result: undefined,
+  images: undefined,
+  children: tool.children.map(withoutResults),
 });
 
 describe('buildSegments — text/thinking translation', () => {
@@ -301,5 +318,14 @@ describe('segmentsEqual', () => {
     const text: MessageSegment = { kind: 'text', id: 'x', text: 't' };
     expect(segmentsEqual(text, { ...text, id: 'y' })).toBe(false);
     expect(segmentsEqual(text, { kind: 'thinking', id: 'x', text: 't' })).toBe(false);
+  });
+});
+
+describe('buildSegments — compacted history', () => {
+  it.each(COMPACTION_CASES)('$name', ({ events, compacted }) => {
+    const full = buildSegments(events).map((segment) =>
+      segment.kind === 'tool' ? { ...segment, tool: withoutResults(segment.tool) } : segment,
+    );
+    expect(buildSegments(compacted)).toEqual(full);
   });
 });

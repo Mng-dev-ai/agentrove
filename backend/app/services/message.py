@@ -471,11 +471,11 @@ class MessageService(BaseDbService[Message]):
                     continue
                 # The client fold keeps the prior input/title when a later
                 # event omits them, so repeats of the folded value are dropped.
-                if key in ("input", "title"):
-                    if value and seen.get(key) == value:
+                # frontend/src/test/contentRenderCompaction.json holds both sides to it.
+                if key in ("input", "title") and value not in (None, ""):
+                    if seen.get(key) == value:
                         continue
-                    if value:
-                        seen[key] = value
+                    seen[key] = value
                 slim[key] = value
             compacted.append({**event, "tool": slim})
         return cast(
