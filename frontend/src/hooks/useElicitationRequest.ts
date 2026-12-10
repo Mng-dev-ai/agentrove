@@ -4,13 +4,18 @@ import { useElicitationStore } from '@/store/elicitationStore';
 import { useBackgroundNotify } from '@/hooks/useBackgroundNotify';
 import { notifyQuestion } from '@/utils/notifications';
 import { executePermissionResponse } from '@/utils/permissionResponse';
-import type { ElicitationAction, ElicitationContent, ElicitationRequest } from '@/types/chat.types';
+import type {
+  ChatElicitationRequest,
+  ElicitationAction,
+  ElicitationContent,
+  ElicitationRequest,
+} from '@/types/chat.types';
 
 interface UseElicitationRequestReturn {
   pendingRequest: ElicitationRequest | null;
   isLoading: boolean;
   error: string | null;
-  handleElicitationRequest: (request: ElicitationRequest) => void;
+  handleElicitationRequest: (request: ChatElicitationRequest) => void;
   handleElicitationDismissed: (requestId: string) => void;
   handleSubmit: (content: ElicitationContent) => Promise<void>;
   handleSkip: () => Promise<void>;
@@ -38,12 +43,12 @@ export function useElicitationRequest(chatId: string | undefined): UseElicitatio
   }
 
   const handleElicitationRequest = useCallback(
-    (request: ElicitationRequest) => {
+    (request: ChatElicitationRequest) => {
       if (!chatId) return;
       const added = useElicitationStore.getState().enqueueElicitationRequest(chatId, request);
       if (added) {
         notifyBackground(`/chat/${chatId}`, 'notify_questions', (options) =>
-          notifyQuestion(request.message, options),
+          notifyQuestion(request, options),
         );
       }
     },

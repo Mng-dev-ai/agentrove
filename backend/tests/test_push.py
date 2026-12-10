@@ -12,17 +12,36 @@ from app.core.security import get_password_hash
 from app.db.session import SessionLocal, begin_immediate
 from app.models.db_models.push import PushDevice
 from app.models.db_models.user import User, UserSettings
+from app.models.db_models.workspace import Workspace
 from app.services.push import PushService
 
-from tests.conftest import EmailCapture, FakeApns, LoginClient, UserFactory
+from tests.conftest import (
+    EmailCapture,
+    FakeAgentHandle,
+    FakeApns,
+    LoginClient,
+    UserFactory,
+)
+from tests.fake_acp_agent import (
+    MARKER_ASK_USER_QUESTION,
+    MARKER_CRASH_MID_PROMPT,
+    MARKER_ELICITATION,
+    MARKER_EXIT_PLAN_MODE,
+    MARKER_PERMISSION,
+)
 from tests.helpers import (
     DEVICE_TOKEN,
     RACE_WINDOW_SECONDS,
     create_authenticated_workspace,
+    create_chat,
     create_chat_row,
     deliveries,
     post_message,
+    read_message_events,
     register_device,
+    send_message,
+    wait_for_message,
+    wait_for_message_event,
 )
 
 pytestmark = pytest.mark.anyio
@@ -268,6 +287,7 @@ async def enqueue_every_event(user_id: UUID, *, sub_thread: bool) -> None:
             path="/chat/c",
             request_id=request_id,
             tool_name=tool_name,
+            notice=PushService.permission_notice(tool_name),
             sub_thread=sub_thread,
         )
     await push.notify_question(
@@ -290,8 +310,7 @@ async def enqueue_every_event(user_id: UUID, *, sub_thread: bool) -> None:
         user_id=user_id,
         chat_id="c",
         message_id="m",
-        failed=False,
-        reply="Done",
+        notice=PushService.completion_notice(failed=False, reply="Done"),
         sub_thread=sub_thread,
     )
     await push.notify_channel_completion(
@@ -413,3 +432,118 @@ async def test_apns_failures_remove_dead_tokens_or_retry_transient_errors(
         assert delivery.finished_at is not None
     assert await PushService().send_due() == {}
     assert len(apns.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("model_id", "prompt", "permission_mode", "asked", "terminal"),
+    [
+        (
+            "sonnet",
+            f"{MARKER_PERMISSION} edit it",
+            "default",
+            ("permission_request", "Permission needed", {"option_id": "reject-once"}),
+            ("complete", "Task completed"),
+        ),
+        (
+            "grok:grok-4.5",
+            f"{MARKER_ASK_USER_QUESTION} choose",
+            "default",
+            ("permission_request", "Question for you", {"option_id": "Red"}),
+            ("complete", "Task completed"),
+        ),
+        (
+            "sonnet",
+            f"{MARKER_EXIT_PLAN_MODE} plan it",
+            "plan",
+            (
+                "permission_request",
+                "Plan ready for approval",
+                {"option_id": "exit-plan-auto"},
+            ),
+            ("complete", "Task completed"),
+        ),
+        (
+            "sonnet",
+            f"{MARKER_ELICITATION} choose",
+            "default",
+            ("elicitation_request", "Question for you", None),
+            ("complete", "Task completed"),
+        ),
+        (
+            "sonnet",
+            f"{MARKER_CRASH_MID_PROMPT} do work",
+            "default",
+            None,
+            ("error", "Task failed"),
+        ),
+    ],
+    ids=["permission", "ask-user-question", "exit-plan-mode", "elicitation", "failed"],
+)
+async def test_chat_envelopes_carry_the_pushed_notification(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    apns: FakeApns,
+    model_id: str,
+    prompt: str,
+    permission_mode: str,
+    asked: tuple[str, str, dict[str, str] | None] | None,
+    terminal: tuple[str, str],
+) -> None:
+    headers, workspace = auth_workspace
+    await register_device(client, headers)
+    chat = await create_chat(client, headers, workspace, model_id=model_id)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=chat["id"],
+        model_id=model_id,
+        prompt=prompt,
+        permission_mode=permission_mode,
+    )
+    message_id = sent.json()["message_id"]
+    notices: dict[str, dict[str, str]] = {}
+    if asked is not None:
+        kind, title, answer = asked
+        event = await wait_for_message_event(message_id, kind)
+        payload = event["render_payload"]
+        notices["request"] = payload["notification"]
+        assert payload["notification"]["title"] == title
+        if answer is None:
+            answered = await client.post(
+                f"/api/v1/chat/chats/{chat['id']}/elicitation/"
+                f"{payload['request_id']}/respond",
+                json={
+                    "request_id": payload["request_id"],
+                    "action": "decline",
+                    "content": None,
+                },
+                headers=headers,
+            )
+        else:
+            answered = await client.post(
+                f"/api/v1/chat/chats/{chat['id']}/permissions/"
+                f"{payload['request_id']}/respond",
+                data=answer,
+                headers=headers,
+            )
+        assert answered.status_code == 200, answered.text
+    await wait_for_message(client, headers, chat_id=chat["id"], message_id=message_id)
+    terminal_kind, terminal_title = terminal
+    [terminal_event] = [
+        event
+        for event in await read_message_events(message_id)
+        if event["event_type"] == terminal_kind
+    ]
+    notices["complete"] = terminal_event["render_payload"]["notification"]
+    assert notices["complete"]["title"] == terminal_title
+
+    pushed = {
+        "complete" if delivery.collapse_id.endswith(":complete") else "request": {
+            "title": delivery.title,
+            "body": delivery.body,
+        }
+        for delivery in await deliveries(db_session)
+    }
+    assert pushed == notices

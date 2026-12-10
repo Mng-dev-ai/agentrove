@@ -435,7 +435,9 @@ class FakeAgent:
                 for option_id in EXIT_PLAN_OPTIONS
             ],
             session_id=session_id,
-            tool_call=ToolCallUpdate(tool_call_id=tool_call_id, status="pending"),
+            tool_call=ToolCallUpdate(
+                tool_call_id=tool_call_id, status="pending", field_meta=field_meta
+            ),
         )
         mode = EXIT_PLAN_OPTIONS.get(getattr(response.outcome, "option_id", ""))
         if mode:
