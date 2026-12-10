@@ -15,7 +15,8 @@ export const ListDirTool = memo(function ListDirTool({ tool }: { tool: ToolAggre
 
   const dirPath = input?.target_directory ?? '';
   const dirName = dirPath ? extractFilename(dirPath) : 'directory';
-  const listing = typeof result?.Content === 'string' ? result.Content : '';
+  const content = result?.Content;
+  const listing = typeof content === 'string' ? content : (content?.content ?? '');
 
   return (
     <ToolCard

@@ -107,6 +107,7 @@ class AcpClientHandler:
         self.event_queue: asyncio.Queue[StreamEvent | object] = asyncio.Queue()
         self._active_tools: dict[str, ToolPayload] = {}
         self._completed_on_start: set[str] = set()
+        self._terminal_output: dict[str, list[str]] = {}
         # Per-connection names the adapter reads from the raw JSON-RPC in
         # observe_stream, keyed by tool call id.
         self._wire_tool_names: dict[str, str] = {}
@@ -200,6 +201,7 @@ class AcpClientHandler:
                 )
             self._active_tools.clear()
             self._completed_on_start.clear()
+        self._terminal_output.clear()
         self._resolved_permissions.clear()
         self._permission_option_modes.clear()
         # Unanswered client prompts must not outlive the turn.
@@ -676,6 +678,9 @@ class AcpClientHandler:
                 input=None,
             )
 
+        if (output := self._adapter.terminal_output(tc)) is not None:
+            self._terminal_output.setdefault(tc.tool_call_id, []).append(output)
+
         changed = False
         if tc.title and tc.title != existing.get("title"):
             existing["title"] = tc.title
@@ -693,9 +698,17 @@ class AcpClientHandler:
             self._active_tools.pop(tc.tool_call_id, None)
             self._completed_on_start.discard(tc.tool_call_id)
             self._wire_tool_names.pop(tc.tool_call_id, None)
+            terminal_output = "".join(self._terminal_output.pop(tc.tool_call_id, []))
         if status == "completed":
             existing["status"] = ToolStatus.COMPLETED.value
             result = self._adapter.extract_tool_result(tc)
+            if terminal_output:
+                if result is None:
+                    result = {"stdout": terminal_output}
+                elif isinstance(result, dict) and not (
+                    {"formatted_output", "stdout"} & result.keys()
+                ):
+                    result = {**result, "stdout": terminal_output}
             # Codex edit diffs were captured from earlier tool_call events —
             # don't wipe them when the terminal update carries no result.
             if result is not None or "result" not in existing:

@@ -14,7 +14,8 @@ export const GrepTool = memo(function GrepTool({ tool }: { tool: ToolAggregate }
 
   const pattern = input?.pattern ?? 'pattern';
   const matches = result?.match_count;
-  const output = result?.stdout ?? '';
+  const stdout = result?.stdout ?? '';
+  const output = Array.isArray(stdout) ? new TextDecoder().decode(new Uint8Array(stdout)) : stdout;
 
   return (
     <ToolCard

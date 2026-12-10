@@ -382,6 +382,9 @@ class AgentAdapter:
         # envelope; None = the ACP `kind`/`title` and raw_input stand.
         return None
 
+    def terminal_output(self, tc: ToolCallProgress) -> str | None:
+        return None
+
     def extract_tool_result(self, tc: ToolCallProgress) -> Any:
         # Codex puts execute/read results in raw_output and edit results in
         # diff content blocks. Content text blocks are the last resort for
@@ -541,6 +544,12 @@ class CodexAgentAdapter(AgentAdapter):
         return self.mcp_tool_call(
             raw_input.get("server"), raw_input.get("tool"), raw_input.get("arguments")
         )
+
+    def terminal_output(self, tc: ToolCallProgress) -> str | None:
+        meta = tc.field_meta or {}
+        delta = meta.get("terminal_output_delta")
+        data = delta.get("data") if isinstance(delta, dict) else None
+        return data if isinstance(data, str) else None
 
     def build_launch_config(
         self,

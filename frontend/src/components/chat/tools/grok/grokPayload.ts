@@ -55,7 +55,7 @@ export interface GrokListDirInput {
 }
 
 export interface GrokListDirOutput {
-  Content?: unknown;
+  Content?: string | { content: string; absolute_root_path: string };
 }
 
 export interface GrokGrepInput {
@@ -65,7 +65,7 @@ export interface GrokGrepInput {
 }
 
 export interface GrokGrepOutput {
-  stdout?: string;
+  stdout?: string | number[];
   stderr?: string;
   exit_code?: number;
   match_count?: number;
