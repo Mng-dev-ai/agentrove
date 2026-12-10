@@ -261,10 +261,7 @@ class ChatStreamRuntime:
                 )
                 if status == MessageStreamStatus.FAILED:
                     await self._emit_outcome(
-                        kind,
-                        payload,
-                        failed=True,
-                        reply=self.event_log.snapshot.content_text,
+                        kind, payload, reply=self.event_log.snapshot.content_text
                     )
                 else:
                     await self._emit_terminal_signal(kind, payload)
@@ -616,9 +613,7 @@ class ChatStreamRuntime:
             )
             if not queue_processed:
                 await self._emit_context_usage(stream_result)
-                await self._emit_outcome(
-                    kind, payload, failed=False, reply=final_content
-                )
+                await self._emit_outcome(kind, payload, reply=final_content)
         else:
             if await self._process_next_queued(
                 include_normal=False, prior_duration_ms=duration_ms
@@ -654,13 +649,12 @@ class ChatStreamRuntime:
         kind: StreamEnvelopeKind,
         payload: dict[str, Any],
         *,
-        failed: bool,
         reply: str,
     ) -> None:
         if self.member_turn is not None:
             await self._emit_terminal_signal(kind, payload)
             return
-        notice = PushService.completion_notice(failed=failed, reply=reply)
+        notice = PushService.completion_notice(failed=kind == "error", reply=reply)
         await self._emit_terminal_signal(kind, {**payload, "notification": notice})
         await PushService(self.session_factory).notify_completion(
             user_id=self.chat.user_id,
