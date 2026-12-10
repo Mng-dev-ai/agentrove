@@ -283,3 +283,122 @@ def test_recorded_tool_call_frames_normalize_to_the_shared_fixture(
     assert {
         field: tool[field] for field in NORMALIZED_TOOL_FIELDS if field in tool
     } == row["expected"]
+
+
+def _session_update(tool_call_id: str, update: dict[str, Any]) -> AcpStreamEvent:
+    return AcpStreamEvent(
+        direction=StreamDirection.INCOMING,
+        message={
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": "session",
+                "update": {"toolCallId": tool_call_id, **update},
+            },
+        },
+    )
+
+
+def test_codex_terminal_output_deltas_join_into_the_completed_result() -> None:
+    handler = AcpClientHandler(AgentKind.CODEX)
+    started = {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}
+    for event in (
+        _session_update("exec-1", started),
+        _session_update("exec-2", started),
+        _session_update(
+            "exec-1",
+            {
+                "sessionUpdate": "tool_call_update",
+                "_meta": {"terminal_output_delta": {"data": "alpha\n"}},
+            },
+        ),
+        _session_update(
+            "exec-1",
+            {
+                "sessionUpdate": "tool_call_update",
+                "_meta": {"terminal_output_delta": {"data": "beta\n"}},
+            },
+        ),
+        _session_update(
+            "exec-1",
+            {
+                "sessionUpdate": "tool_call_update",
+                "status": "completed",
+                "rawOutput": {"exit_code": 0},
+            },
+        ),
+        _session_update(
+            "exec-2", {"sessionUpdate": "tool_call_update", "status": "completed"}
+        ),
+    ):
+        handler.observe_stream(event)
+
+    completed = {
+        event["tool"]["id"]: event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    }
+    assert completed["exec-1"]["result"] == {"exit_code": 0, "stdout": "alpha\nbeta\n"}
+    assert completed["exec-2"]["result"] is None
+
+
+def test_codex_terminal_output_survives_a_completion_swept_by_finish() -> None:
+    handler = AcpClientHandler(AgentKind.CODEX)
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}
+        )
+    )
+    handler.observe_stream(
+        _session_update(
+            "exec-1",
+            {
+                "sessionUpdate": "tool_call_update",
+                "_meta": {"terminal_output_delta": {"data": "hi\n"}},
+            },
+        )
+    )
+
+    handler.finish(prompt_completed=True)
+
+    [completed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    ]
+    assert completed["result"] == {"stdout": "hi\n"}
+
+
+def test_codex_terminal_output_keeps_only_the_head_past_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.acp.client.TERMINAL_OUTPUT_LIMIT", 10)
+    handler = AcpClientHandler(AgentKind.CODEX)
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}
+        )
+    )
+    for data in ("0123456789", "abc\n", "def\n"):
+        handler.observe_stream(
+            _session_update(
+                "exec-1",
+                {
+                    "sessionUpdate": "tool_call_update",
+                    "_meta": {"terminal_output_delta": {"data": data}},
+                },
+            )
+        )
+        assert len(handler._terminal_output["exec-1"]) <= 11
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call_update", "status": "completed"}
+        )
+    )
+
+    [completed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    ]
+    assert completed["result"] == {"stdout": "0123456789\n… output truncated"}

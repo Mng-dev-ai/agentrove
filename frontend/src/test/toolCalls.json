@@ -998,9 +998,11 @@
         "command": "echo hi",
         "cwd": "/workspace"
       },
-      "result": null
+      "result": {
+        "stdout": "hi\n"
+      }
     },
-    "visible": ["Execute: echo hi", "$ echo hi"],
+    "visible": ["Execute: echo hi", "$ echo hi", "hi"],
     "absent": ["[object Object]"]
   },
   {
@@ -1056,10 +1058,11 @@
       "input": null,
       "path": "/workspace/notes.txt",
       "result": {
-        "exit_code": 0
+        "exit_code": 0,
+        "stdout": "alpha\nbeta\ngamma\n"
       }
     },
-    "visible": ["Read file"],
+    "visible": ["Read file", "alpha"],
     "absent": ["[object Object]"]
   },
   {
@@ -1174,10 +1177,11 @@
       "title": "Search for 'beta' in .",
       "input": null,
       "result": {
-        "exit_code": 0
+        "exit_code": 0,
+        "stdout": "./notes.txt:2:beta\n"
       }
     },
-    "visible": ["Search for 'beta' in ."],
+    "visible": ["Search for 'beta' in .", "./notes.txt:2:beta"],
     "absent": ["[object Object]"]
   },
   {
@@ -2668,8 +2672,8 @@
         ]
       }
     },
-    "visible": ["Found 1 match"],
-    "absent": ["[object Object]"]
+    "visible": ["Found 1 match", "2:beta"],
+    "absent": ["[object Object]", "60119"]
   },
   {
     "id": "grok-list-dir",
@@ -2816,7 +2820,7 @@
         }
       }
     },
-    "visible": ["Listed ."],
+    "visible": ["Listed .", "notes.txt"],
     "absent": ["[object Object]"]
   },
   {

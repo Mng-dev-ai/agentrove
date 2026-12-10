@@ -96,6 +96,7 @@ PERMISSION_MODE_BY_OPTION_NAME: dict[str, PermissionMode] = {
 
 CHANNEL_PERMISSION_TIMEOUT_SECONDS = 300
 CHANNEL_ELICITATION_TIMEOUT_SECONDS = 15 * 60
+TERMINAL_OUTPUT_LIMIT = 100_000
 
 
 class AcpClientHandler:
@@ -107,6 +108,7 @@ class AcpClientHandler:
         self.event_queue: asyncio.Queue[StreamEvent | object] = asyncio.Queue()
         self._active_tools: dict[str, ToolPayload] = {}
         self._completed_on_start: set[str] = set()
+        self._terminal_output: dict[str, str] = {}
         # Per-connection names the adapter reads from the raw JSON-RPC in
         # observe_stream, keyed by tool call id.
         self._wire_tool_names: dict[str, str] = {}
@@ -187,6 +189,10 @@ class AcpClientHandler:
                 payload["status"] = (
                     ToolStatus.COMPLETED.value if completed else ToolStatus.FAILED.value
                 )
+                if completed:
+                    result = self._with_terminal_output(tool_id, payload.get("result"))
+                    if result is not None:
+                        payload["result"] = result
                 if not completed and "error" not in payload:
                     # Codex occasionally ends the turn without a terminal tool
                     # progress update. Mark the tool as interrupted so the UI
@@ -200,6 +206,7 @@ class AcpClientHandler:
                 )
             self._active_tools.clear()
             self._completed_on_start.clear()
+        self._terminal_output.clear()
         self._resolved_permissions.clear()
         self._permission_option_modes.clear()
         # Unanswered client prompts must not outlive the turn.
@@ -676,6 +683,13 @@ class AcpClientHandler:
                 input=None,
             )
 
+        if (output := self._adapter.terminal_output(tc)) is not None:
+            buffered = self._terminal_output.get(tc.tool_call_id, "")
+            if len(buffered) <= TERMINAL_OUTPUT_LIMIT:
+                self._terminal_output[tc.tool_call_id] = (buffered + output)[
+                    : TERMINAL_OUTPUT_LIMIT + 1
+                ]
+
         changed = False
         if tc.title and tc.title != existing.get("title"):
             existing["title"] = tc.title
@@ -695,7 +709,9 @@ class AcpClientHandler:
             self._wire_tool_names.pop(tc.tool_call_id, None)
         if status == "completed":
             existing["status"] = ToolStatus.COMPLETED.value
-            result = self._adapter.extract_tool_result(tc)
+            result = self._with_terminal_output(
+                tc.tool_call_id, self._adapter.extract_tool_result(tc)
+            )
             # Codex edit diffs were captured from earlier tool_call events —
             # don't wipe them when the terminal update carries no result.
             if result is not None or "result" not in existing:
@@ -709,6 +725,7 @@ class AcpClientHandler:
                 existing["permission_mode"] = selected_mode
             return StreamEvent(type="tool_completed", tool=existing)
         if status == "failed":
+            self._terminal_output.pop(tc.tool_call_id, None)
             existing["status"] = ToolStatus.FAILED.value
             existing["error"] = self._adapter.extract_tool_error(tc)
             selected_mode = self._resolved_permissions.pop(tc.tool_call_id, None)
@@ -723,6 +740,21 @@ class AcpClientHandler:
         if materialized or changed:
             return StreamEvent(type="tool_started", tool=existing)
         return None
+
+    def _with_terminal_output(self, tool_call_id: str, result: Any) -> Any:
+        output = self._terminal_output.pop(tool_call_id, "")
+        if not output:
+            return result
+        if len(output) > TERMINAL_OUTPUT_LIMIT:
+            head = output[:TERMINAL_OUTPUT_LIMIT].removesuffix("\n")
+            output = f"{head}\n… output truncated"
+        if result is None:
+            return {"stdout": output}
+        if isinstance(result, dict) and not (
+            {"formatted_output", "stdout"} & result.keys()
+        ):
+            return {**result, "stdout": output}
+        return result
 
     def _map_usage_update(self, usage: UsageUpdate) -> StreamEvent | None:
         if usage.cost is not None:
