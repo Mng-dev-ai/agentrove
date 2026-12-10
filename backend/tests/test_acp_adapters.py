@@ -3,6 +3,8 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from acp.connection import StreamDirection
+from acp.connection import StreamEvent as AcpStreamEvent
 from acp.schema import (
     ContentToolCallContent,
     TextContentBlock,
@@ -17,6 +19,7 @@ from app.services.acp.adapters import (
     UNATTENDED_PERMISSION_MODE,
     UNSPECIFIED_PERMISSION_MODE,
 )
+from app.services.acp.client import AcpClientHandler
 from app.services.streaming.types import ToolPayload
 
 
@@ -29,6 +32,14 @@ FRONTEND_PERMISSION_MODES = (
     / "agentPermissionModes.json"
 )
 STORED_ONLY_PERMISSION_MODES = {"ask"}
+# The frontend's Vitest renders each row's expected tool with its card.
+FRONTEND_TOOL_CALLS = (
+    Path(__file__).resolve().parents[2] / "frontend" / "src" / "test" / "toolCalls.json"
+)
+RECORDED_TOOL_CALLS = [
+    row for row in json.loads(FRONTEND_TOOL_CALLS.read_text()) if "frames" in row
+]
+NORMALIZED_TOOL_FIELDS = ("name", "title", "input", "path", "result", "images")
 
 
 @pytest.mark.parametrize(
@@ -254,3 +265,21 @@ def test_adapter_session_modes_are_the_permission_modes_both_sides_declare() -> 
         get_args(PermissionMode)
     ) - STORED_ONLY_PERMISSION_MODES
     assert json.loads(FRONTEND_PERMISSION_MODES.read_text()) == by_kind
+
+
+@pytest.mark.parametrize("row", RECORDED_TOOL_CALLS, ids=lambda row: row["id"])
+def test_recorded_tool_call_frames_normalize_to_the_shared_fixture(
+    row: dict[str, Any],
+) -> None:
+    handler = AcpClientHandler(AgentKind(row["agent_kind"]))
+    for frame in row["frames"]:
+        handler.observe_stream(
+            AcpStreamEvent(direction=StreamDirection.INCOMING, message=frame)
+        )
+
+    tools = [event["tool"] for event in handler.take_unread_events() if "tool" in event]
+    tool = tools[-1]
+    assert tool["status"] == "completed"
+    assert {
+        field: tool[field] for field in NORMALIZED_TOOL_FIELDS if field in tool
+    } == row["expected"]
