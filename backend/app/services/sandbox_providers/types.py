@@ -11,6 +11,7 @@ PtyExitCallbackType = Callable[[], None]
 class SandboxProviderType(str, Enum):
     DOCKER = "docker"
     HOST = "host"
+    FLOO = "floo"
 
 
 @dataclass
