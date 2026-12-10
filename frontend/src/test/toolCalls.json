@@ -1,0 +1,4364 @@
+[
+  {
+    "id": "claude-bash",
+    "agent_kind": "claude",
+    "renderer": "claude/BashTool#BashTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Bash"
+              }
+            },
+            "toolCallId": "toolu_01BWF81ESZStNDSyLgARBuou",
+            "sessionUpdate": "tool_call",
+            "name": "Bash",
+            "rawInput": {},
+            "status": "pending",
+            "title": "Terminal",
+            "kind": "execute",
+            "content": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Bash"
+              }
+            },
+            "toolCallId": "toolu_01BWF81ESZStNDSyLgARBuou",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "command": "echo hi"
+            },
+            "title": "echo hi"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Bash"
+              }
+            },
+            "toolCallId": "toolu_01BWF81ESZStNDSyLgARBuou",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "command": "echo hi",
+              "description": "Print hi"
+            },
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Print hi"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "stdout": "hi",
+                  "stderr": "",
+                  "interrupted": false,
+                  "isImage": false,
+                  "noOutputExpected": false
+                },
+                "toolName": "Bash"
+              }
+            },
+            "toolCallId": "toolu_01BWF81ESZStNDSyLgARBuou",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Bash"
+              }
+            },
+            "toolCallId": "toolu_01BWF81ESZStNDSyLgARBuou",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": "hi",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "```console\nhi\n```"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "Bash",
+      "title": "echo hi",
+      "input": {
+        "command": "echo hi",
+        "description": "Print hi"
+      },
+      "result": "hi"
+    },
+    "visible": ["Print hi", "$ echo hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "claude-read-text",
+    "agent_kind": "claude",
+    "renderer": "claude/FileOperationTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_016rEAbtheJDzKo3t1BbW8Vu",
+            "sessionUpdate": "tool_call",
+            "name": "Read",
+            "rawInput": {},
+            "status": "pending",
+            "title": "Read File",
+            "kind": "read",
+            "content": [],
+            "locations": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_016rEAbtheJDzKo3t1BbW8Vu",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "notes.txt"
+            },
+            "title": "Read notes.txt",
+            "locations": [
+              {
+                "path": "notes.txt",
+                "line": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "type": "text",
+                  "file": {
+                    "filePath": "notes.txt",
+                    "content": "alpha\nbeta\ngamma\n",
+                    "numLines": 4,
+                    "startLine": 1,
+                    "totalLines": 4
+                  }
+                },
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_016rEAbtheJDzKo3t1BbW8Vu",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_016rEAbtheJDzKo3t1BbW8Vu",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": "1\talpha\n2\tbeta\n3\tgamma\n4\t",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "```\n1\talpha\n2\tbeta\n3\tgamma\n```"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "Read",
+      "title": "Read notes.txt",
+      "input": {
+        "file_path": "notes.txt"
+      },
+      "path": "notes.txt",
+      "result": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    "visible": ["Read notes.txt", "alpha", "gamma"],
+    "absent": ["[object Object]", "\talpha"]
+  },
+  {
+    "id": "claude-read-image",
+    "agent_kind": "claude",
+    "renderer": "claude/FileOperationTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_01NXmoZaWV1voXKN2yCrevyv",
+            "sessionUpdate": "tool_call",
+            "name": "Read",
+            "rawInput": {},
+            "status": "pending",
+            "title": "Read File",
+            "kind": "read",
+            "content": [],
+            "locations": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_01NXmoZaWV1voXKN2yCrevyv",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "dot.png"
+            },
+            "title": "Read dot.png",
+            "locations": [
+              {
+                "path": "dot.png",
+                "line": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "type": "image",
+                  "file": {
+                    "base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+                    "type": "image/png",
+                    "originalSize": 75,
+                    "dimensions": {
+                      "originalWidth": 8,
+                      "originalHeight": 8,
+                      "displayWidth": 8,
+                      "displayHeight": 8
+                    }
+                  }
+                },
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_01NXmoZaWV1voXKN2yCrevyv",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "toolCallId": "toolu_01NXmoZaWV1voXKN2yCrevyv",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": [
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+                  "media_type": "image/png"
+                }
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "image",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+                  "mimeType": "image/png"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "Read",
+      "title": "Read dot.png",
+      "input": {
+        "file_path": "dot.png"
+      },
+      "path": "dot.png",
+      "result": [
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+            "media_type": "image/png"
+          }
+        }
+      ]
+    },
+    "visible": [],
+    "absent": ["[object Object]", "iVBORw0KGgo"]
+  },
+  {
+    "id": "claude-edit",
+    "agent_kind": "claude",
+    "renderer": "claude/FileOperationTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call",
+            "name": "Edit",
+            "rawInput": {},
+            "status": "pending",
+            "title": "Edit",
+            "kind": "edit",
+            "content": [],
+            "locations": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "app.py"
+            },
+            "title": "Edit app.py",
+            "locations": [
+              {
+                "path": "app.py"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "app.py",
+              "old_string": "hello "
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "replace_all": false,
+              "file_path": "app.py",
+              "old_string": "hello ",
+              "new_string": "hi"
+            },
+            "content": [
+              {
+                "type": "diff",
+                "path": "app.py",
+                "oldText": "hello ",
+                "newText": "hi"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "filePath": "app.py",
+                  "oldString": "hello ",
+                  "newString": "hi",
+                  "originalFile": "def greet(name):\n    return \"hello \" + name\n\n\nprint(greet(\"world\"))\n",
+                  "structuredPatch": [
+                    {
+                      "oldStart": 1,
+                      "oldLines": 5,
+                      "newStart": 1,
+                      "newLines": 5,
+                      "lines": [
+                        " def greet(name):",
+                        "-    return \"hello \" + name",
+                        "+    return \"hi\" + name",
+                        " ",
+                        " ",
+                        " print(greet(\"world\"))"
+                      ]
+                    }
+                  ],
+                  "userModified": false,
+                  "replaceAll": false,
+                  "contentNotInModelContext": true
+                },
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call_update",
+            "content": [
+              {
+                "type": "diff",
+                "path": "app.py",
+                "oldText": "def greet(name):\n    return \"hello \" + name\n\n\nprint(greet(\"world\"))",
+                "newText": "def greet(name):\n    return \"hi\" + name\n\n\nprint(greet(\"world\"))"
+              }
+            ],
+            "locations": [
+              {
+                "path": "app.py",
+                "line": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Edit"
+              }
+            },
+            "toolCallId": "toolu_01RY6FXcF7EKPXLjJ4fpHpv1",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": "The file app.py has been updated successfully."
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "Edit",
+      "title": "Edit app.py",
+      "input": {
+        "replace_all": false,
+        "file_path": "app.py",
+        "old_string": "hello ",
+        "new_string": "hi"
+      },
+      "path": "app.py",
+      "result": "The file app.py has been updated successfully."
+    },
+    "visible": ["Edited app.py", "−hello", "+hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "claude-write",
+    "agent_kind": "claude",
+    "renderer": "claude/FileOperationTool#WriteTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Write"
+              }
+            },
+            "toolCallId": "toolu_01XzKJCFcqvS69eMx7YstaGc",
+            "sessionUpdate": "tool_call",
+            "name": "Write",
+            "rawInput": {},
+            "status": "pending",
+            "title": "Preparing file…",
+            "kind": "edit",
+            "content": [],
+            "locations": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Write"
+              }
+            },
+            "toolCallId": "toolu_01XzKJCFcqvS69eMx7YstaGc",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "new.txt"
+            },
+            "title": "Write new.txt",
+            "locations": [
+              {
+                "path": "new.txt"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Write"
+              }
+            },
+            "toolCallId": "toolu_01XzKJCFcqvS69eMx7YstaGc",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "file_path": "new.txt",
+              "content": "x"
+            },
+            "content": [
+              {
+                "type": "diff",
+                "path": "new.txt",
+                "oldText": null,
+                "newText": "x"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "type": "create",
+                  "filePath": "new.txt",
+                  "content": "x",
+                  "structuredPatch": [],
+                  "originalFile": null,
+                  "userModified": false
+                },
+                "toolName": "Write"
+              }
+            },
+            "toolCallId": "toolu_01XzKJCFcqvS69eMx7YstaGc",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Write"
+              }
+            },
+            "toolCallId": "toolu_01XzKJCFcqvS69eMx7YstaGc",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": "File created successfully at: new.txt (file state is current in your context — no need to Read it back)"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "Write",
+      "title": "Write new.txt",
+      "input": {
+        "file_path": "new.txt",
+        "content": "x"
+      },
+      "path": "new.txt",
+      "result": "File created successfully at: new.txt (file state is current in your context — no need to Read it back)"
+    },
+    "visible": ["Wrote new.txt"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "claude-tool-search",
+    "agent_kind": "claude",
+    "renderer": "claude/MCPTool#MCPTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "ToolSearch"
+              }
+            },
+            "toolCallId": "toolu_01YSywd3tvibiCqUPwCgiDDC",
+            "sessionUpdate": "tool_call",
+            "name": "ToolSearch",
+            "rawInput": {},
+            "status": "pending",
+            "title": "ToolSearch",
+            "kind": "other",
+            "content": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "ToolSearch"
+              }
+            },
+            "toolCallId": "toolu_01YSywd3tvibiCqUPwCgiDDC",
+            "sessionUpdate": "tool_call_update",
+            "rawInput": {
+              "query": "select:mcp__agentrove__get_current_chat"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": {
+                  "matches": ["mcp__agentrove__get_current_chat"],
+                  "query": "select:mcp__agentrove__get_current_chat",
+                  "total_deferred_tools": 136
+                },
+                "toolName": "ToolSearch"
+              }
+            },
+            "toolCallId": "toolu_01YSywd3tvibiCqUPwCgiDDC",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "ToolSearch"
+              }
+            },
+            "toolCallId": "toolu_01YSywd3tvibiCqUPwCgiDDC",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": [
+              {
+                "type": "tool_reference",
+                "tool_name": "mcp__agentrove__get_current_chat"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Tool: mcp__agentrove__get_current_chat"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "ToolSearch",
+      "title": "ToolSearch",
+      "input": {
+        "query": "select:mcp__agentrove__get_current_chat"
+      },
+      "result": [
+        {
+          "type": "tool_reference",
+          "tool_name": "mcp__agentrove__get_current_chat"
+        }
+      ]
+    },
+    "visible": [
+      "ToolSearch",
+      "query: select:mcp__agentrove__get_current_chat",
+      "\"tool_name\": \"mcp__agentrove__get_current_chat\""
+    ],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "claude-mcp-agentrove",
+    "agent_kind": "claude",
+    "renderer": "agentrove/AgentRoveTool#AgentRoveTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__agentrove__get_current_chat"
+              }
+            },
+            "toolCallId": "toolu_01BxTZZUUmqMgUFriowkoS2Y",
+            "sessionUpdate": "tool_call",
+            "name": "mcp__agentrove__get_current_chat",
+            "rawInput": {},
+            "status": "pending",
+            "title": "agentrove: get_current_chat",
+            "kind": "other",
+            "content": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolResponse": "{\"chat_id\":\"00000000-0000-4000-8000-0000000000c1\"}",
+                "toolName": "mcp__agentrove__get_current_chat"
+              }
+            },
+            "toolCallId": "toolu_01BxTZZUUmqMgUFriowkoS2Y",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__agentrove__get_current_chat"
+              }
+            },
+            "toolCallId": "toolu_01BxTZZUUmqMgUFriowkoS2Y",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "rawOutput": "{\"chat_id\":\"00000000-0000-4000-8000-0000000000c1\"}",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "{\"chat_id\":\"00000000-0000-4000-8000-0000000000c1\"}"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "mcp__agentrove__get_current_chat",
+      "title": "agentrove: get_current_chat",
+      "input": null,
+      "result": "{\"chat_id\":\"00000000-0000-4000-8000-0000000000c1\"}"
+    },
+    "visible": ["AgentRove · Get Current Chat", "Open chat"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "codex-execute",
+    "agent_kind": "codex",
+    "renderer": "codex/ShellTool#ShellTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d",
+            "name": "exec_command",
+            "kind": "execute",
+            "title": "echo hi",
+            "status": "in_progress",
+            "content": [
+              {
+                "type": "terminal",
+                "terminalId": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d"
+              }
+            ],
+            "rawInput": {
+              "command": "echo hi",
+              "cwd": "/workspace"
+            },
+            "_meta": {
+              "terminal_info": {
+                "cwd": "/workspace",
+                "terminal_id": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d"
+              }
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d",
+            "status": "completed",
+            "_meta": {
+              "terminal_output_delta": {
+                "data": "hi\n",
+                "terminal_id": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d"
+              },
+              "terminal_exit": {
+                "exit_code": 0,
+                "signal": null,
+                "terminal_id": "exec-eda8f4d6-23c1-4fee-9695-8f609af0bb7d"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "execute",
+      "title": "echo hi",
+      "input": {
+        "command": "echo hi",
+        "cwd": "/workspace"
+      },
+      "result": null
+    },
+    "visible": ["Execute: echo hi", "$ echo hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "codex-read",
+    "agent_kind": "codex",
+    "renderer": "codex/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "exec-caddad58-fcb4-4546-a0d5-fd60aa741727",
+            "name": "exec_command",
+            "kind": "read",
+            "title": "Read file '/workspace/notes.txt'",
+            "status": "in_progress",
+            "locations": [
+              {
+                "path": "/workspace/notes.txt"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "exec-caddad58-fcb4-4546-a0d5-fd60aa741727",
+            "status": "completed",
+            "rawOutput": {
+              "exit_code": 0
+            },
+            "_meta": {
+              "terminal_output_delta": {
+                "data": "alpha\nbeta\ngamma\n",
+                "terminal_id": "exec-caddad58-fcb4-4546-a0d5-fd60aa741727"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "Read file '/workspace/notes.txt'",
+      "input": null,
+      "path": "/workspace/notes.txt",
+      "result": {
+        "exit_code": 0
+      }
+    },
+    "visible": ["Read file"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "codex-edit",
+    "agent_kind": "codex",
+    "renderer": "codex/EditTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "exec-6d962bc6-6311-4e64-af13-fa277b4e3b92",
+            "kind": "edit",
+            "title": "Editing files",
+            "status": "in_progress",
+            "content": [
+              {
+                "type": "diff",
+                "oldText": "def greet(name):\n    return \"hello \" + name\n\n",
+                "newText": "def greet(name):\n    return \"hi \" + name\n\n",
+                "path": "/workspace/app.py",
+                "_meta": {
+                  "kind": "update"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "exec-6d962bc6-6311-4e64-af13-fa277b4e3b92",
+            "status": "completed"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "edit",
+      "title": "Editing files",
+      "input": null,
+      "result": {
+        "diffs": [
+          {
+            "path": "/workspace/app.py",
+            "oldText": "def greet(name):\n    return \"hello \" + name\n\n",
+            "newText": "def greet(name):\n    return \"hi \" + name\n\n"
+          }
+        ]
+      }
+    },
+    "visible": [
+      "Edited app.py",
+      "@@ -1,3 +1,3 @@",
+      "−    return \"hello \" + name",
+      "+    return \"hi \" + name"
+    ],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "codex-search",
+    "agent_kind": "codex",
+    "renderer": "codex/SearchTool#SearchTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "exec-cd608e21-3111-477d-97d5-1a5492f35620",
+            "name": "exec_command",
+            "kind": "search",
+            "title": "Search for 'beta' in .",
+            "status": "in_progress"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "exec-cd608e21-3111-477d-97d5-1a5492f35620",
+            "status": "completed",
+            "rawOutput": {
+              "exit_code": 0
+            },
+            "_meta": {
+              "terminal_output_delta": {
+                "data": "./notes.txt:2:beta\n",
+                "terminal_id": "exec-cd608e21-3111-477d-97d5-1a5492f35620"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "search",
+      "title": "Search for 'beta' in .",
+      "input": null,
+      "result": {
+        "exit_code": 0
+      }
+    },
+    "visible": ["Search for 'beta' in ."],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "codex-mcp-agentrove",
+    "agent_kind": "codex",
+    "renderer": "agentrove/AgentRoveTool#AgentRoveTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "exec-468a8ae3-e843-4834-8eab-10bc052d2c7f",
+            "kind": "execute",
+            "title": "agentrove: get_current_chat",
+            "status": "in_progress",
+            "rawInput": {
+              "server": "agentrove",
+              "tool": "get_current_chat",
+              "arguments": {}
+            },
+            "_meta": {
+              "is_mcp_tool_call": true
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000002",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "exec-468a8ae3-e843-4834-8eab-10bc052d2c7f",
+            "status": "completed",
+            "rawOutput": {
+              "result": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{\n  \"chat_id\": \"00000000-0000-4000-8000-0000000000c2\"\n}"
+                  }
+                ],
+                "structuredContent": {
+                  "chat_id": "00000000-0000-4000-8000-0000000000c2"
+                },
+                "_meta": null
+              },
+              "error": null
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "mcp__agentrove__get_current_chat",
+      "title": "agentrove: get_current_chat",
+      "input": {},
+      "result": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\n  \"chat_id\": \"00000000-0000-4000-8000-0000000000c2\"\n}"
+            }
+          ],
+          "structuredContent": {
+            "chat_id": "00000000-0000-4000-8000-0000000000c2"
+          },
+          "_meta": null
+        },
+        "error": null
+      }
+    },
+    "visible": ["AgentRove · Get Current Chat", "\"structuredContent\""],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "copilot-execute",
+    "agent_kind": "copilot",
+    "renderer": "copilot/ExecuteTool#ExecuteTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_01FW7UuT3JzXFu2kH5qbHfWU",
+            "title": "echo hi",
+            "kind": "execute",
+            "status": "pending",
+            "rawInput": {
+              "command": "echo hi",
+              "description": "Run echo hi command"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01FW7UuT3JzXFu2kH5qbHfWU",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "hi\n"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01FW7UuT3JzXFu2kH5qbHfWU",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "hi\n<shellId: 0 completed with exit code 0>"
+                }
+              }
+            ],
+            "rawOutput": {
+              "content": "hi\n<shellId: 0 completed with exit code 0>",
+              "detailedContent": "hi\n<shellId: 0 completed with exit code 0>",
+              "contents": [
+                {
+                  "type": "shell_exit",
+                  "shellId": "0",
+                  "exitCode": 0,
+                  "cwd": "/workspace",
+                  "outputPreview": "hi\n"
+                }
+              ],
+              "structuredContent": {
+                "shellId": "0"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "execute",
+      "title": "echo hi",
+      "input": {
+        "command": "echo hi",
+        "description": "Run echo hi command"
+      },
+      "result": {
+        "content": "hi\n<shellId: 0 completed with exit code 0>",
+        "detailedContent": "hi\n<shellId: 0 completed with exit code 0>",
+        "contents": [
+          {
+            "type": "shell_exit",
+            "shellId": "0",
+            "exitCode": 0,
+            "cwd": "/workspace",
+            "outputPreview": "hi\n"
+          }
+        ],
+        "structuredContent": {
+          "shellId": "0"
+        }
+      }
+    },
+    "visible": ["Ran: Run echo hi command", "$ echo hi", "<shellId: 0 completed with exit code 0>"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "copilot-read-text",
+    "agent_kind": "copilot",
+    "renderer": "copilot/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_015CK2dS4NmGvkebpTNR1W9i",
+            "title": "Viewing ...-4d3a-bb8f-75a7bc12c071/scratchpad/ws/notes.txt",
+            "kind": "read",
+            "status": "pending",
+            "rawInput": {
+              "path": "/workspace/notes.txt"
+            },
+            "locations": [
+              {
+                "path": "/workspace/notes.txt"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_015CK2dS4NmGvkebpTNR1W9i",
+            "status": "completed",
+            "rawOutput": {
+              "content": "alpha\nbeta\ngamma\n",
+              "detailedContent": "\ndiff --git a/workspace/notes.txt b/workspace/notes.txt\nindex 0000000..0000000 100644\n--- a/workspace/notes.txt\n+++ b/workspace/notes.txt\n@@ -1,4 +1,4 @@\n alpha\n beta\n gamma\n \n"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "Viewing ...-4d3a-bb8f-75a7bc12c071/scratchpad/ws/notes.txt",
+      "input": {
+        "path": "/workspace/notes.txt"
+      },
+      "path": "/workspace/notes.txt",
+      "result": {
+        "content": "alpha\nbeta\ngamma\n",
+        "detailedContent": "\ndiff --git a/workspace/notes.txt b/workspace/notes.txt\nindex 0000000..0000000 100644\n--- a/workspace/notes.txt\n+++ b/workspace/notes.txt\n@@ -1,4 +1,4 @@\n alpha\n beta\n gamma\n \n"
+      }
+    },
+    "visible": ["Read notes.txt", "/workspace/notes.txt", "alpha", "gamma"],
+    "absent": ["[object Object]", "diff --git"]
+  },
+  {
+    "id": "copilot-read-image",
+    "agent_kind": "copilot",
+    "renderer": "copilot/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_01Whw1WTbsgVjFTREbRWWRfx",
+            "title": "Viewing ...09-4d3a-bb8f-75a7bc12c071/scratchpad/ws/dot.png",
+            "kind": "read",
+            "status": "pending",
+            "rawInput": {
+              "path": "/workspace/dot.png"
+            },
+            "locations": [
+              {
+                "path": "/workspace/dot.png"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01Whw1WTbsgVjFTREbRWWRfx",
+            "status": "completed",
+            "rawOutput": {
+              "content": "Viewed image file successfully.",
+              "detailedContent": "Viewed image file at path /workspace/dot.png",
+              "binaryResultsForLlm": [
+                {
+                  "type": "image",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+                  "mimeType": "image/png",
+                  "description": "Image file at path /workspace/dot.png"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "Viewing ...09-4d3a-bb8f-75a7bc12c071/scratchpad/ws/dot.png",
+      "input": {
+        "path": "/workspace/dot.png"
+      },
+      "path": "/workspace/dot.png",
+      "result": {
+        "content": "Viewed image file successfully.",
+        "detailedContent": "Viewed image file at path /workspace/dot.png",
+        "binaryResultsForLlm": [
+          {
+            "type": "image",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+            "mimeType": "image/png",
+            "description": "Image file at path /workspace/dot.png"
+          }
+        ]
+      }
+    },
+    "visible": ["Read dot.png", "Viewed image file successfully."],
+    "absent": ["[object Object]", "iVBORw0KGgo"]
+  },
+  {
+    "id": "copilot-edit",
+    "agent_kind": "copilot",
+    "renderer": "copilot/EditTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_011wue393yerDsiyEpEQZ2d2",
+            "title": "Editing ...f09-4d3a-bb8f-75a7bc12c071/scratchpad/ws/app.py",
+            "kind": "edit",
+            "status": "pending",
+            "rawInput": {
+              "path": "/workspace/app.py",
+              "old_str": "    return \"hello \" + name",
+              "new_str": "    return \"hi \" + name"
+            },
+            "locations": [
+              {
+                "path": "/workspace/app.py"
+              }
+            ],
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/app.py",
+                "oldText": "    return \"hello \" + name",
+                "newText": "    return \"hi \" + name"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_011wue393yerDsiyEpEQZ2d2",
+            "status": "completed",
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/app.py",
+                "oldText": "    return \"hello \" + name",
+                "newText": "    return \"hi \" + name"
+              }
+            ],
+            "rawOutput": {
+              "content": "File /workspace/app.py updated with changes.",
+              "detailedContent": "\ndiff --git a/workspace/app.py b/workspace/app.py\nindex 0000000..0000000 100644\n--- a/workspace/app.py\n+++ b/workspace/app.py\n@@ -1,5 +1,5 @@\n def greet(name):\n-    return \"hello \" + name\n+    return \"hi \" + name\n \n \n print(greet(\"world\"))\n"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "edit",
+      "title": "Editing ...f09-4d3a-bb8f-75a7bc12c071/scratchpad/ws/app.py",
+      "input": {
+        "path": "/workspace/app.py",
+        "old_str": "    return \"hello \" + name",
+        "new_str": "    return \"hi \" + name"
+      },
+      "path": "/workspace/app.py",
+      "result": {
+        "content": "File /workspace/app.py updated with changes.",
+        "detailedContent": "\ndiff --git a/workspace/app.py b/workspace/app.py\nindex 0000000..0000000 100644\n--- a/workspace/app.py\n+++ b/workspace/app.py\n@@ -1,5 +1,5 @@\n def greet(name):\n-    return \"hello \" + name\n+    return \"hi \" + name\n \n \n print(greet(\"world\"))\n"
+      }
+    },
+    "visible": ["Edited app.py", "−    return \"hello \" + name", "+    return \"hi \" + name"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "copilot-task-complete",
+    "agent_kind": "copilot",
+    "renderer": "copilot/AgentTool#AgentTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_01Mzr7GPXam5UemDQqR3tVWg",
+            "title": "Task completion",
+            "kind": "other",
+            "status": "pending"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01Mzr7GPXam5UemDQqR3tVWg",
+            "status": "completed"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "other",
+      "title": "Task completion",
+      "input": null,
+      "result": null
+    },
+    "visible": ["Agent: Task completion"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-run-terminal-command",
+    "agent_kind": "grok",
+    "renderer": "grok/BashTool#BashTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+            "title": "run_terminal_command",
+            "rawInput": {
+              "command": "echo hi",
+              "description": "Echo hi to terminal"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "run_terminal_command",
+                "kind": "execute",
+                "namespace": "grok_build",
+                "label": "Run Command",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21702,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-5",
+            "agentTimestampMs": 1796860355009,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860354688,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+              "title": "run_terminal_command",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+            "kind": "execute",
+            "title": "Execute `echo hi`",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Echo hi to terminal"
+                }
+              }
+            ],
+            "locations": [],
+            "rawInput": {
+              "variant": "Bash",
+              "command": "echo hi",
+              "description": "Echo hi to terminal",
+              "is_background": false
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "run_terminal_command",
+                "kind": "execute",
+                "namespace": "grok_build",
+                "label": "Run Command",
+                "read_only": false,
+                "input": {
+                  "command": "echo hi",
+                  "description": "Echo hi to terminal"
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21702,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-6",
+            "agentTimestampMs": 1796860355009,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860354688,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+            "status": "in_progress",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "Bash",
+              "output": [],
+              "output_for_prompt": "",
+              "exit_code": 0,
+              "command": "echo hi",
+              "truncated": false,
+              "signal": null,
+              "timed_out": false,
+              "description": null,
+              "current_dir": "/workspace",
+              "output_file": "",
+              "total_bytes": 0
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+            "status": "in_progress",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "hi\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "Bash",
+              "output": [104, 105, 10],
+              "output_for_prompt": "hi\n",
+              "exit_code": 0,
+              "command": "echo hi",
+              "truncated": false,
+              "signal": null,
+              "timed_out": false,
+              "description": null,
+              "current_dir": "/workspace",
+              "output_file": "",
+              "total_bytes": 3
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "hi\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "Bash",
+              "output": [104, 105, 10],
+              "output_for_prompt": "exit: 0\nhi\n",
+              "exit_code": 0,
+              "command": "echo hi",
+              "truncated": false,
+              "signal": null,
+              "timed_out": false,
+              "description": "Echo hi to terminal",
+              "current_dir": "/workspace",
+              "output_file": "/home/user/.grok/sessions/%2Fworkspace/00000000-0000-7000-8000-000000000004/terminal/call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0.log",
+              "total_bytes": 3,
+              "was_bare_echo": true
+            }
+          },
+          "_meta": {
+            "totalTokens": 21702,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-7",
+            "agentTimestampMs": 1796860355038,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860354688,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "run_terminal_command",
+      "title": "Execute `echo hi`",
+      "input": {
+        "variant": "Bash",
+        "command": "echo hi",
+        "description": "Echo hi to terminal",
+        "is_background": false
+      },
+      "result": {
+        "type": "Bash",
+        "output": [104, 105, 10],
+        "output_for_prompt": "exit: 0\nhi\n",
+        "exit_code": 0,
+        "command": "echo hi",
+        "truncated": false,
+        "signal": null,
+        "timed_out": false,
+        "description": "Echo hi to terminal",
+        "current_dir": "/workspace",
+        "output_file": "/home/user/.grok/sessions/%2Fworkspace/00000000-0000-7000-8000-000000000004/terminal/call-6011ab08-97a7-43e5-bd15-a4fbe5e18d20-0.log",
+        "total_bytes": 3,
+        "was_bare_echo": true
+      }
+    },
+    "visible": ["Ran: Echo hi to terminal", "$ echo hi"],
+    "absent": ["[object Object]", "104105"]
+  },
+  {
+    "id": "grok-read-file",
+    "agent_kind": "grok",
+    "renderer": "grok/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+            "title": "read_file",
+            "rawInput": {
+              "target_file": "notes.txt"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "read_file",
+                "kind": "read",
+                "namespace": "grok_build",
+                "label": "Read",
+                "read_only": true
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21747,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-10",
+            "agentTimestampMs": 1796860356248,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860355936,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+              "title": "read_file",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+            "kind": "read",
+            "title": "Read `notes.txt`",
+            "locations": [
+              {
+                "path": "notes.txt"
+              }
+            ],
+            "rawInput": {
+              "variant": "ReadFile",
+              "target_file": "notes.txt"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "read_file",
+                "kind": "read",
+                "namespace": "grok_build",
+                "label": "Read",
+                "read_only": true,
+                "input": {
+                  "path": "notes.txt"
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21747,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-11",
+            "agentTimestampMs": 1796860356248,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860355936,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "1→alpha\nbeta\ngamma\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "ReadFile",
+              "FileContent": {
+                "content": "1→alpha\nbeta\ngamma\n",
+                "content_concise": "1→alpha\nbeta\ngamma\n",
+                "absolute_path": "/workspace/notes.txt",
+                "offset": null,
+                "raw_output": "alpha\nbeta\ngamma\n",
+                "total_lines": 3
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21747,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-12",
+            "agentTimestampMs": 1796860356259,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860355936,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-c605693c-f599-41f8-85d3-e8777fb38d6c-1",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read_file",
+      "title": "Read `notes.txt`",
+      "input": {
+        "variant": "ReadFile",
+        "target_file": "notes.txt"
+      },
+      "path": "notes.txt",
+      "result": {
+        "type": "ReadFile",
+        "FileContent": {
+          "content": "1→alpha\nbeta\ngamma\n",
+          "content_concise": "1→alpha\nbeta\ngamma\n",
+          "absolute_path": "/workspace/notes.txt",
+          "offset": null,
+          "raw_output": "alpha\nbeta\ngamma\n",
+          "total_lines": 3
+        }
+      }
+    },
+    "visible": ["Read notes.txt", "alpha", "gamma"],
+    "absent": ["[object Object]", "→"]
+  },
+  {
+    "id": "grok-search-replace",
+    "agent_kind": "grok",
+    "renderer": "grok/EditTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+            "title": "search_replace",
+            "rawInput": {
+              "file_path": "app.py",
+              "old_string": "hello ",
+              "new_string": "hi "
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "search_replace",
+                "kind": "edit",
+                "namespace": "grok_build",
+                "label": "Edit",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21815,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-15",
+            "agentTimestampMs": 1796860357218,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860356898,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+              "title": "search_replace",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+            "kind": "edit",
+            "title": "Edit `app.py`",
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/app.py",
+                "oldText": "hello ",
+                "newText": "hi ",
+                "_meta": {
+                  "old_line": 2,
+                  "new_line": 2
+                }
+              }
+            ],
+            "locations": [
+              {
+                "path": "app.py"
+              }
+            ],
+            "rawInput": {
+              "variant": "SearchReplace",
+              "file_path": "app.py",
+              "old_string": "hello ",
+              "new_string": "hi ",
+              "replace_all": false
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "search_replace",
+                "kind": "edit",
+                "namespace": "grok_build",
+                "label": "Edit",
+                "read_only": false,
+                "input": {
+                  "path": "app.py"
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21815,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-16",
+            "agentTimestampMs": 1796860357230,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860356898,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+            "status": "completed",
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/app.py",
+                "oldText": "hello ",
+                "newText": "hi ",
+                "_meta": {
+                  "details": [
+                    {
+                      "old_string": "hello ",
+                      "old_line": 2,
+                      "new_string": "hi ",
+                      "new_line": 2,
+                      "context_before": "def greet(name):\n",
+                      "context_after": "\n\nprint(greet(\"world\"))\n",
+                      "line_prefix": "    return \""
+                    }
+                  ]
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "SearchReplace",
+              "EditsApplied": {
+                "old_string": "hello ",
+                "new_string": "hi ",
+                "tool_output_for_prompt": "The file app.py has been updated successfully.",
+                "tool_output_for_prompt_concise": "The file app.py has been updated.",
+                "absolute_path": "/workspace/app.py",
+                "edits": {
+                  "details": [
+                    {
+                      "old_string": "hello ",
+                      "old_line": 2,
+                      "new_string": "hi ",
+                      "new_line": 2,
+                      "context_before": "def greet(name):\n",
+                      "context_after": "\n\nprint(greet(\"world\"))\n",
+                      "line_prefix": "    return \""
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21815,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-17",
+            "agentTimestampMs": 1796860357277,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860356898,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-d67fd106-9609-49fd-8e5a-a72f2a26b843-2",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "search_replace",
+      "title": "Edit `app.py`",
+      "input": {
+        "variant": "SearchReplace",
+        "file_path": "app.py",
+        "old_string": "hello ",
+        "new_string": "hi ",
+        "replace_all": false
+      },
+      "path": "app.py",
+      "result": {
+        "type": "SearchReplace",
+        "EditsApplied": {
+          "old_string": "hello ",
+          "new_string": "hi ",
+          "tool_output_for_prompt": "The file app.py has been updated successfully.",
+          "tool_output_for_prompt_concise": "The file app.py has been updated.",
+          "absolute_path": "/workspace/app.py",
+          "edits": {
+            "details": [
+              {
+                "old_string": "hello ",
+                "old_line": 2,
+                "new_string": "hi ",
+                "new_line": 2,
+                "context_before": "def greet(name):\n",
+                "context_after": "\n\nprint(greet(\"world\"))\n",
+                "line_prefix": "    return \""
+              }
+            ]
+          }
+        }
+      }
+    },
+    "visible": ["Edited app.py", "−hello", "+hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-write",
+    "agent_kind": "grok",
+    "renderer": "grok/WriteTool#WriteTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+            "title": "write",
+            "rawInput": {
+              "file_path": "/workspace/new.txt",
+              "content": "x"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "write",
+                "kind": "write",
+                "namespace": "grok_build",
+                "label": "Write",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21960,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-20",
+            "agentTimestampMs": 1796860358579,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860358290,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+              "title": "write",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+            "kind": "edit",
+            "title": "Write `/workspace/new.txt`",
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/new.txt",
+                "oldText": "",
+                "newText": "x"
+              }
+            ],
+            "locations": [
+              {
+                "path": "/workspace/new.txt"
+              }
+            ],
+            "rawInput": {
+              "variant": "Write",
+              "file_path": "/workspace/new.txt",
+              "content": "x"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "write",
+                "kind": "write",
+                "namespace": "grok_build",
+                "label": "Write",
+                "read_only": false,
+                "input": {
+                  "path": "/workspace/new.txt"
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21960,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-21",
+            "agentTimestampMs": 1796860358579,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860358290,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+            "status": "completed",
+            "content": [
+              {
+                "type": "diff",
+                "path": "/workspace/new.txt",
+                "oldText": "",
+                "newText": "x",
+                "_meta": {
+                  "details": [
+                    {
+                      "old_string": "",
+                      "old_line": 1,
+                      "new_string": "x",
+                      "new_line": 1,
+                      "context_before": "",
+                      "context_after": "",
+                      "line_prefix": ""
+                    }
+                  ]
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "SearchReplace",
+              "EditsApplied": {
+                "old_string": "",
+                "new_string": "x",
+                "tool_output_for_prompt": "The file /workspace/new.txt has been created.",
+                "tool_output_for_prompt_concise": "The file /workspace/new.txt has been created.",
+                "absolute_path": "/workspace/new.txt",
+                "edits": {
+                  "details": [
+                    {
+                      "old_string": "",
+                      "old_line": 1,
+                      "new_string": "x",
+                      "new_line": 1,
+                      "context_before": "",
+                      "context_after": "",
+                      "line_prefix": ""
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 21960,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-22",
+            "agentTimestampMs": 1796860358585,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860358290,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-b810ac2e-5734-44ba-b65e-6d19b88272b3-3",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "write",
+      "title": "Write `/workspace/new.txt`",
+      "input": {
+        "variant": "Write",
+        "file_path": "/workspace/new.txt",
+        "content": "x"
+      },
+      "path": "/workspace/new.txt",
+      "result": {
+        "type": "SearchReplace",
+        "EditsApplied": {
+          "old_string": "",
+          "new_string": "x",
+          "tool_output_for_prompt": "The file /workspace/new.txt has been created.",
+          "tool_output_for_prompt_concise": "The file /workspace/new.txt has been created.",
+          "absolute_path": "/workspace/new.txt",
+          "edits": {
+            "details": [
+              {
+                "old_string": "",
+                "old_line": 1,
+                "new_string": "x",
+                "new_line": 1,
+                "context_before": "",
+                "context_after": "",
+                "line_prefix": ""
+              }
+            ]
+          }
+        }
+      }
+    },
+    "visible": ["Wrote new.txt"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-grep",
+    "agent_kind": "grok",
+    "renderer": "grok/GrepTool#GrepTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+            "title": "grep",
+            "rawInput": {
+              "pattern": "beta"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "grep",
+                "kind": "search",
+                "namespace": "grok_build",
+                "label": "Search",
+                "read_only": true
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22095,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-25",
+            "agentTimestampMs": 1796860359560,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860359256,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+              "title": "grep",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+            "kind": "search",
+            "title": "beta",
+            "locations": [],
+            "rawInput": {
+              "variant": "Grep",
+              "pattern": "beta",
+              "path": null,
+              "glob": null,
+              "-i": false,
+              "type": null,
+              "multiline": false
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "grep",
+                "kind": "search",
+                "namespace": "grok_build",
+                "label": "Search",
+                "read_only": true,
+                "input": {
+                  "pattern": "beta"
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22095,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-26",
+            "agentTimestampMs": 1796860359560,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860359256,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "found 1 matches"
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "GrepSearch",
+              "stdout": [
+                60, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 114, 101, 115, 117, 108, 116, 32,
+                119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 112, 97, 116, 104, 61, 34, 47, 119,
+                111, 114, 107, 115, 112, 97, 99, 101, 34, 62, 10, 70, 111, 117, 110, 100, 32, 49,
+                32, 109, 97, 116, 99, 104, 105, 110, 103, 32, 108, 105, 110, 101, 115, 10, 47, 119,
+                111, 114, 107, 115, 112, 97, 99, 101, 47, 110, 111, 116, 101, 115, 46, 116, 120,
+                116, 10, 50, 58, 98, 101, 116, 97, 10, 60, 47, 119, 111, 114, 107, 115, 112, 97, 99,
+                101, 95, 114, 101, 115, 117, 108, 116, 62
+              ],
+              "stderr": [],
+              "exit_code": 0,
+              "match_count": 1,
+              "file_matches": [
+                {
+                  "path": "/workspace/notes.txt",
+                  "matches": [
+                    {
+                      "line_number": 2,
+                      "content": "beta"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "_meta": {
+            "totalTokens": 22095,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-27",
+            "agentTimestampMs": 1796860359604,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860359256,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-a9a41b53-8c50-4bcd-a802-0928b24a9ca4-4",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "grep",
+      "title": "beta",
+      "input": {
+        "variant": "Grep",
+        "pattern": "beta",
+        "path": null,
+        "glob": null,
+        "-i": false,
+        "type": null,
+        "multiline": false
+      },
+      "result": {
+        "type": "GrepSearch",
+        "stdout": [
+          60, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 114, 101, 115, 117, 108, 116, 32, 119,
+          111, 114, 107, 115, 112, 97, 99, 101, 95, 112, 97, 116, 104, 61, 34, 47, 119, 111, 114,
+          107, 115, 112, 97, 99, 101, 34, 62, 10, 70, 111, 117, 110, 100, 32, 49, 32, 109, 97, 116,
+          99, 104, 105, 110, 103, 32, 108, 105, 110, 101, 115, 10, 47, 119, 111, 114, 107, 115, 112,
+          97, 99, 101, 47, 110, 111, 116, 101, 115, 46, 116, 120, 116, 10, 50, 58, 98, 101, 116, 97,
+          10, 60, 47, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 114, 101, 115, 117, 108, 116,
+          62
+        ],
+        "stderr": [],
+        "exit_code": 0,
+        "match_count": 1,
+        "file_matches": [
+          {
+            "path": "/workspace/notes.txt",
+            "matches": [
+              {
+                "line_number": 2,
+                "content": "beta"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "visible": ["Found 1 match"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-list-dir",
+    "agent_kind": "grok",
+    "renderer": "grok/ListDirTool#ListDirTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+            "title": "list_dir",
+            "rawInput": {
+              "target_directory": "."
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "list_dir",
+                "kind": "list",
+                "namespace": "grok_build",
+                "label": "List Files",
+                "read_only": true
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22349,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-30",
+            "agentTimestampMs": 1796860360451,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860360076,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+              "title": "list_dir",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+            "kind": "other",
+            "title": "List `.`",
+            "locations": [
+              {
+                "path": "."
+              }
+            ],
+            "rawInput": {
+              "variant": "ListDir",
+              "target_directory": "."
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "list_dir",
+                "kind": "list",
+                "namespace": "grok_build",
+                "label": "List Files",
+                "read_only": true,
+                "input": {
+                  "directory": "."
+                }
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22349,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-31",
+            "agentTimestampMs": 1796860360451,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860360076,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+            "status": "completed",
+            "rawOutput": {
+              "type": "ListDir",
+              "Content": {
+                "content": "- /workspace/\n  - app.py\n  - dot.png\n  - new.txt\n  - notes.txt\n  - README.md",
+                "absolute_root_path": "/workspace/."
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22349,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-32",
+            "agentTimestampMs": 1796860360455,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860360076,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-0b28da48-45a3-4418-ac2e-6883c0b92197-5",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "list_dir",
+      "title": "List `.`",
+      "input": {
+        "variant": "ListDir",
+        "target_directory": "."
+      },
+      "path": ".",
+      "result": {
+        "type": "ListDir",
+        "Content": {
+          "content": "- /workspace/\n  - app.py\n  - dot.png\n  - new.txt\n  - notes.txt\n  - README.md",
+          "absolute_root_path": "/workspace/."
+        }
+      }
+    },
+    "visible": ["Listed ."],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-search-tool",
+    "agent_kind": "grok",
+    "renderer": "claude/MCPTool#MCPTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+            "title": "search_tool",
+            "rawInput": {
+              "query": "agentrove get_current_chat"
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "search_tool",
+                "kind": "search_tool",
+                "namespace": "grok_build",
+                "label": "Search Tools",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22537,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-35",
+            "agentTimestampMs": 1796860361431,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860361125,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+              "title": "search_tool",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+            "kind": "other",
+            "title": "Search tools: \"agentrove get_current_chat\"",
+            "locations": [],
+            "rawInput": {
+              "variant": "SearchTool",
+              "query": "agentrove get_current_chat",
+              "limit": 5
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "search_tool",
+                "kind": "search_tool",
+                "namespace": "grok_build",
+                "label": "Search Tools",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 22537,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-36",
+            "agentTimestampMs": 1796860361431,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860361125,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "{\n  \"results\": [\n    {\n      \"server\": \"agentrove\",\n      \"tools\": [\n        {\n          \"tool_name\": \"agentrove__get_current_chat\",\n          \"description\": \"Return the chat this MCP server is running inside, when known.\\n\\n    Use its chat_id as send_message's parent_chat_id to create sub-threads under the\\n    current chat. Returns {\\\"chat_id\\\": null} if unknown (e.g. the server was launched\\n    standalone rather than for an AgentRove chat session).\\n    \",\n          \"score\": 10.547673225402832,\n          \"input_schema\": {\n            \"properties\": {},\n            \"title\": \"get_current_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_pending_requests\",\n          \"description\": \"List the permission requests and questions a delegated chat's running turn is blocked on.\\n\\n    Returns {\\\"permissions\\\": [{request_id, tool_name, tool_input, options: [{option_id,\\n    name, kind}]}], \\\"questions\\\": [{request_id, message, requested_schema}]}. Both lists\\n    are empty when nothing is pending or the chat has no running turn. Answer each one\\n    with respond_to_request. chat_id must be a sub-thread of the current chat, or a\\n    member's chat_id of a channel created with parent_chat_id set to the current chat.\\n    \",\n          \"score\": 6.319907188415527,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_pending_requestsArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__stop_chat\",\n          \"description\": \"Stop the in-progress agent turn in a chat, e.g. a sub-thread started with send_message.\\n\\n    Cancels the running turn and waits briefly for it to unwind, so a follow-up\\n    send_message to the same chat can start right away. The partial reply is kept with\\n    stream_status \\\"interrupted\\\" (see get_messages). Stopping an idle chat is a no-op. The\\n    chat this server runs inside (get_current_chat) can't be stopped — that would cancel\\n    the turn making this call. Returns {\\\"stopped\\\": true}.\\n    \",\n          \"score\": 5.06463098526001,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"stop_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_messages\",\n          \"description\": \"Read messages from an AgentRove chat; cursor pagination reaches the full history.\\n\\n    Each call returns up to `limit` messages (1-100) with role, content_text and\\n    stream_status, ordered oldest-to-newest within the page. The first call (no cursor)\\n    returns the MOST RECENT messages; pass the returned next_cursor to fetch the\\n    preceding, older page. Repeat while has_more is true to read the entire chat —\\n    no part of the history is unreachable.\\n\\n    Also returns context_usage — {tokens_used, context_window, percentage} for the\\n    chat's agent session (null until the first turn completes). A high percentage\\n    means follow-ups in this chat run with little headroom; prefer a fresh chat or\\n    sub-thread with a distilled handoff instead of continuing a nearly-full one.\\n\\n    A channel member's chat is readable only when its channel was created with\\n    parent_chat_id set to the current chat; read other channels with\\n    get_channel_messages.\\n    \",\n          \"score\": 4.861574172973633,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              },\n              \"limit\": {\n                \"default\": 20,\n                \"title\": \"Limit\",\n                \"type\": \"integer\"\n              },\n              \"cursor\": {\n                \"anyOf\": [\n                  {\n                    \"type\": \"string\"\n                  },\n                  {\n                    \"type\": \"null\"\n                  }\n                ],\n                \"default\": null,\n                \"title\": \"Cursor\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_messagesArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_persona\",\n          \"description\": \"Get a persona's name and system prompt content.\\n\\n    `name` must match an existing persona (see list_personas). Returns name and content\\n    so you can inspect or copy a persona before updating it or using it with send_message.\\n    \",\n          \"score\": 4.005860805511475,\n          \"input_schema\": {\n            \"properties\": {\n              \"name\": {\n                \"title\": \"Name\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"name\"\n            ],\n            \"title\": \"get_personaArguments\",\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 56,\n  \"status\": \"partial\",\n  \"note\": \"Some MCP servers are still connecting. Results may be incomplete.\"\n}"
+                }
+              }
+            ],
+            "rawOutput": {
+              "type": "SearchTool",
+              "result_count": 5,
+              "content": "{\n  \"results\": [\n    {\n      \"server\": \"agentrove\",\n      \"tools\": [\n        {\n          \"tool_name\": \"agentrove__get_current_chat\",\n          \"description\": \"Return the chat this MCP server is running inside, when known.\\n\\n    Use its chat_id as send_message's parent_chat_id to create sub-threads under the\\n    current chat. Returns {\\\"chat_id\\\": null} if unknown (e.g. the server was launched\\n    standalone rather than for an AgentRove chat session).\\n    \",\n          \"score\": 10.547673225402832,\n          \"input_schema\": {\n            \"properties\": {},\n            \"title\": \"get_current_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_pending_requests\",\n          \"description\": \"List the permission requests and questions a delegated chat's running turn is blocked on.\\n\\n    Returns {\\\"permissions\\\": [{request_id, tool_name, tool_input, options: [{option_id,\\n    name, kind}]}], \\\"questions\\\": [{request_id, message, requested_schema}]}. Both lists\\n    are empty when nothing is pending or the chat has no running turn. Answer each one\\n    with respond_to_request. chat_id must be a sub-thread of the current chat, or a\\n    member's chat_id of a channel created with parent_chat_id set to the current chat.\\n    \",\n          \"score\": 6.319907188415527,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_pending_requestsArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__stop_chat\",\n          \"description\": \"Stop the in-progress agent turn in a chat, e.g. a sub-thread started with send_message.\\n\\n    Cancels the running turn and waits briefly for it to unwind, so a follow-up\\n    send_message to the same chat can start right away. The partial reply is kept with\\n    stream_status \\\"interrupted\\\" (see get_messages). Stopping an idle chat is a no-op. The\\n    chat this server runs inside (get_current_chat) can't be stopped — that would cancel\\n    the turn making this call. Returns {\\\"stopped\\\": true}.\\n    \",\n          \"score\": 5.06463098526001,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"stop_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_messages\",\n          \"description\": \"Read messages from an AgentRove chat; cursor pagination reaches the full history.\\n\\n    Each call returns up to `limit` messages (1-100) with role, content_text and\\n    stream_status, ordered oldest-to-newest within the page. The first call (no cursor)\\n    returns the MOST RECENT messages; pass the returned next_cursor to fetch the\\n    preceding, older page. Repeat while has_more is true to read the entire chat —\\n    no part of the history is unreachable.\\n\\n    Also returns context_usage — {tokens_used, context_window, percentage} for the\\n    chat's agent session (null until the first turn completes). A high percentage\\n    means follow-ups in this chat run with little headroom; prefer a fresh chat or\\n    sub-thread with a distilled handoff instead of continuing a nearly-full one.\\n\\n    A channel member's chat is readable only when its channel was created with\\n    parent_chat_id set to the current chat; read other channels with\\n    get_channel_messages.\\n    \",\n          \"score\": 4.861574172973633,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              },\n              \"limit\": {\n                \"default\": 20,\n                \"title\": \"Limit\",\n                \"type\": \"integer\"\n              },\n              \"cursor\": {\n                \"anyOf\": [\n                  {\n                    \"type\": \"string\"\n                  },\n                  {\n                    \"type\": \"null\"\n                  }\n                ],\n                \"default\": null,\n                \"title\": \"Cursor\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_messagesArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_persona\",\n          \"description\": \"Get a persona's name and system prompt content.\\n\\n    `name` must match an existing persona (see list_personas). Returns name and content\\n    so you can inspect or copy a persona before updating it or using it with send_message.\\n    \",\n          \"score\": 4.005860805511475,\n          \"input_schema\": {\n            \"properties\": {\n              \"name\": {\n                \"title\": \"Name\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"name\"\n            ],\n            \"title\": \"get_personaArguments\",\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 56,\n  \"status\": \"partial\",\n  \"note\": \"Some MCP servers are still connecting. Results may be incomplete.\"\n}"
+            }
+          },
+          "_meta": {
+            "totalTokens": 22537,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-37",
+            "agentTimestampMs": 1796860361442,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860361125,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-b1736efd-ae6c-4b48-8dab-49cfb97a80f2-6",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "search_tool",
+      "title": "Search tools: \"agentrove get_current_chat\"",
+      "input": {
+        "variant": "SearchTool",
+        "query": "agentrove get_current_chat",
+        "limit": 5
+      },
+      "result": {
+        "type": "SearchTool",
+        "result_count": 5,
+        "content": "{\n  \"results\": [\n    {\n      \"server\": \"agentrove\",\n      \"tools\": [\n        {\n          \"tool_name\": \"agentrove__get_current_chat\",\n          \"description\": \"Return the chat this MCP server is running inside, when known.\\n\\n    Use its chat_id as send_message's parent_chat_id to create sub-threads under the\\n    current chat. Returns {\\\"chat_id\\\": null} if unknown (e.g. the server was launched\\n    standalone rather than for an AgentRove chat session).\\n    \",\n          \"score\": 10.547673225402832,\n          \"input_schema\": {\n            \"properties\": {},\n            \"title\": \"get_current_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_pending_requests\",\n          \"description\": \"List the permission requests and questions a delegated chat's running turn is blocked on.\\n\\n    Returns {\\\"permissions\\\": [{request_id, tool_name, tool_input, options: [{option_id,\\n    name, kind}]}], \\\"questions\\\": [{request_id, message, requested_schema}]}. Both lists\\n    are empty when nothing is pending or the chat has no running turn. Answer each one\\n    with respond_to_request. chat_id must be a sub-thread of the current chat, or a\\n    member's chat_id of a channel created with parent_chat_id set to the current chat.\\n    \",\n          \"score\": 6.319907188415527,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_pending_requestsArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__stop_chat\",\n          \"description\": \"Stop the in-progress agent turn in a chat, e.g. a sub-thread started with send_message.\\n\\n    Cancels the running turn and waits briefly for it to unwind, so a follow-up\\n    send_message to the same chat can start right away. The partial reply is kept with\\n    stream_status \\\"interrupted\\\" (see get_messages). Stopping an idle chat is a no-op. The\\n    chat this server runs inside (get_current_chat) can't be stopped — that would cancel\\n    the turn making this call. Returns {\\\"stopped\\\": true}.\\n    \",\n          \"score\": 5.06463098526001,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"stop_chatArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_messages\",\n          \"description\": \"Read messages from an AgentRove chat; cursor pagination reaches the full history.\\n\\n    Each call returns up to `limit` messages (1-100) with role, content_text and\\n    stream_status, ordered oldest-to-newest within the page. The first call (no cursor)\\n    returns the MOST RECENT messages; pass the returned next_cursor to fetch the\\n    preceding, older page. Repeat while has_more is true to read the entire chat —\\n    no part of the history is unreachable.\\n\\n    Also returns context_usage — {tokens_used, context_window, percentage} for the\\n    chat's agent session (null until the first turn completes). A high percentage\\n    means follow-ups in this chat run with little headroom; prefer a fresh chat or\\n    sub-thread with a distilled handoff instead of continuing a nearly-full one.\\n\\n    A channel member's chat is readable only when its channel was created with\\n    parent_chat_id set to the current chat; read other channels with\\n    get_channel_messages.\\n    \",\n          \"score\": 4.861574172973633,\n          \"input_schema\": {\n            \"properties\": {\n              \"chat_id\": {\n                \"title\": \"Chat Id\",\n                \"type\": \"string\"\n              },\n              \"limit\": {\n                \"default\": 20,\n                \"title\": \"Limit\",\n                \"type\": \"integer\"\n              },\n              \"cursor\": {\n                \"anyOf\": [\n                  {\n                    \"type\": \"string\"\n                  },\n                  {\n                    \"type\": \"null\"\n                  }\n                ],\n                \"default\": null,\n                \"title\": \"Cursor\"\n              }\n            },\n            \"required\": [\n              \"chat_id\"\n            ],\n            \"title\": \"get_messagesArguments\",\n            \"type\": \"object\"\n          }\n        },\n        {\n          \"tool_name\": \"agentrove__get_persona\",\n          \"description\": \"Get a persona's name and system prompt content.\\n\\n    `name` must match an existing persona (see list_personas). Returns name and content\\n    so you can inspect or copy a persona before updating it or using it with send_message.\\n    \",\n          \"score\": 4.005860805511475,\n          \"input_schema\": {\n            \"properties\": {\n              \"name\": {\n                \"title\": \"Name\",\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"name\"\n            ],\n            \"title\": \"get_personaArguments\",\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 56,\n  \"status\": \"partial\",\n  \"note\": \"Some MCP servers are still connecting. Results may be incomplete.\"\n}"
+      }
+    },
+    "visible": ["Search Tool", "query: agentrove get_current_chat"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "grok-mcp-agentrove",
+    "agent_kind": "grok",
+    "renderer": "agentrove/AgentRoveTool#AgentRoveTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+            "title": "use_tool",
+            "rawInput": {
+              "tool_name": "agentrove__get_current_chat",
+              "tool_input": {}
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "use_tool",
+                "kind": "use_tool",
+                "namespace": "grok_build",
+                "label": "Use Tool",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 23933,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-40",
+            "agentTimestampMs": 1796860362494,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860362185,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCall",
+            "updateParams": {
+              "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+              "title": "use_tool",
+              "kind": "Other",
+              "status": "Pending"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+            "kind": "other",
+            "title": "agentrove__get_current_chat",
+            "locations": [],
+            "rawInput": {
+              "variant": "UseTool",
+              "tool_name": "agentrove__get_current_chat",
+              "tool_input": {}
+            },
+            "_meta": {
+              "x.ai/tool": {
+                "version": 1,
+                "name": "use_tool",
+                "kind": "use_tool",
+                "namespace": "grok_build",
+                "label": "Use Tool",
+                "read_only": false
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 23933,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-41",
+            "agentTimestampMs": 1796860362494,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860362185,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+              "status": null
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-7000-8000-000000000004",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+            "status": "completed",
+            "rawOutput": {
+              "type": "MCP",
+              "tool_name": "get_current_chat",
+              "server_name": "agentrove",
+              "output": {
+                "OkayOutput": "{\n  \"chat_id\": \"00000000-0000-4000-8000-0000000000c4\"\n}"
+              }
+            }
+          },
+          "_meta": {
+            "totalTokens": 23933,
+            "requestTrimmedTokens": 0,
+            "eventId": "00000000-0000-7000-8000-000000000004-42",
+            "agentTimestampMs": 1796860362532,
+            "promptId": "00000000-0000-4000-8000-0000000000a4",
+            "streamStartMs": 1796860362185,
+            "turnStartMs": 1796860353233,
+            "updateType": "ToolCallUpdate",
+            "updateParams": {
+              "toolCallId": "call-21e45f33-1ecd-4993-a973-50e1908bee47-7",
+              "status": "Completed"
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "mcp__agentrove__get_current_chat",
+      "title": "agentrove__get_current_chat",
+      "input": {},
+      "result": {
+        "type": "MCP",
+        "tool_name": "get_current_chat",
+        "server_name": "agentrove",
+        "output": {
+          "OkayOutput": "{\n  \"chat_id\": \"00000000-0000-4000-8000-0000000000c4\"\n}"
+        }
+      }
+    },
+    "visible": ["AgentRove · Get Current Chat", "\"OkayOutput\""],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-shell",
+    "agent_kind": "opencode",
+    "renderer": "opencode/BashTool#BashTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_5deecfc3c7a742008e475e39",
+            "name": "shell",
+            "title": "shell",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [
+              {
+                "path": "/workspace"
+              }
+            ],
+            "rawInput": {
+              "cwd": "/workspace"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_5deecfc3c7a742008e475e39",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "echo hi",
+            "locations": [
+              {
+                "path": "/workspace"
+              }
+            ],
+            "rawInput": {
+              "command": "echo hi",
+              "cwd": "/workspace"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_5deecfc3c7a742008e475e39",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "echo hi",
+            "locations": [
+              {
+                "path": "/workspace"
+              }
+            ],
+            "rawInput": {
+              "command": "echo hi",
+              "cwd": "/workspace"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_5deecfc3c7a742008e475e39",
+            "status": "completed",
+            "locations": [
+              {
+                "path": "/workspace"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "hi\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "status": "completed",
+                "truncated": false,
+                "exit": 0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "shell",
+      "title": "echo hi",
+      "input": {
+        "command": "echo hi",
+        "cwd": "/workspace"
+      },
+      "path": "/workspace",
+      "result": {
+        "output": "hi\n",
+        "metadata": {
+          "status": "completed",
+          "truncated": false,
+          "exit": 0
+        }
+      }
+    },
+    "visible": ["Ran: echo hi", "$ echo hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-read-text",
+    "agent_kind": "opencode",
+    "renderer": "opencode/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_66e022ef2bdf41858a6707dc",
+            "name": "read",
+            "title": "read",
+            "kind": "read",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_66e022ef2bdf41858a6707dc",
+            "status": "in_progress",
+            "kind": "read",
+            "title": "read",
+            "locations": [
+              {
+                "path": "/workspace/notes.txt"
+              }
+            ],
+            "rawInput": {
+              "path": "notes.txt"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_66e022ef2bdf41858a6707dc",
+            "status": "completed",
+            "locations": [
+              {
+                "path": "/workspace/notes.txt"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Read file notes.txt, lines 1-3\n1: alpha\n2: beta\n3: gamma"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "read",
+      "input": {
+        "path": "notes.txt"
+      },
+      "path": "/workspace/notes.txt",
+      "result": {
+        "output": "Read file notes.txt, lines 1-3\n1: alpha\n2: beta\n3: gamma",
+        "metadata": {
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Read notes.txt", "alpha", "gamma"],
+    "absent": ["[object Object]", "Read file notes.txt, lines", "1: alpha"]
+  },
+  {
+    "id": "opencode-read-image",
+    "agent_kind": "opencode",
+    "renderer": "opencode/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_c87fda13c6434cbb86545ca1",
+            "name": "read",
+            "title": "read",
+            "kind": "read",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_c87fda13c6434cbb86545ca1",
+            "status": "in_progress",
+            "kind": "read",
+            "title": "read",
+            "locations": [
+              {
+                "path": "/workspace/dot.png"
+              }
+            ],
+            "rawInput": {
+              "path": "dot.png"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_c87fda13c6434cbb86545ca1",
+            "status": "completed",
+            "locations": [
+              {
+                "path": "/workspace/dot.png"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Image read successfully"
+                }
+              },
+              {
+                "type": "content",
+                "content": {
+                  "type": "image",
+                  "mimeType": "image/png",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "read",
+      "input": {
+        "path": "dot.png"
+      },
+      "path": "/workspace/dot.png",
+      "result": {
+        "output": "Image read successfully",
+        "metadata": {
+          "truncated": false
+        }
+      },
+      "images": [
+        {
+          "mime_type": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
+        }
+      ]
+    },
+    "visible": [],
+    "absent": ["[object Object]", "iVBORw0KGgo", "Image read successfully"]
+  },
+  {
+    "id": "opencode-edit",
+    "agent_kind": "opencode",
+    "renderer": "opencode/EditTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_e41d647bed1440a38ce40c74",
+            "name": "edit",
+            "title": "edit",
+            "kind": "edit",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_e41d647bed1440a38ce40c74",
+            "status": "in_progress",
+            "kind": "edit",
+            "title": "edit",
+            "locations": [
+              {
+                "path": "/workspace/app.py"
+              }
+            ],
+            "rawInput": {
+              "path": "app.py",
+              "oldString": "hello ",
+              "newString": "hi "
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_e41d647bed1440a38ce40c74",
+            "status": "completed",
+            "locations": [
+              {
+                "path": "/workspace/app.py"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Edited app.py (1 replacement)"
+                }
+              },
+              {
+                "type": "diff",
+                "path": "/workspace/app.py",
+                "oldText": "def greet(name):\n    return \"hello \" + name\n\n\nprint(greet(\"world\"))\n",
+                "newText": "def greet(name):\n    return \"hi \" + name\n\n\nprint(greet(\"world\"))\n"
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "files": [
+                  {
+                    "file": "app.py",
+                    "patch": "Index: app.py\n===================================================================\n--- app.py\n+++ app.py\n@@ -1,5 +1,5 @@\n def greet(name):\n-    return \"hello \" + name\n+    return \"hi \" + name\n \n \n print(greet(\"world\"))\n",
+                    "status": "modified",
+                    "additions": 1,
+                    "deletions": 1
+                  }
+                ],
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "edit",
+      "title": "edit",
+      "input": {
+        "path": "app.py",
+        "oldString": "hello ",
+        "newString": "hi "
+      },
+      "path": "/workspace/app.py",
+      "result": {
+        "output": "Edited app.py (1 replacement)",
+        "metadata": {
+          "files": [
+            {
+              "file": "app.py",
+              "patch": "Index: app.py\n===================================================================\n--- app.py\n+++ app.py\n@@ -1,5 +1,5 @@\n def greet(name):\n-    return \"hello \" + name\n+    return \"hi \" + name\n \n \n print(greet(\"world\"))\n",
+              "status": "modified",
+              "additions": 1,
+              "deletions": 1
+            }
+          ],
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Edited app.py", "−hello", "+hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-write",
+    "agent_kind": "opencode",
+    "renderer": "opencode/WriteTool#WriteTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_447cf3af626d4b649c9c74d0",
+            "name": "write",
+            "title": "write",
+            "kind": "edit",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_447cf3af626d4b649c9c74d0",
+            "status": "in_progress",
+            "kind": "edit",
+            "title": "write",
+            "locations": [
+              {
+                "path": "/workspace/new.txt"
+              }
+            ],
+            "rawInput": {
+              "path": "new.txt",
+              "content": "x"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_447cf3af626d4b649c9c74d0",
+            "status": "completed",
+            "locations": [
+              {
+                "path": "/workspace/new.txt"
+              }
+            ],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Created file successfully: new.txt"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "write",
+      "title": "write",
+      "input": {
+        "path": "new.txt",
+        "content": "x"
+      },
+      "path": "/workspace/new.txt",
+      "result": {
+        "output": "Created file successfully: new.txt",
+        "metadata": {
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Wrote new.txt"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-grep",
+    "agent_kind": "opencode",
+    "renderer": "opencode/GrepTool#GrepTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_4c64a7938d7e4318ab1a30be",
+            "name": "grep",
+            "title": "grep",
+            "kind": "search",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_4c64a7938d7e4318ab1a30be",
+            "status": "in_progress",
+            "kind": "search",
+            "title": "grep",
+            "locations": [],
+            "rawInput": {
+              "pattern": "beta"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_4c64a7938d7e4318ab1a30be",
+            "status": "completed",
+            "locations": [],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Found 1 matches\n/workspace/notes.txt:\n  Line 2: beta\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "matches": 1,
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "grep",
+      "title": "grep",
+      "input": {
+        "pattern": "beta"
+      },
+      "result": {
+        "output": "Found 1 matches\n/workspace/notes.txt:\n  Line 2: beta\n",
+        "metadata": {
+          "matches": 1,
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Found 1 match", "Line 2: beta"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-glob",
+    "agent_kind": "opencode",
+    "renderer": "opencode/GlobTool#GlobTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_ca37652f588942f98e761d9e",
+            "name": "glob",
+            "title": "glob",
+            "kind": "search",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_ca37652f588942f98e761d9e",
+            "status": "in_progress",
+            "kind": "search",
+            "title": "glob",
+            "locations": [],
+            "rawInput": {
+              "pattern": "*.md"
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000001",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_ca37652f588942f98e761d9e",
+            "status": "completed",
+            "locations": [],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "/workspace/README.md"
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "count": 1,
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "glob",
+      "title": "glob",
+      "input": {
+        "pattern": "*.md"
+      },
+      "result": {
+        "output": "/workspace/README.md",
+        "metadata": {
+          "count": 1,
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Found 1 file", "/workspace/README.md"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-subagent",
+    "agent_kind": "opencode",
+    "renderer": "opencode/TaskTool#TaskTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000003",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "09def9e0-a9e7-4fb2-adda-3be86903a063",
+            "name": "subagent",
+            "title": "subagent",
+            "kind": "think",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {}
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "09def9e0-a9e7-4fb2-adda-3be86903a063",
+            "status": "in_progress",
+            "kind": "think",
+            "title": "subagent",
+            "locations": [],
+            "rawInput": {
+              "agent": "general",
+              "description": "Ping subagent",
+              "prompt": "Reply with the single word pong and use no tools."
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "09def9e0-a9e7-4fb2-adda-3be86903a063",
+            "status": "in_progress",
+            "kind": "think",
+            "title": "subagent",
+            "locations": [],
+            "rawInput": {
+              "agent": "general",
+              "description": "Ping subagent",
+              "prompt": "Reply with the single word pong and use no tools."
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_00000000000000000000000003",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "09def9e0-a9e7-4fb2-adda-3be86903a063",
+            "status": "completed",
+            "locations": [],
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "The subagent is working in the background (sessionID: ses_00000000000000000000000002). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+                }
+              }
+            ],
+            "rawOutput": {
+              "metadata": {
+                "sessionID": "ses_00000000000000000000000002",
+                "status": "running",
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "subagent",
+      "title": "subagent",
+      "input": {
+        "agent": "general",
+        "description": "Ping subagent",
+        "prompt": "Reply with the single word pong and use no tools."
+      },
+      "result": {
+        "output": "The subagent is working in the background (sessionID: ses_00000000000000000000000002). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
+        "metadata": {
+          "sessionID": "ses_00000000000000000000000002",
+          "status": "running",
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Agent: Ping subagent", "type: general"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-execute",
+    "agent_kind": "antigravity",
+    "renderer": "antigravity/ExecuteTool#ExecuteTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:1",
+            "title": "echo hi",
+            "kind": "execute",
+            "status": "in_progress",
+            "rawInput": {
+              "command_line": "echo hi",
+              "working_dir": "/workspace"
+            },
+            "sessionUpdate": "tool_call"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:1",
+            "status": "completed",
+            "rawOutput": {
+              "commandLine": "echo hi",
+              "workingDir": "/workspace",
+              "exitCode": 0,
+              "exit_code": 0,
+              "combinedOutput": "hi\r\n",
+              "formatted_output": "hi\r\n"
+            },
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "execute",
+      "title": "echo hi",
+      "input": {
+        "command_line": "echo hi",
+        "working_dir": "/workspace"
+      },
+      "result": {
+        "commandLine": "echo hi",
+        "workingDir": "/workspace",
+        "exitCode": 0,
+        "exit_code": 0,
+        "combinedOutput": "hi\r\n",
+        "formatted_output": "hi\r\n"
+      }
+    },
+    "visible": ["Ran: echo hi", "$ echo hi", "exit 0"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-read",
+    "agent_kind": "antigravity",
+    "renderer": "antigravity/ReadTool#ReadTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:2",
+            "title": "Running view_file",
+            "kind": "read",
+            "status": "in_progress",
+            "locations": [
+              {
+                "path": "/workspace/notes.txt"
+              }
+            ],
+            "rawInput": {
+              "file_path": "/workspace/notes.txt",
+              "start_line": 0,
+              "end_line": 799
+            },
+            "sessionUpdate": "tool_call"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:2",
+            "status": "completed",
+            "rawOutput": "View notes.txt",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "read",
+      "title": "Running view_file",
+      "input": {
+        "file_path": "/workspace/notes.txt",
+        "start_line": 0,
+        "end_line": 799
+      },
+      "path": "/workspace/notes.txt",
+      "result": "View notes.txt"
+    },
+    "visible": ["Read notes.txt", "/workspace/notes.txt"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-edit",
+    "agent_kind": "antigravity",
+    "renderer": "antigravity/EditTool#EditTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:4",
+            "title": "Running edit_file",
+            "kind": "edit",
+            "status": "in_progress",
+            "locations": [
+              {
+                "path": "/workspace/app.py"
+              }
+            ],
+            "rawInput": {
+              "file_path": "/workspace/app.py"
+            },
+            "sessionUpdate": "tool_call"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:4",
+            "status": "completed",
+            "rawOutput": "Edit app.py",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "edit",
+      "title": "Running edit_file",
+      "input": {
+        "file_path": "/workspace/app.py"
+      },
+      "path": "/workspace/app.py",
+      "result": "Edit app.py"
+    },
+    "visible": ["Edit app.py"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-mcp-agentrove",
+    "agent_kind": "antigravity",
+    "renderer": "agentrove/AgentRoveTool#AgentRoveTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:7",
+            "title": "agentrove_get_current_chat",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+              "arguments": {}
+            },
+            "_meta": {
+              "mcp": {
+                "tool": "get_current_chat",
+                "server": "agentrove"
+              },
+              "is_mcp_tool_call": true
+            },
+            "sessionUpdate": "tool_call"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:7",
+            "status": "completed",
+            "content": [
+              {
+                "content": {
+                  "text": "Get current chat via MCP",
+                  "type": "text"
+                },
+                "type": "content"
+              }
+            ],
+            "rawOutput": "Get current chat via MCP",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "mcp__agentrove__get_current_chat",
+      "title": "agentrove_get_current_chat",
+      "input": {},
+      "result": "Get current chat via MCP"
+    },
+    "visible": ["AgentRove · Get Current Chat", "Get current chat via MCP"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-fetch",
+    "agent_kind": "antigravity",
+    "renderer": "claude/MCPTool#MCPTool",
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:8",
+            "title": "Running read_url_content",
+            "kind": "fetch",
+            "status": "in_progress",
+            "content": [
+              {
+                "content": {
+                  "text": "https://example.com",
+                  "type": "text"
+                },
+                "type": "content"
+              }
+            ],
+            "rawInput": {
+              "url": "https://example.com",
+              "title": "",
+              "summary": "",
+              "content_path": ""
+            },
+            "sessionUpdate": "tool_call"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000006",
+          "update": {
+            "toolCallId": "00000000-0000-4000-8000-000000000006:8",
+            "status": "completed",
+            "rawOutput": "Fetch example.com URL content",
+            "sessionUpdate": "tool_call_update"
+          }
+        }
+      }
+    ],
+    "expected": {
+      "name": "fetch",
+      "title": "Running read_url_content",
+      "input": {
+        "url": "https://example.com",
+        "title": "",
+        "summary": "",
+        "content_path": ""
+      },
+      "result": "Fetch example.com URL content"
+    },
+    "visible": ["Fetch", "url: https://example.com", "Fetch example.com URL content"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-bash-v1",
+    "agent_kind": "opencode",
+    "renderer": "opencode/BashTool#BashTool",
+    "expected": {
+      "name": "bash",
+      "title": "bash",
+      "input": {
+        "command": "echo hi",
+        "cwd": "/workspace"
+      },
+      "path": "/workspace",
+      "result": {
+        "output": "hi\n",
+        "metadata": {
+          "status": "completed",
+          "truncated": false,
+          "exit": 0
+        }
+      }
+    },
+    "visible": ["Ran: echo hi", "$ echo hi"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "opencode-task-v1",
+    "agent_kind": "opencode",
+    "renderer": "opencode/TaskTool#TaskTool",
+    "expected": {
+      "name": "task",
+      "title": "task",
+      "input": {
+        "agent": "general",
+        "description": "Ping subagent",
+        "prompt": "Reply with the single word pong and use no tools."
+      },
+      "result": {
+        "output": "The subagent is working in the background (sessionID: ses_00000000000000000000000002). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
+        "metadata": {
+          "sessionID": "ses_00000000000000000000000002",
+          "status": "running",
+          "truncated": false
+        }
+      }
+    },
+    "visible": ["Agent: Ping subagent", "type: general"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-other-generate-image",
+    "agent_kind": "antigravity",
+    "renderer": "claude/MCPTool#MCPTool",
+    "expected": {
+      "name": "other",
+      "title": "Running generate_image",
+      "input": {
+        "prompt": "A small red square",
+        "image_paths": ["/workspace/dot.png"],
+        "image_name": "red_square",
+        "aspect_ratio": "1:1"
+      },
+      "path": "/workspace/dot.png",
+      "result": {
+        "imageName": "red_square",
+        "imagePath": "/workspace/red_square.png",
+        "prompt": "A small red square",
+        "aspectRatio": "1:1"
+      }
+    },
+    "visible": [
+      "Other",
+      "prompt: A small red square",
+      "\"imagePath\": \"/workspace/red_square.png\""
+    ],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-think",
+    "agent_kind": "antigravity",
+    "renderer": "claude/MCPTool#MCPTool",
+    "expected": {
+      "name": "think",
+      "title": "Running think",
+      "input": {
+        "url": "https://example.com",
+        "title": "",
+        "summary": "",
+        "content_path": ""
+      },
+      "result": "Fetch example.com URL content"
+    },
+    "visible": ["Think", "Fetch example.com URL content"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-delete",
+    "agent_kind": "antigravity",
+    "renderer": "claude/MCPTool#MCPTool",
+    "expected": {
+      "name": "delete",
+      "title": "Running delete",
+      "input": {
+        "url": "https://example.com",
+        "title": "",
+        "summary": "",
+        "content_path": ""
+      },
+      "result": "Fetch example.com URL content"
+    },
+    "visible": ["Delete", "Fetch example.com URL content"],
+    "absent": ["[object Object]"]
+  },
+  {
+    "id": "antigravity-move",
+    "agent_kind": "antigravity",
+    "renderer": "claude/MCPTool#MCPTool",
+    "expected": {
+      "name": "move",
+      "title": "Running move",
+      "input": {
+        "url": "https://example.com",
+        "title": "",
+        "summary": "",
+        "content_path": ""
+      },
+      "result": "Fetch example.com URL content"
+    },
+    "visible": ["Move", "Fetch example.com URL content"],
+    "absent": ["[object Object]"]
+  }
+]
