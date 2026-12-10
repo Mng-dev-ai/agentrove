@@ -126,11 +126,8 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "high", "max"),
     ),
-    "opencode:opencode/flint-40b-free": ModelInfo(
-        "Flint 40B Free (OpenCode)",
-        AgentKind.OPENCODE,
-        262_144,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    "opencode:opencode/flint-v1.1-free": ModelInfo(
+        "Flint 1.1 Free (OpenCode)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:opencode/gemini-3.5-flash": ModelInfo(
         "Gemini 3.5 Flash (OpenCode)",
@@ -2897,7 +2894,7 @@ MODELS: dict[str, ModelInfo] = {
         "Ling 3.2 Air (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/inclusionai/ling-3.2-flash": ModelInfo(
-        "Ling 3.2 Flash (Openrouter)", AgentKind.OPENCODE, 262_144
+        "Ling 3.2 Flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:openrouter/inclusionai/lingsante-3.1-air-vl": ModelInfo(
         "LingSante 3.1 Air VL (Openrouter)", AgentKind.OPENCODE, 131_072
