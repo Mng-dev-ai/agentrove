@@ -340,3 +340,65 @@ def test_codex_terminal_output_deltas_join_into_the_completed_result() -> None:
     }
     assert completed["exec-1"]["result"] == {"exit_code": 0, "stdout": "alpha\nbeta\n"}
     assert completed["exec-2"]["result"] is None
+
+
+def test_codex_terminal_output_survives_a_completion_swept_by_finish() -> None:
+    handler = AcpClientHandler(AgentKind.CODEX)
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}
+        )
+    )
+    handler.observe_stream(
+        _session_update(
+            "exec-1",
+            {
+                "sessionUpdate": "tool_call_update",
+                "_meta": {"terminal_output_delta": {"data": "hi\n"}},
+            },
+        )
+    )
+
+    handler.finish(prompt_completed=True)
+
+    [completed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    ]
+    assert completed["result"] == {"stdout": "hi\n"}
+
+
+def test_codex_terminal_output_keeps_only_the_head_past_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.acp.client.TERMINAL_OUTPUT_LIMIT", 10)
+    handler = AcpClientHandler(AgentKind.CODEX)
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}
+        )
+    )
+    for data in ("0123456789", "abc\n", "def\n"):
+        handler.observe_stream(
+            _session_update(
+                "exec-1",
+                {
+                    "sessionUpdate": "tool_call_update",
+                    "_meta": {"terminal_output_delta": {"data": data}},
+                },
+            )
+        )
+        assert len(handler._terminal_output["exec-1"]) <= 11
+    handler.observe_stream(
+        _session_update(
+            "exec-1", {"sessionUpdate": "tool_call_update", "status": "completed"}
+        )
+    )
+
+    [completed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    ]
+    assert completed["result"] == {"stdout": "0123456789\n… output truncated"}
