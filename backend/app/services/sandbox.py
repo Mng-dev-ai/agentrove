@@ -180,12 +180,12 @@ class SandboxService:
                                 data = base64.b64decode(content.content)
                             else:
                                 data = content.content.encode("utf-8")
-                            await asyncio.to_thread(zip_file.writestr, file_path, data)
                         except Exception as e:
                             logger.warning(
-                                "Failed to write file %s to zip: %s", file_path, e
+                                "Failed to read file %s for zip: %s", file_path, e
                             )
                             continue
+                        await asyncio.to_thread(zip_file.writestr, file_path, data)
             archive.seek(0)
         except BaseException:
             archive.close()
