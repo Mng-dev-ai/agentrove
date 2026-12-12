@@ -11,6 +11,7 @@ export class AuthEventSource extends EventTarget {
   static readonly CLOSED = 2;
 
   readyState: number = AuthEventSource.CONNECTING;
+  lastActivityAt = Date.now();
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
 
@@ -55,6 +56,7 @@ export class AuthEventSource extends EventTarget {
     }
 
     this.readyState = AuthEventSource.OPEN;
+    this.lastActivityAt = Date.now();
     this.dispatchEvent(new Event('open'));
     await this.read(response.body).catch(() => undefined);
     this.reconnect();
@@ -87,6 +89,7 @@ export class AuthEventSource extends EventTarget {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
+      this.lastActivityAt = Date.now();
       buffer += decoder.decode(value, { stream: true });
 
       let match = LINE_BREAK.exec(buffer);
