@@ -5,11 +5,13 @@ import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
   API_ORIGIN,
+  CHANNEL_NAME,
   CHAT_TITLE,
   SMOKE_DIR,
 } from './playwright.config';
 
 const REPO_DIR = path.join(SMOKE_DIR, 'repo');
+const MODEL_ID = 'opencode:opencode/big-pickle';
 
 function git(...args: string[]): void {
   execFileSync('git', args, { cwd: REPO_DIR });
@@ -49,12 +51,21 @@ export default async function seed(): Promise<() => void> {
       sandbox_provider: 'host',
     }),
   });
+  await api('/channels', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      workspace_id: workspace.id,
+      name: CHANNEL_NAME,
+      members: [{ model_id: MODEL_ID }],
+    }),
+  });
   await api('/chat/chats', {
     method: 'POST',
     headers,
     body: JSON.stringify({
       title: CHAT_TITLE,
-      model_id: 'opencode:opencode/big-pickle',
+      model_id: MODEL_ID,
       workspace_id: workspace.id,
     }),
   });
