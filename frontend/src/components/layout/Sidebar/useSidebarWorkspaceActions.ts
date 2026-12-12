@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, type RefObject } from 'react';
 import toast from 'react-hot-toast';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import type { NavigateFunction } from 'react-router-dom';
 import type { Workspace } from '@/types/workspace.types';
@@ -142,6 +143,7 @@ export function useSidebarWorkspaceActions({
       );
       if ((selectedChatId || selectedChannelId) && selectedChatWorkspaceId === id) {
         navigate('/');
+        if (isMobileViewport()) useUIStore.getState().setSidebarOpen(false);
       }
     } catch {
       // toast already shown by mutateWithToast

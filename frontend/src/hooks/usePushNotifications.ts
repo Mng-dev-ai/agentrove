@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { addPluginListener, invoke, isTauri } from '@tauri-apps/api/core';
-import { useNavigate } from 'react-router-dom';
+import { matchPath, useNavigate } from 'react-router-dom';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
+import { useUIStore } from '@/store/uiStore';
 import { isMobileApp } from '@/utils/platform';
 import { registerPushDevice } from '@/utils/push';
 import { logger } from '@/utils/logger';
@@ -39,7 +40,15 @@ export function usePushNotifications(enabled: boolean): void {
     const openTappedPath = () => {
       invoke<{ path: string | null }>('plugin:push|take_launch_path')
         .then(({ path }) => {
-          if (path) navigate(path);
+          if (!path) return;
+          const threadId = (matchPath('/chat/:id', path) ?? matchPath('/channels/:id', path))
+            ?.params.id;
+          if (threadId) {
+            const ui = useUIStore.getState();
+            ui.setSidebarOpen(false);
+            ui.showConversation(threadId);
+          }
+          navigate(path);
         })
         .catch((error) => logger.warn('Push tap routing failed', 'push', error));
     };

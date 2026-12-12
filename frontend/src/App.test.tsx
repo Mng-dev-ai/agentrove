@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LastThread } from '@/types/ui.types';
 
 const tauri = vi.hoisted(() => ({
+  isTauri: true,
+  token: null as string | null,
   invoke: vi.fn(),
   show: vi.fn(),
   statusShownAtReveal: [] as boolean[],
@@ -15,7 +17,7 @@ const pages = vi.hoisted(() => ({ evaluated: new Set<string>(), rendered: new Se
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
-  isTauri: () => true,
+  isTauri: () => tauri.isTauri,
   invoke: tauri.invoke,
 }));
 
@@ -30,7 +32,7 @@ vi.mock('@/utils/storage', async (importOriginal) => {
     authStorage: {
       ...actual.authStorage,
       hydrate: () => Promise.resolve(),
-      getToken: () => null,
+      getToken: () => tauri.token,
     },
   };
 });
@@ -88,6 +90,8 @@ async function renderApp({
 describe('App desktop startup', () => {
   beforeEach(() => {
     vi.resetModules();
+    tauri.isTauri = true;
+    tauri.token = null;
     mockPage('HomePage');
     mockPage('ChatPage');
     mockPage('ChannelPage');
@@ -156,5 +160,51 @@ describe('App desktop startup', () => {
     expect(pages.evaluated.has(row.other)).toBe(false);
     expect(pages.rendered.size).toBe(0);
     expect(screen.getByRole('status')).toBeTruthy();
+  });
+});
+
+describe('App signed-in web launch', () => {
+  const requests = vi.hoisted(() => ({ chats: [] as string[], messages: [] as string[] }));
+
+  beforeEach(async () => {
+    vi.resetModules();
+    mockPage('HomePage');
+    mockPage('ChatPage');
+    mockPage('InboxPage');
+    localStorage.clear();
+    tauri.isTauri = false;
+    tauri.token = 'token';
+    const { chatService } = await import('@/services/chatService');
+    vi.spyOn(chatService, 'getChat').mockImplementation((chatId) => {
+      requests.chats.push(chatId);
+      return new Promise(() => {});
+    });
+    vi.spyOn(chatService, 'getMessages').mockImplementation((chatId) => {
+      requests.messages.push(chatId);
+      return new Promise(() => {});
+    });
+    requests.chats.length = 0;
+    requests.messages.length = 0;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('prefetches the last chat when launched at the root', async () => {
+    window.history.replaceState(null, '', '/');
+    await renderApp({ lastThread: { kind: 'chat', id: 'A' } });
+
+    expect(requests.chats).toContain('A');
+    expect(requests.messages).toContain('A');
+  });
+
+  it.each(['/chat/B', '/inbox'])('makes no request for the last chat at %s', async (path) => {
+    window.history.replaceState(null, '', path);
+    await renderApp({ lastThread: { kind: 'chat', id: 'A' } });
+
+    expect(requests.chats).not.toContain('A');
+    expect(requests.messages).not.toContain('A');
   });
 });

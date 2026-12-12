@@ -9,6 +9,7 @@ import {
   usePinChannelMutation,
   useRenameChannelMutation,
 } from '@/hooks/queries/useChannelQueries';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useUIStore } from '@/store/uiStore';
 import type { Channel } from '@/types/channel.types';
@@ -57,7 +58,10 @@ export function SidebarChannelMenu({ selectedChannelId }: SidebarChannelMenuProp
         'Channel deleted successfully',
         'Failed to delete channel',
       );
-      if (id === selectedChannelId) navigate('/');
+      if (id === selectedChannelId) {
+        navigate('/');
+        if (isMobileViewport()) useUIStore.getState().setSidebarOpen(false);
+      }
     } catch {
       // toast already shown by mutateWithToast
     } finally {
