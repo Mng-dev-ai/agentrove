@@ -207,8 +207,9 @@ export function ChannelComposer({
             onPaste={attachments.handlePaste}
             onCursorPositionChange={setCursorPosition}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (mentions.handleKeyDown(e) || handleTokenDeleteKeyDown(e)) return;
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void handleSend();
               }

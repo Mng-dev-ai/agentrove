@@ -256,6 +256,9 @@ export function useInputSubmit({
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<Element>) => {
+      // WebKit can send the candidate-confirming Enter after compositionend, as keyCode 229
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+
       const handledByMentions = handleMentionKeyDown(event);
       if (handledByMentions) return;
 

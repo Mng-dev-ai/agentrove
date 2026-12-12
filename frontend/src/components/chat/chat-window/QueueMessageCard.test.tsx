@@ -138,6 +138,16 @@ describe('QueueMessageCard', () => {
     expect(screen.getByText('first')).toBeTruthy();
   });
 
+  it('does not save on the Enter that confirms an IME candidate (keyCode 229)', () => {
+    const { onEdit } = renderCard({ content: 'first' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit message' });
+    fireEvent.change(input, { target: { value: 'committed' } });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('keeps newlines when a multi-line edit is saved with Enter after Shift+Enter', () => {
     const { onEdit } = renderCard({ content: 'line one\nline two' });
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
