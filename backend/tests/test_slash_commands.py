@@ -134,6 +134,7 @@ def test_normalise_keeps_order_first_lines_and_caps() -> None:
         (AgentKind.COPILOT, "autopilot", "Toggle autopilot mode"),
         (AgentKind.GROK, "always-approve", "Toggle always-approve mode"),
         (AgentKind.OPENCODE, "plan", "Plan mode"),
+        (AgentKind.ANTIGRAVITY, "plan", "Plan mode"),
         (AgentKind.CODEX, "logout", "Sign out of Codex."),
         (AgentKind.COPILOT, "permissions", "Switch between permission modes"),
         (AgentKind.COPILOT, "allow-all", "Enable all permissions"),
@@ -166,7 +167,6 @@ def test_filter_rules_hide_entries(
     "kind,name,value",
     [
         (AgentKind.CODEX, "plan", "/plan"),
-        (AgentKind.ANTIGRAVITY, "plan", "/plan"),
         (AgentKind.CODEX, "rename", "/rename"),
         (AgentKind.CLAUDE, "rename", "/rename"),
         (AgentKind.CLAUDE, "mcp", "/mcp"),

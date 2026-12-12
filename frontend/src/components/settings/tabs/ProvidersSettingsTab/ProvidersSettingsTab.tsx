@@ -40,7 +40,11 @@ const SIGN_IN: Record<AgentKind, ReactNode> = {
       Sign in with <code>opencode auth login</code>
     </>
   ),
-  antigravity: 'Sign in with Google in a terminal',
+  antigravity: (
+    <>
+      Sign in with <code>antigravity login</code>
+    </>
+  ),
 };
 
 const pluralModels = (count: number) => (count === 1 ? '1 model' : `${count} models`);

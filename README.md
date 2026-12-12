@@ -72,7 +72,7 @@ docker compose up -d
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Antigravity supports authentication through Google OAuth completed in a terminal. Its ACP tokens live in `~/.gemini/antigravity-acp/`, separately from the Antigravity CLI login.
+Antigravity signs in with Google through `antigravity login` in a terminal. Its ACP server shares that login, stored in `~/.gemini/antigravity-cli/`; tokens from the older ACP server in `~/.gemini/antigravity-acp/` are not read, so sign in again after upgrading.
 
 ## Desktop
 

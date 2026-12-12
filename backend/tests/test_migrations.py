@@ -18,6 +18,7 @@ from app.db.base_class import Base
 
 BASE_REVISION = "e3bdc269cf4a"
 BEFORE_ONE_TIME_AUTOMATIONS = "d4f8a2c6e1b9"
+BEFORE_ANTIGRAVITY_MODE_RENAME = "d1f3a5c7e9b2"
 ORPHANING_MIGRATION = """
 import sqlalchemy as sa
 from alembic import op
@@ -328,6 +329,92 @@ def test_automation_downgrade_drops_unrepresentable_rows(
     }
     assert [dict(row) for row in downgraded] == [untargeted]
     assert [dict(row) for row in upgraded] == [recurring]
+
+
+def test_antigravity_mode_rename_round_trips(migration_engine: sa.Engine) -> None:
+    config = _alembic_config()
+    command.upgrade(config, BEFORE_ANTIGRAVITY_MODE_RENAME)
+    _seed_empty_tables(migration_engine)
+    stream_actions = [
+        {"model_id": "antigravity:gemini-4-neon", "permission_mode": "yolo"},
+        {"model_id": "antigravity:gemini-4-neon", "permission_mode": "auto_edit"},
+        {"model_id": "sonnet", "permission_mode": "bypassPermissions"},
+        {"model_id": "antigravity:gemini-4-neon"},
+    ]
+    with migration_engine.begin() as conn:
+        metadata = sa.MetaData()
+        metadata.reflect(conn)
+        tables = {
+            name: metadata.tables[name]
+            for name in ("chats", "automations", "channel_members", "user_settings")
+        }
+        chat = conn.execute(sa.select(tables["chats"])).mappings().one()
+        conn.execute(
+            tables["chats"]
+            .update()
+            .values(
+                last_model_id="antigravity:gemini-4-neon", last_permission_mode="yolo"
+            )
+        )
+        conn.execute(
+            tables["chats"]
+            .insert()
+            .values(
+                {
+                    **chat,
+                    "id": uuid4().hex,
+                    "last_model_id": "sonnet",
+                    "last_permission_mode": "bypassPermissions",
+                }
+            )
+        )
+        for name in ("automations", "channel_members"):
+            conn.execute(
+                tables[name]
+                .update()
+                .values(
+                    model_id="antigravity:gemini-4-neon", permission_mode="auto_edit"
+                )
+            )
+        conn.execute(
+            tables["user_settings"].update().values(stream_actions=stream_actions)
+        )
+
+    def modes() -> dict[str, Any]:
+        with migration_engine.connect() as conn:
+            return {
+                "chats": sorted(
+                    conn.execute(sa.select(tables["chats"].c.last_permission_mode))
+                    .scalars()
+                    .all()
+                ),
+                "automations": conn.execute(
+                    sa.select(tables["automations"].c.permission_mode)
+                ).scalar_one(),
+                "channel_members": conn.execute(
+                    sa.select(tables["channel_members"].c.permission_mode)
+                ).scalar_one(),
+                "stream_actions": conn.execute(
+                    sa.select(tables["user_settings"].c.stream_actions)
+                ).scalar_one(),
+            }
+
+    before = modes()
+    command.upgrade(config, "head")
+    upgraded = modes()
+    command.downgrade(config, BEFORE_ANTIGRAVITY_MODE_RENAME)
+
+    assert upgraded == {
+        "chats": ["bypassPermissions", "bypassPermissions"],
+        "automations": "accept-edits",
+        "channel_members": "accept-edits",
+        "stream_actions": [
+            {**stream_actions[0], "permission_mode": "bypassPermissions"},
+            {**stream_actions[1], "permission_mode": "accept-edits"},
+            *stream_actions[2:],
+        ],
+    }
+    assert modes() == before
 
 
 @pytest.mark.parametrize(

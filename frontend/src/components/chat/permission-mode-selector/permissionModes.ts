@@ -75,14 +75,24 @@ export const ANTIGRAVITY_PERMISSION_MODES: PermissionModeOption[] = [
     description: 'Ask before running tools',
   },
   {
-    value: 'auto_edit',
-    label: 'Auto Edit',
+    value: 'accept-edits',
+    label: 'Accept Edits',
     description: 'Auto-approve file edits and ask for other tools',
   },
   {
-    value: 'yolo',
-    label: 'YOLO',
-    description: 'Auto-approve all tools',
+    value: 'auto',
+    label: 'Auto',
+    description: 'Antigravity decides which tools need approval',
+  },
+  {
+    value: 'plan',
+    label: 'Plan',
+    description: 'Plan the approach before making changes',
+  },
+  {
+    value: 'bypassPermissions',
+    label: 'Bypass Permissions',
+    description: 'Skip all permission checks',
   },
 ];
 
@@ -109,7 +119,7 @@ export const MODES_BY_AGENT: Record<AgentKind, PermissionModeOption[]> = {
 };
 
 const DEFAULT_BY_AGENT: Record<AgentKind, PermissionMode> = {
-  antigravity: 'yolo',
+  antigravity: 'bypassPermissions',
   claude: 'bypassPermissions',
   codex: 'full-access',
   copilot: 'agent',

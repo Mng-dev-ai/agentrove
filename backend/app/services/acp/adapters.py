@@ -38,7 +38,7 @@ NATIVE_FILE_TYPES: dict[AgentKind, frozenset[str]] = {
 # Mode a turn runs in when none was stored or sent (forks, channel members,
 # sub-thread wakes) and for internal one-shots.
 UNSPECIFIED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
-    AgentKind.ANTIGRAVITY: "yolo",
+    AgentKind.ANTIGRAVITY: "bypassPermissions",
     AgentKind.CLAUDE: "default",
     AgentKind.CODEX: "auto",
     AgentKind.COPILOT: "agent",
@@ -49,7 +49,7 @@ UNSPECIFIED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
 # Mode the MCP server gives the chats, channel members and automations an agent
 # creates; it reads it from GET /models/.
 UNATTENDED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
-    AgentKind.ANTIGRAVITY: "yolo",
+    AgentKind.ANTIGRAVITY: "bypassPermissions",
     AgentKind.CLAUDE: "bypassPermissions",
     AgentKind.CODEX: "full-access",
     AgentKind.COPILOT: "autopilot",
@@ -59,7 +59,7 @@ UNATTENDED_PERMISSION_MODE: dict[AgentKind, PermissionMode] = {
 
 # Modes in which a channel member is given the Agentrove MCP server.
 CHANNEL_MCP_PERMISSION_MODES: dict[AgentKind, frozenset[PermissionMode]] = {
-    AgentKind.ANTIGRAVITY: frozenset({"yolo"}),
+    AgentKind.ANTIGRAVITY: frozenset({"bypassPermissions"}),
     AgentKind.CLAUDE: frozenset({"bypassPermissions"}),
     AgentKind.CODEX: frozenset({"full-access"}),
     AgentKind.COPILOT: frozenset(),
@@ -744,12 +744,40 @@ class GrokAgentAdapter(AgentAdapter):
 
 
 class AntigravityAgentAdapter(AgentAdapter):
-    binary = "agy-acp-server"
+    # Full bypass is launch-baked; changes respawn via fingerprint.
+    binary = "antigravity"
+    cli_args = ("acp", "--process-per-session")
     model_id_namespace = "antigravity:"
-    session_modes = frozenset({"default", "auto_edit", "yolo"})
-    fallback_session_mode = "yolo"
+    # The CLI's own mode ids, plus `bypassPermissions`, which it has no mode for:
+    # that is the --dangerously-skip-permissions launch flag on the `default`
+    # mode (verified live on 1.5.29: set_mode("default") keeps the bypass).
+    session_modes = frozenset(
+        {"default", "accept-edits", "auto", "plan", "bypassPermissions"}
+    )
+    fallback_session_mode = "bypassPermissions"
+    # resume_session_id preserves context across the respawn.
+    respawns_on_mode_change = True
     default_thinking_mode = "high"
     image_read_path_key = "file_path"
+
+    def wire_mode_id(self, session_mode: str) -> str:
+        return "default" if session_mode == "bypassPermissions" else session_mode
+
+    def build_launch_config(
+        self,
+        *,
+        system_prompt: str | None,
+        system_prompt_is_full_replace: bool,
+        instructions_file_path: str | None = None,
+        permission_mode: str | None = None,
+    ) -> LaunchConfig:
+        cli_args = list(self.cli_args)
+        if (
+            permission_mode is not None
+            and self.map_session_mode(permission_mode) == "bypassPermissions"
+        ):
+            cli_args.append("--dangerously-skip-permissions")
+        return LaunchConfig(binary=self.binary, cli_args=cli_args)
 
     def normalize_tool_call(self, tc: Any) -> tuple[str, dict[str, Any] | None] | None:
         # MCP calls: field_meta.mcp {tool, server?}, raw_input {arguments, **arguments}.

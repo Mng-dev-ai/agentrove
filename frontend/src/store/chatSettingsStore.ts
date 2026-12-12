@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export const PERMISSION_MODES = [
-  'auto_edit',
+  'accept-edits',
   'default',
   'acceptEdits',
   'plan',
@@ -14,7 +14,6 @@ export const PERMISSION_MODES = [
   'read-only',
   'full-access',
   'build',
-  'yolo',
 ] as const;
 
 const DEFAULT_KEY = '__default__';
@@ -25,6 +24,27 @@ export const DEFAULT_FAST_MODE = false;
 export const DEFAULT_PERSONA = 'Default';
 
 type PermissionMode = (typeof PERMISSION_MODES)[number];
+
+// Antigravity 1.5.29 renamed its modes; version 0 stored the old names.
+const RENAMED_PERMISSION_MODES: Record<string, PermissionMode> = {
+  yolo: 'bypassPermissions',
+  auto_edit: 'accept-edits',
+};
+
+export function migrateChatSettingsState(persisted: unknown, version: number): unknown {
+  if (version !== 0 || !persisted || typeof persisted !== 'object') return persisted;
+  const stored = persisted as { permissionModeByChat?: Record<string, string> };
+  if (!stored.permissionModeByChat) return persisted;
+  return {
+    ...stored,
+    permissionModeByChat: Object.fromEntries(
+      Object.entries(stored.permissionModeByChat).map(([chatId, mode]) => [
+        chatId,
+        RENAMED_PERMISSION_MODES[mode] ?? mode,
+      ]),
+    ),
+  };
+}
 
 function withoutChats<T>(
   byChat: Record<string, T>,
@@ -167,7 +187,7 @@ export const useChatSettingsStore = create<ChatSettingsState>()(
           personaByChat: withoutChats(state.personaByChat, isForgotten),
         })),
     }),
-    { name: 'chat-settings-storage' },
+    { name: 'chat-settings-storage', version: 1, migrate: migrateChatSettingsState },
   ),
 );
 

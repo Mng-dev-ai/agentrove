@@ -12,7 +12,7 @@ class AgentKind(str, Enum):
 
 
 PermissionMode: TypeAlias = Literal[
-    "auto_edit",
+    "accept-edits",
     "default",
     "acceptEdits",
     "plan",
@@ -25,7 +25,6 @@ PermissionMode: TypeAlias = Literal[
     "read-only",
     "full-access",
     "ask",
-    "yolo",
 ]
 
 

@@ -64,7 +64,7 @@ RUN /opt/install-acp-provider.sh opencode && \
 # Grok Build CLI — used for the Grok ACP server (`grok agent stdio`).
 RUN /opt/install-acp-provider.sh grok /usr/local/bin/grok
 
-RUN /opt/install-acp-provider.sh antigravity /usr/local/bin/agy-acp-server
+RUN /opt/install-acp-provider.sh antigravity /usr/local/bin/antigravity
 
 # Install uv package manager
 RUN curl -LsSf https://astral.sh/uv/install.sh | bash

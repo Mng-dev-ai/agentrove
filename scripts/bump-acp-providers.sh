@@ -65,8 +65,20 @@ pin_npm CODEX_VERSION @openai/codex
 pin_npm COPILOT_VERSION @github/copilot
 pin_npm OPENCODE_VERSION @opencode/cli
 
-antigravity=$(curl -fsSL https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json \
-  | jq -er '.agents[] | select(.id == "antigravity-acp") | .version')
+# The pin is the <version>-<build> archive directory, which install-acp-provider.sh
+# rebuilds the download URLs from.
+ANTIGRAVITY_ARCHIVES=https://storage.googleapis.com/antigravity-public/antigravity-cli
+antigravity_binaries=$(curl -fsSL https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json \
+  | jq -ec '.agents[] | select(.id == "antigravity-acp") | .distribution.binary')
+antigravity_x64=$(jq -er '.["linux-x86_64"].archive' <<<"$antigravity_binaries")
+antigravity=${antigravity_x64#"$ANTIGRAVITY_ARCHIVES/"}
+antigravity=${antigravity%/linux-x64/cli_linux_x64.tar.gz}
+if [ "$antigravity_x64" != "$ANTIGRAVITY_ARCHIVES/$antigravity/linux-x64/cli_linux_x64.tar.gz" ] \
+  || [ "$(jq -er '.["linux-aarch64"].archive' <<<"$antigravity_binaries")" \
+    != "$ANTIGRAVITY_ARCHIVES/$antigravity/linux-arm/cli_linux_arm64.tar.gz" ]; then
+  echo "the ACP registry's Antigravity archive URLs changed format: ${antigravity_binaries:0:400}" >&2
+  exit 1
+fi
 pin ANTIGRAVITY_VERSION "$antigravity"
 
 grok=$(curl -fsSL https://x.ai/cli/stable)
