@@ -6,7 +6,9 @@ RUN groupadd -r appuser && useradd -r -g appuser -m -d /home/appuser appuser
 
 WORKDIR /app
 
-RUN apt-get update && \
+COPY scripts/node.env /opt/node.env
+RUN . /opt/node.env && \
+    apt-get update && \
     apt-get install -y --no-install-recommends curl ca-certificates gnupg && \
     # gh isn't in Debian's repos — add GitHub's apt source (needs curl, just installed)
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
@@ -23,7 +25,7 @@ RUN apt-get update && \
     iproute2 netcat-openbsd dnsutils && \
     ln -s "$(command -v fdfind)" /usr/local/bin/fd && \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
-    apt-get install -y nodejs && \
+    apt-get install -y nodejs="${NODE_VERSION:?}-1nodesource1" && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 

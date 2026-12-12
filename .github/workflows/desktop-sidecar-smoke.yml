@@ -6,6 +6,7 @@ on:
     paths:
       - 'desktop/**'
       - 'scripts/playwright.env'
+      - 'scripts/node.env'
       - 'scripts/acp-providers.env'
       - 'backend/requirements-core.txt'
       - '.github/actions/sidecar-smoke/**'
@@ -36,7 +37,7 @@ jobs:
       - name: Detect sidecar changes
         id: changes
         run: |
-          if git diff --quiet HEAD^1 HEAD -- desktop scripts/playwright.env backend/requirements-core.txt .github/actions/sidecar-smoke .github/workflows/desktop-sidecar-smoke.yml; then
+          if git diff --quiet HEAD^1 HEAD -- desktop scripts/playwright.env scripts/node.env backend/requirements-core.txt .github/actions/sidecar-smoke .github/workflows/desktop-sidecar-smoke.yml; then
             sidecar=$(.github/actions/sidecar-smoke/desktop-pins-changed.sh HEAD^1 HEAD)
           else
             sidecar=true

@@ -27,14 +27,15 @@ const backendDir = join(rootDir, 'backend');
 const sidecarDir = join(rootDir, 'frontend', 'backend-sidecar');
 
 const PYTHON_VERSION = '3.12.12';
-const NODE_VERSION = '22.12.0';
 const RELEASE_TAG = '20260211';
 const RIPGREP_VERSION = '14.1.1';
 const ACP_PROVIDERS_FILE = join(rootDir, 'scripts', 'acp-providers.env');
 const PLAYWRIGHT_FILE = join(rootDir, 'scripts', 'playwright.env');
+const NODE_FILE = join(rootDir, 'scripts', 'node.env');
 const { CLAUDE_AGENT_ACP_VERSION, CLAUDE_CODE_VERSION, CODEX_ACP_VERSION } = readPins(ACP_PROVIDERS_FILE);
 // The library only: Chromium downloads on first use.
 const { PLAYWRIGHT_VERSION } = readPins(PLAYWRIGHT_FILE);
+const { NODE_VERSION } = readPins(NODE_FILE);
 const GET_PIP_URL = 'https://bootstrap.pypa.io/get-pip.py';
 
 const platform = process.platform;
@@ -50,6 +51,10 @@ if (!CLAUDE_AGENT_ACP_VERSION || !CLAUDE_CODE_VERSION || !CODEX_ACP_VERSION) {
 
 if (!PLAYWRIGHT_VERSION) {
   throw new Error(`${PLAYWRIGHT_FILE} is missing the Playwright pin`);
+}
+
+if (!NODE_VERSION) {
+  throw new Error(`${NODE_FILE} is missing the Node pin`);
 }
 
 const ARCH_TRIPLE = arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';

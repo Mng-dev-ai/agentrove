@@ -2,9 +2,8 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV HOME=/home/user
-ENV PATH="/home/user/.local/bin:/home/user/.nvm/versions/node/v22.23.3/bin:$PATH"
+ENV PATH="/home/user/.local/bin:/home/user/.nvm/current/bin:$PATH"
 ENV NVM_DIR="/home/user/.nvm"
-ENV NODE_VERSION=22.23.3
 ENV TERM=xterm-256color
 
 RUN apt-get update && apt-get install -y \
@@ -79,15 +78,18 @@ RUN useradd -m -s /bin/bash -u 1000 user && \
     chown -R user:user /home/user
 
 COPY --chmod=755 sandbox/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/node.env /opt/node.env
 
 USER user
 WORKDIR /home/user
 
 RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash && \
     . "$NVM_DIR/nvm.sh" && \
-    nvm install $NODE_VERSION && \
-    nvm use $NODE_VERSION && \
-    nvm alias default $NODE_VERSION
+    . /opt/node.env && \
+    nvm install "${NODE_VERSION:?}" && \
+    nvm use "$NODE_VERSION" && \
+    nvm alias default "$NODE_VERSION" && \
+    ln -s "$NVM_DIR/versions/node/v$NODE_VERSION" "$NVM_DIR/current"
 
 # Workspace browser runtime, above the ACP manifest so its daily bumps don't rebuild it.
 USER root
