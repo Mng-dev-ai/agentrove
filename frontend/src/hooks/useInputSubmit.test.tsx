@@ -3,7 +3,7 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 import type { UserSettings } from '@/types/user.types';
 
@@ -103,10 +103,14 @@ function fakeForm() {
   return { requestSubmit, formRef: { current: { requestSubmit } as unknown as HTMLFormElement } };
 }
 
-function keyDown(key: string, { shiftKey = false, isComposing = false, keyCode = 0 } = {}) {
+function keyDown(
+  key: string,
+  { shiftKey = false, metaKey = false, isComposing = false, keyCode = 0 } = {},
+) {
   return {
     key,
     shiftKey,
+    metaKey,
     keyCode,
     nativeEvent: { isComposing },
     preventDefault: vi.fn(),
@@ -128,6 +132,17 @@ beforeEach(() => {
   useUIStore.setState({ composerSelectionsByChat: {} });
   useChatSettingsStore.setState({ worktreeByChat: {}, worktreeBaseBranchByChat: {} });
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function stubTouchOnly() {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({ matches: query === '(hover: none) and (pointer: coarse)' })),
+  );
+}
 
 describe('useInputSubmit — submitOrStop stop paths', () => {
   it('stops the stream when streaming with an empty composer', () => {
@@ -215,6 +230,34 @@ describe('useInputSubmit — keyboard handling', () => {
     const e = keyDown('Enter', { shiftKey: true });
     act(() => result.current.handleKeyDown(e));
     expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(requestSubmit).not.toHaveBeenCalled();
+  });
+
+  it('on a touch-only device plain Enter inserts a newline and Cmd+Enter submits', () => {
+    stubTouchOnly();
+    const { requestSubmit, formRef } = fakeForm();
+    const { result } = render({ formRef });
+    const plain = keyDown('Enter');
+    act(() => result.current.handleKeyDown(plain));
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    expect(requestSubmit).not.toHaveBeenCalled();
+
+    act(() => result.current.handleKeyDown(keyDown('Enter', { metaKey: true })));
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a touch-only device Enter still selects an open mention', () => {
+    stubTouchOnly();
+    const { requestSubmit, formRef } = fakeForm();
+    const handleMentionKeyDown = vi.fn((event: React.KeyboardEvent) => {
+      event.preventDefault();
+      return true;
+    });
+    const { result } = render({ formRef, handleMentionKeyDown });
+    const e = keyDown('Enter');
+    act(() => result.current.handleKeyDown(e));
+    expect(handleMentionKeyDown).toHaveBeenCalledWith(e);
+    expect(e.preventDefault).toHaveBeenCalledTimes(1);
     expect(requestSubmit).not.toHaveBeenCalled();
   });
 

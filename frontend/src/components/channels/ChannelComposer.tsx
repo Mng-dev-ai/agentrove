@@ -26,6 +26,7 @@ import { channelMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { formatComposerSelections } from '@/utils/composerSelections';
+import { isTouchOnlyDevice } from '@/utils/platform';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, Model } from '@/types/chat.types';
 import { channelMentionHandles } from './memberDraft';
@@ -209,7 +210,11 @@ export function ChannelComposer({
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (mentions.handleKeyDown(e) || handleTokenDeleteKeyDown(e)) return;
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                (e.metaKey || e.ctrlKey || !isTouchOnlyDevice())
+              ) {
                 e.preventDefault();
                 void handleSend();
               }

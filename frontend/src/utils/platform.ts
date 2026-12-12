@@ -10,3 +10,7 @@ const IS_MOBILE_BUILD = import.meta.env.VITE_PLATFORM === 'mobile';
 export const isMobileApp = (): boolean => IS_MOBILE_BUILD;
 
 export const isDesktopApp = (): boolean => isTauri() && !IS_MOBILE_BUILD;
+
+export const isTouchOnlyDevice = (): boolean =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(hover: none) and (pointer: coarse)').matches;

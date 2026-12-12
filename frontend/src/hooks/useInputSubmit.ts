@@ -17,6 +17,7 @@ import {
   DEFAULT_FAST_MODE,
 } from '@/store/chatSettingsStore';
 import { resolvePersona } from '@/utils/settings';
+import { isTouchOnlyDevice } from '@/utils/platform';
 import { useTokenDeleteKeyDown } from '@/hooks/useComposerTokens';
 import {
   sideQuestionErrorMessage,
@@ -267,7 +268,11 @@ export function useInputSubmit({
 
       if (handleTokenDeleteKeyDown(event)) return;
 
-      if (event.key === 'Enter' && !event.shiftKey) {
+      if (
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        (event.metaKey || event.ctrlKey || !isTouchOnlyDevice())
+      ) {
         event.preventDefault();
         submitOrStop();
       }

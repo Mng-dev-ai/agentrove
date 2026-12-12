@@ -161,6 +161,22 @@ describe('QueueMessageCard', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' });
     expect(onEdit).toHaveBeenCalledWith('msg-1', 'line one\nline two\n\nline four');
   });
+
+  it('on a touch-only device leaves plain Enter to the textarea and saves on Cmd+Enter', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(hover: none) and (pointer: coarse)',
+    }));
+    const { onEdit } = renderCard({ content: 'first' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit message' });
+    fireEvent.change(input, { target: { value: 'committed' } });
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+    expect(onEdit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+    expect(onEdit).toHaveBeenCalledWith('msg-1', 'committed');
+  });
 });
 
 describe('ChatQueueBanner', () => {
