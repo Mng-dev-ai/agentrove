@@ -31,7 +31,7 @@
   margin-right: auto;
   width: 100%;
   max-width: var(--space-192);
-  padding: var(--space-6) var(--space-4);
+  padding: var(--space-6) var(--space-4) calc(var(--space-6) + var(--safe-area-bottom));
 
   @include responsive.media('sm-up') {
     padding-left: var(--space-6);
