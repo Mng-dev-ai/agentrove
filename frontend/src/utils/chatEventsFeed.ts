@@ -2,6 +2,7 @@ import { AuthEventSource } from '@/services/authEventSource';
 import { logger } from '@/utils/logger';
 
 const REOPEN_DELAY_MS = 15_000;
+const STALL_TIMEOUT_MS = 45_000;
 
 // Chat lifecycle SSE: AuthEventSource retries transients but treats HTTP errors
 // as fatal CLOSED — reopen via createSource.
@@ -15,17 +16,24 @@ export function subscribeChatEventsFeed(options: {
   const { createSource, onChatEvent, onResync, logContext } = options;
   let source: AuthEventSource | undefined;
   let cancelled = false;
+  let opening = false;
+  // Undefined whenever no reopen is scheduled.
   let retryTimer: number | undefined;
   let needsResync = false;
 
   const scheduleReopen = () => {
-    if (cancelled) return;
-    retryTimer = window.setTimeout(openFeed, REOPEN_DELAY_MS);
+    if (cancelled || retryTimer !== undefined) return;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      openFeed();
+    }, REOPEN_DELAY_MS);
   };
 
   const openFeed = () => {
+    opening = true;
     createSource()
       .then((eventSource) => {
+        opening = false;
         if (cancelled) {
           eventSource.close();
           return;
@@ -40,23 +48,44 @@ export function subscribeChatEventsFeed(options: {
           }
         };
         source.onerror = () => {
+          if (source !== eventSource) return;
           // Gaps include transient drops retried natively (never hit CLOSED).
           needsResync = true;
-          if (source?.readyState !== AuthEventSource.CLOSED) return;
+          if (eventSource.readyState !== AuthEventSource.CLOSED) return;
           scheduleReopen();
         };
       })
       .catch((error: unknown) => {
+        opening = false;
         logger.error('Chat events stream failed to open', logContext, error);
         needsResync = true;
         scheduleReopen();
       });
   };
 
+  const wake = () => {
+    if (document.visibilityState !== 'visible' || !navigator.onLine || opening) return;
+    if (retryTimer !== undefined) {
+      window.clearTimeout(retryTimer);
+      retryTimer = undefined;
+      openFeed();
+      return;
+    }
+    if (!source || Date.now() - source.lastActivityAt <= STALL_TIMEOUT_MS) return;
+    source.close();
+    source = undefined;
+    needsResync = true;
+    openFeed();
+  };
+
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', wake);
   openFeed();
 
   return () => {
     cancelled = true;
+    window.removeEventListener('online', wake);
+    document.removeEventListener('visibilitychange', wake);
     window.clearTimeout(retryTimer);
     source?.close();
   };

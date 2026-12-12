@@ -116,4 +116,29 @@ describe('AuthEventSource', () => {
     expect(onerror).not.toHaveBeenCalled();
     expect(openStream).toHaveBeenCalledTimes(1);
   });
+
+  it('counts comment pings as activity without dispatching events', async () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const { client } = stubClient(
+      new Response(new ReadableStream<Uint8Array>({ start: (controller) => (body = controller) }), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const source = new AuthEventSource(client, '/events');
+    const received = collect(source, 'message', 'ping');
+    await until(() => source.readyState === AuthEventSource.OPEN);
+    expect(source.lastActivityAt).toBe(1_000);
+
+    for (const at of [16_000, 31_000]) {
+      now.mockReturnValue(at);
+      body.enqueue(encoder.encode(': ping - 2026-12-12 00:00:00\r\n\r\n'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(source.lastActivityAt).toBe(at);
+    }
+
+    expect(received).toEqual([]);
+    source.close();
+    now.mockRestore();
+  });
 });

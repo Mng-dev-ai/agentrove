@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { subscribeChatEventsFeed } from './chatEventsFeed';
@@ -7,6 +8,7 @@ vi.mock('@/utils/logger', () => ({ logger: { error: vi.fn() } }));
 class FakeEventSource {
   static readonly CLOSED = 2;
   readyState = 1;
+  lastActivityAt = Date.now();
   closed = false;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -31,21 +33,43 @@ class FakeEventSource {
 }
 
 const REOPEN_DELAY_MS = 15_000;
+const STALL_TIMEOUT_MS = 45_000;
 
 let sources: FakeEventSource[];
+let unsubscribes: (() => void)[];
 let createSource: ReturnType<typeof vi.fn<() => Promise<AuthEventSource>>>;
 const onChatEvent = vi.fn();
 const onResync = vi.fn();
 
-const subscribe = () =>
-  subscribeChatEventsFeed({ createSource, onChatEvent, onResync, logContext: 'test' });
+const subscribe = () => {
+  const unsubscribe = subscribeChatEventsFeed({
+    createSource,
+    onChatEvent,
+    onResync,
+    logContext: 'test',
+  });
+  unsubscribes.push(unsubscribe);
+  return unsubscribe;
+};
+
+const setVisibility = (state: DocumentVisibilityState) => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+const wake = () => {
+  window.dispatchEvent(new Event('online'));
+  document.dispatchEvent(new Event('visibilitychange'));
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('window', globalThis);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   onChatEvent.mockReset();
   onResync.mockReset();
   sources = [];
+  unsubscribes = [];
   createSource = vi.fn(async () => {
     const source = new FakeEventSource();
     sources.push(source);
@@ -54,8 +78,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const unsubscribe of unsubscribes) unsubscribe();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('subscribeChatEventsFeed', () => {
@@ -111,6 +136,7 @@ describe('subscribeChatEventsFeed', () => {
 
     sources[0].fail(true);
     unsubscribe();
+    wake();
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2);
     expect(createSource).toHaveBeenCalledTimes(2);
     expect(sources[0].closed).toBe(true);
@@ -127,5 +153,90 @@ describe('subscribeChatEventsFeed', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(late.closed).toBe(true);
+  });
+
+  it('reopens a pending feed at once on wake, once for simultaneous events', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].fail(true);
+
+    window.dispatchEvent(new Event('online'));
+    expect(createSource).toHaveBeenCalledTimes(2);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(createSource).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
+    expect(createSource).toHaveBeenCalledTimes(2);
+
+    sources[1].onopen?.();
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing on wake after an ordinary retry has succeeded', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].fail(true);
+    await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
+    sources[1].onopen?.();
+
+    wake();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a feed with fresh heartbeats across visibility changes', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].onopen?.();
+
+    for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += REOPEN_DELAY_MS) {
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
+      sources[0].lastActivityAt = Date.now();
+      setVisibility('hidden');
+      setVisibility('visible');
+    }
+
+    expect(createSource).toHaveBeenCalledTimes(1);
+    expect(onResync).not.toHaveBeenCalled();
+  });
+
+  it('replaces a stalled feed once on becoming visible and ignores the old source', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].onopen?.();
+
+    await vi.advanceTimersByTimeAsync(STALL_TIMEOUT_MS + REOPEN_DELAY_MS);
+    setVisibility('visible');
+    setVisibility('visible');
+    expect(sources[0].closed).toBe(true);
+    expect(createSource).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(0);
+    sources[1].onopen?.();
+    setVisibility('visible');
+    expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+
+    sources[0].fail(true);
+    await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2);
+    sources[1].onopen?.();
+    expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a wake while hidden or offline', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].fail(true);
+
+    setVisibility('hidden');
+    window.dispatchEvent(new Event('online'));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    setVisibility('visible');
+    wake();
+
+    expect(createSource).toHaveBeenCalledTimes(1);
   });
 });
