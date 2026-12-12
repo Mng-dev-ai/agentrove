@@ -15,9 +15,12 @@ from app.core.config import get_settings
 from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
+from app.services.exceptions import SandboxException
 from app.services.sandbox_providers.docker_provider import (
     DOCKER_READ_OUTSIDE_SCRIPT,
     DOCKER_SANDBOX_CONTAINER_PREFIX,
+    DockerConfig,
+    LocalDockerProvider,
 )
 from app.services.sandbox_providers.host_provider import os as host_os
 from tests.conftest import LoginClient, UserFactory
@@ -38,9 +41,12 @@ class StreamMessage:
 
 
 class ScriptedExec:
-    def __init__(self, chunks: list[bytes], exit_code: int | None) -> None:
+    def __init__(
+        self, chunks: list[bytes], exit_code: int | None, stream: int = 1
+    ) -> None:
         self.chunks = chunks
         self.exit_code = exit_code
+        self.stream = stream
         self.reads = 0
         self.closed = False
 
@@ -51,7 +57,7 @@ class ScriptedExec:
         if self.reads == len(self.chunks):
             return None
         self.reads += 1
-        return StreamMessage(1, self.chunks[self.reads - 1])
+        return StreamMessage(self.stream, self.chunks[self.reads - 1])
 
     async def close(self) -> None:
         self.closed = True
@@ -108,6 +114,17 @@ async def docker_chat(
     ] = container
     install_fake_docker(monkeypatch, docker)
     return headers, chat, container
+
+
+def scripted_docker_provider(
+    monkeypatch: pytest.MonkeyPatch, exec_obj: ScriptedExec
+) -> LocalDockerProvider:
+    docker = FakeDocker()
+    docker.containers.by_name[
+        f"{DOCKER_SANDBOX_CONTAINER_PREFIX}{DOCKER_SANDBOX_ID}"
+    ] = ScriptedContainer(exec_obj)
+    install_fake_docker(monkeypatch, docker)
+    return LocalDockerProvider(DockerConfig())
 
 
 def run_docker_script(path: str, cap: int) -> int:
@@ -357,3 +374,37 @@ async def test_docker_container_without_python_asks_for_recreate(
     response = await get_outside_file(client, headers, chat.id, "/tmp/notes.md")
 
     assert response.status_code == 409, response.text
+
+
+async def test_docker_workspace_file_past_the_cap_stops_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.services.sandbox_providers.docker_provider.DOCKER_READ_FILE_MAX_BYTES",
+        CAP,
+    )
+    exec_obj = ScriptedExec([b"abcd"] * 1000, exit_code=None)
+    provider = scripted_docker_provider(monkeypatch, exec_obj)
+
+    with pytest.raises(SandboxException, match="larger than"):
+        await provider.read_file(DOCKER_SANDBOX_ID, "big.bin")
+
+    assert exec_obj.reads == 3
+    assert exec_obj.closed
+
+
+async def test_docker_read_keeps_only_the_capped_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.services.sandbox_providers.docker_provider.DOCKER_READ_STDERR_MAX_BYTES",
+        CAP,
+    )
+    exec_obj = ScriptedExec([b"abcd"] * 1000, exit_code=1, stream=2)
+    provider = scripted_docker_provider(monkeypatch, exec_obj)
+
+    with pytest.raises(SandboxException) as exc_info:
+        await provider.read_file(DOCKER_SANDBOX_ID, "notes.md")
+
+    assert str(exc_info.value) == "Cannot read notes.md: abcdabcd"
+    assert exec_obj.reads == 1000

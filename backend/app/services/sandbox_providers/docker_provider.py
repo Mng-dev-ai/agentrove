@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 DOCKER_SANDBOX_CONTAINER_PREFIX = "agentrove-sandbox-"
 DOCKER_KILL_TIMEOUT = 5
 DOCKER_READ_TIMEOUT = 30
+DOCKER_READ_STDERR_MAX_BYTES = 64 * 1024
+DOCKER_READ_FILE_MAX_BYTES = 50 * 1024 * 1024
 DOCKER_ACP_MANIFEST_PATH = Path("/opt/acp-providers.env")
 # Prints the pid of the bash that runs the command ($1) before it starts: exec
 # keeps the pid, and the exec'd process leads its own process group.
@@ -601,28 +603,31 @@ class LocalDockerProvider(SandboxProvider):
         sandbox_id: str,
         cmd: list[str],
         path: str,
-        max_stdout: int | None = None,
+        max_stdout: int,
     ) -> tuple[int | None, bytes, str]:
         # Exec runs as the container's sandbox user, so permissions match what
         # the agent sees; get_archive would read as root. Once stdout passes
         # max_stdout reading stops and the exit code is None: a still-running
-        # exec has none.
+        # exec has none. stderr past its cap is dropped but still read, so
+        # stdout and the exit code arrive.
         async with self._docker_operation("read file from Docker sandbox"):
             container = await self._get_container(sandbox_id)
             exec_obj = await container.exec(cmd=cmd)
             stdout: list[bytes] = []
-            stderr: list[bytes] = []
+            stderr = bytearray()
             stdout_size = 0
             stream = exec_obj.start()
             try:
                 async with asyncio.timeout(DOCKER_READ_TIMEOUT):
                     while (msg := await stream.read_out()) is not None:
                         if msg.stream != 1:
-                            stderr.append(msg.data)
+                            room = DOCKER_READ_STDERR_MAX_BYTES - len(stderr)
+                            if room > 0:
+                                stderr += msg.data[:room]
                             continue
                         stdout.append(msg.data)
                         stdout_size += len(msg.data)
-                        if max_stdout is not None and stdout_size > max_stdout:
+                        if stdout_size > max_stdout:
                             break
             except asyncio.TimeoutError:
                 raise SandboxException(
@@ -631,25 +636,17 @@ class LocalDockerProvider(SandboxProvider):
             finally:
                 await stream.close()
             exit_code = None
-            if max_stdout is None or stdout_size <= max_stdout:
+            if stdout_size <= max_stdout:
                 exit_code = (await exec_obj.inspect()).get("ExitCode", -1)
-        error = b"".join(stderr).decode("utf-8", errors="replace").strip()
+        error = stderr.decode("utf-8", errors="replace").strip()
         return exit_code, b"".join(stdout), error
-
-    async def _read_exec_stdout(
-        self, sandbox_id: str, cmd: list[str], path: str
-    ) -> bytes:
-        exit_code, stdout, error = await self._run_read_exec(sandbox_id, cmd, path)
-        if exit_code != 0:
-            raise SandboxException(f"Cannot read {path}: {error}")
-        return stdout
 
     async def read_file(
         self,
         sandbox_id: str,
         path: str,
     ) -> FileContent:
-        content_bytes = await self._read_exec_stdout(
+        exit_code, content_bytes, error = await self._run_read_exec(
             sandbox_id,
             [
                 "/bin/bash",
@@ -660,16 +657,32 @@ class LocalDockerProvider(SandboxProvider):
                 self.workspace_root,
             ],
             path,
+            max_stdout=DOCKER_READ_FILE_MAX_BYTES,
         )
+        if exit_code is None:
+            raise SandboxException(
+                f"Cannot read {path}: file is larger than "
+                f"{DOCKER_READ_FILE_MAX_BYTES // (1024 * 1024)} MiB"
+            )
+        if exit_code != 0:
+            raise SandboxException(f"Cannot read {path}: {error}")
         content, is_binary = self.encode_file_content(path, content_bytes)
         return FileContent(path=path, content=content, type="file", is_binary=is_binary)
 
     async def read_file_bytes(
         self, sandbox_id: str, path: str, max_bytes: int
     ) -> bytes:
-        return await self._read_exec_stdout(
-            sandbox_id, ["head", "-c", str(max_bytes), "--", path], path
+        exit_code, stdout, error = await self._run_read_exec(
+            sandbox_id,
+            ["head", "-c", str(max_bytes), "--", path],
+            path,
+            max_stdout=max_bytes,
         )
+        if exit_code is None:
+            return stdout[:max_bytes]
+        if exit_code != 0:
+            raise SandboxException(f"Cannot read {path}: {error}")
+        return stdout
 
     async def read_outside_file(
         self, sandbox_id: str, path: str, max_bytes: int
