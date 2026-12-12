@@ -100,6 +100,7 @@ export function WorkspaceTile({
       {header}
       <div
         className={styles.body}
+        data-no-swipe={view !== 'agent' || undefined}
         // focusTile keeps shortcuts + tab highlight on the pane in use.
         onPointerDownCapture={() => useUIStore.getState().focusTile(tileId)}
       >

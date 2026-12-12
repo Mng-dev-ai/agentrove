@@ -33,17 +33,29 @@ export function useSwipeGesture({
   const touchStartY = useRef<number | null>(null);
   const isInScrollable = useRef<boolean>(false);
 
+  const disarm = useCallback(() => {
+    touchStartX.current = null;
+    touchStartY.current = null;
+    isInScrollable.current = false;
+  }, []);
+
   const handleTouchStart = useCallback(
     (e: TouchEvent) => {
       if (!enabled) return;
+
+      const target = e.target as Element;
+      if (e.touches.length > 1 || target.closest('[data-no-swipe]')) {
+        disarm();
+        return;
+      }
 
       const touch = e.touches[0];
       touchStartX.current = touch.clientX;
       touchStartY.current = touch.clientY;
 
-      isInScrollable.current = isInHorizontallyScrollableElement(e.target as Element);
+      isInScrollable.current = isInHorizontallyScrollableElement(target);
     },
-    [enabled],
+    [enabled, disarm],
   );
 
   const handleTouchEnd = useCallback(
@@ -57,9 +69,7 @@ export function useSwipeGesture({
       const deltaY = touch.clientY - touchStartY.current;
 
       const wasInScrollable = isInScrollable.current;
-      touchStartX.current = null;
-      touchStartY.current = null;
-      isInScrollable.current = false;
+      disarm();
 
       if (wasInScrollable) {
         return;
@@ -75,7 +85,7 @@ export function useSwipeGesture({
         onSwipeLeft();
       }
     },
-    [enabled, swipeThreshold, onSwipeRight, onSwipeLeft],
+    [enabled, swipeThreshold, onSwipeRight, onSwipeLeft, disarm],
   );
 
   useEffect(() => {
@@ -83,10 +93,12 @@ export function useSwipeGesture({
 
     document.addEventListener('touchstart', handleTouchStart, { passive: true });
     document.addEventListener('touchend', handleTouchEnd, { passive: true });
+    document.addEventListener('touchcancel', disarm, { passive: true });
 
     return () => {
       document.removeEventListener('touchstart', handleTouchStart);
       document.removeEventListener('touchend', handleTouchEnd);
+      document.removeEventListener('touchcancel', disarm);
     };
-  }, [enabled, handleTouchStart, handleTouchEnd]);
+  }, [enabled, handleTouchStart, handleTouchEnd, disarm]);
 }

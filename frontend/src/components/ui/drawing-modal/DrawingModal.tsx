@@ -217,6 +217,7 @@ export const DrawingModal = memo(function DrawingModal({
             onTouchEnd={handleTouchEnd}
             className={clsx(styles.canvas, !canvasReady && styles['canvas--hidden'])}
             style={{ touchAction: 'none' }}
+            data-no-swipe
             aria-label="Drawing canvas"
           />
           {!canvasReady && (
