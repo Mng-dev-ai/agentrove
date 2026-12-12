@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MANIFEST=scripts/acp-providers.env
-DESKTOP_BUILD=desktop/run_build.mjs
+NODE_PIN=scripts/node.env
 KEYS=(
   CLAUDE_CODE_VERSION
   CLAUDE_AGENT_ACP_VERSION
@@ -25,14 +25,14 @@ for key in "${KEYS[@]}"; do
   fi
 done
 
-MIN_NODE=$(sed -nE "s/^const NODE_VERSION = '([^']+)';/\1/p" "$DESKTOP_BUILD")
+. "$NODE_PIN"
 
 latest_npm() {
   local pkg=$1 version engines
   version=$(npm view "$pkg" version)
   engines=$(npm view "$pkg@$version" engines.node)
-  if [ -n "$engines" ] && ! npx --yes semver -r "$engines" "$MIN_NODE" >/dev/null; then
-    echo "$pkg@$version requires node $engines but $DESKTOP_BUILD pins $MIN_NODE" >&2
+  if [ -n "$engines" ] && ! npx --yes semver -r "$engines" "$NODE_VERSION" >/dev/null; then
+    echo "$pkg@$version requires node $engines but $NODE_PIN pins $NODE_VERSION" >&2
     return 1
   fi
   echo "$version"

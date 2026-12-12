@@ -15,6 +15,11 @@ PROVIDERS = ("npm", "opencode", "grok", "antigravity")
 DOCKERFILES = ("backend/Dockerfile", "sandbox/docker/Dockerfile")
 DESKTOP_BUILD = "desktop/run_build.mjs"
 PLAYWRIGHT_PIN = REPO_ROOT / "scripts" / "playwright.env"
+NODE_PIN = REPO_ROOT / "scripts" / "node.env"
+NODE_PIN_WORKFLOWS = (
+    ".github/workflows/docker-smoke.yml",
+    ".github/workflows/desktop-sidecar-smoke.yml",
+)
 BROWSER_SMOKE = ".github/actions/docker-smoke/smoke-browser.cjs"
 DESKTOP_PINS_CHANGED = (
     REPO_ROOT / ".github/actions/sidecar-smoke/desktop-pins-changed.sh"
@@ -113,6 +118,35 @@ def test_playwright_pin_lives_in_one_file() -> None:
     assert f"--prefix {runtime} " in sandbox
     assert f"PLAYWRIGHT_BROWSERS_PATH={runtime}/ms-playwright " in sandbox
     assert runtime in (REPO_ROOT / BROWSER_SMOKE).read_text()
+
+
+def test_node_pin_lives_in_one_file() -> None:
+    pin = NODE_PIN.read_text()
+    backend, sandbox = ((REPO_ROOT / f).read_text() for f in DOCKERFILES)
+    desktop = (REPO_ROOT / DESKTOP_BUILD).read_text()
+
+    match = re.fullmatch(r"NODE_VERSION=([0-9]+\.[0-9]+\.[0-9]+)\n", pin)
+    assert match, pin
+    for consumer, text in zip(
+        (*DOCKERFILES, DESKTOP_BUILD), (backend, sandbox, desktop), strict=True
+    ):
+        assert match[1] not in text, consumer
+        assert not re.search(r"\bNODE_VERSION\s*=", text), consumer
+    for dockerfile, text in zip(DOCKERFILES, (backend, sandbox), strict=True):
+        assert "COPY scripts/node.env /opt/node.env\n" in text, dockerfile
+    assert re.findall(r"\bnodejs\S*", backend) == [
+        'nodejs="${NODE_VERSION:?}-1nodesource1"'
+    ]
+    assert 'nvm install "${NODE_VERSION:?}"' in sandbox
+    assert not re.search(r"node/v[0-9]", sandbox)
+    assert "join(rootDir, 'scripts', 'node.env')" in desktop
+    for workflow in NODE_PIN_WORKFLOWS:
+        assert "      - 'scripts/node.env'\n" in (REPO_ROOT / workflow).read_text()
+    diff_line = re.search(
+        r"git diff --quiet HEAD\^1 HEAD -- (.*);",
+        (REPO_ROOT / NODE_PIN_WORKFLOWS[1]).read_text(),
+    )
+    assert diff_line and "scripts/node.env" in diff_line[1].split()
 
 
 def test_bump_script_fails_when_the_manifest_lacks_a_key(tmp_path: Path) -> None:
