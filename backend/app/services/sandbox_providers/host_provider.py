@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import errno
 import fcntl
 import logging
 import os
@@ -21,7 +22,7 @@ from app.constants import (
     TERMINAL_TYPE,
 )
 from app.core.config import get_settings
-from app.services.exceptions import SandboxException
+from app.services.exceptions import OutsideFileError, SandboxException
 from app.services.sandbox_providers.base import GIT_LS_FILES_CMD, SandboxProvider
 from app.services.sandbox_providers.types import (
     CommandResult,
@@ -212,6 +213,35 @@ class LocalHostProvider(SandboxProvider):
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 return b""
             return f.read(max_bytes)
+
+    async def read_outside_file(
+        self, sandbox_id: str, path: str, max_bytes: int
+    ) -> bytes:
+        return await asyncio.to_thread(self._read_outside_file, path, max_bytes)
+
+    @staticmethod
+    def _read_outside_file(path: str, max_bytes: int) -> bytes:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+        except OSError as e:
+            if e.errno in (errno.ENOENT, errno.ENOTDIR):
+                raise OutsideFileError("not_found") from e
+            if e.errno in (errno.EACCES, errno.EPERM):
+                raise OutsideFileError("denied") from e
+            raise SandboxException(f"Cannot read {path}: {e.strerror}") from e
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise OutsideFileError("not_regular")
+            if st.st_size > max_bytes:
+                raise OutsideFileError("too_large")
+            with open(fd, "rb", closefd=False) as f:
+                content = f.read(max_bytes + 1)
+        finally:
+            os.close(fd)
+        if len(content) > max_bytes:
+            raise OutsideFileError("too_large")
+        return content
 
     @staticmethod
     def _walk_files(base_dir: Path) -> list[FileMetadata]:

@@ -5,12 +5,14 @@ import type { SlashCommand } from '@/types/ui.types';
 import type { AgentKind } from '@/types/chat.types';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
-import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
+import { useWorkspacesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { ChatContext } from './ChatContextDefinition';
 import { EMPTY_BUILTIN_COMMANDS } from '@/config/constants';
+import type { Workspace } from '@/types/workspace.types';
 
 const EMPTY_FILES: FileStructure[] = [];
 const EMPTY_PERSONAS: Persona[] = [];
+const EMPTY_WORKSPACES: Workspace[] = [];
 
 interface ChatProviderProps {
   chatId?: string;
@@ -37,10 +39,12 @@ export function ChatProvider({
   const resolvedBuiltinSlashCommands = builtinSlashCommands ?? EMPTY_BUILTIN_COMMANDS;
   const resolvedPersonas = personas ?? EMPTY_PERSONAS;
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const workspaces = useWorkspacesList({
+  const { data: workspacesData } = useWorkspacesQuery({
     machineId: useChatMachineId(chatId),
     enabled: isAuthenticated,
   });
+  const workspaces = workspacesData ?? EMPTY_WORKSPACES;
+  const workspacesLoaded = workspacesData !== undefined;
 
   const value = useMemo(
     () => ({
@@ -50,6 +54,7 @@ export function ChatProvider({
       parentChatId,
       fileStructure: resolvedFileStructure,
       workspaces,
+      workspacesLoaded,
       builtinSlashCommands: resolvedBuiltinSlashCommands,
       personas: resolvedPersonas,
     }),
@@ -60,6 +65,7 @@ export function ChatProvider({
       parentChatId,
       resolvedFileStructure,
       workspaces,
+      workspacesLoaded,
       resolvedBuiltinSlashCommands,
       resolvedPersonas,
     ],

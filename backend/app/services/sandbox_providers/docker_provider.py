@@ -21,7 +21,11 @@ from app.constants import (
     TERMINAL_TYPE,
 )
 from app.core.config import get_settings
-from app.services.exceptions import SandboxException
+from app.services.exceptions import (
+    OutsideFileError,
+    OutsideFileKind,
+    SandboxException,
+)
 from app.services.sandbox_providers.base import GIT_LS_FILES_CMD, SandboxProvider
 from app.services.sandbox_providers.types import (
     CommandResult,
@@ -54,6 +58,37 @@ exec 3<"$1" || exit 1
 }
 cat <&3
 """
+# argv: path, cap. Exit 3 not found, 4 denied, 5 not regular, 6 too large.
+DOCKER_READ_OUTSIDE_SCRIPT = """\
+import errno, os, stat, sys
+path, cap = sys.argv[1], int(sys.argv[2])
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+except OSError as e:
+    if e.errno in (errno.ENOENT, errno.ENOTDIR):
+        sys.exit(3)
+    if e.errno in (errno.EACCES, errno.EPERM):
+        sys.exit(4)
+    sys.exit(e.strerror)
+st = os.fstat(fd)
+if not stat.S_ISREG(st.st_mode):
+    sys.exit(5)
+if st.st_size > cap:
+    sys.exit(6)
+with open(fd, "rb") as f:
+    content = f.read(cap + 1)
+if len(content) > cap:
+    sys.exit(6)
+sys.stdout.buffer.write(content)
+"""
+DOCKER_OUTSIDE_FILE_EXIT_KINDS: dict[int, OutsideFileKind] = {
+    3: "not_found",
+    4: "denied",
+    5: "not_regular",
+    6: "too_large",
+    126: "unsupported_container",
+    127: "unsupported_container",
+}
 
 
 @dataclass
@@ -561,32 +596,53 @@ class LocalDockerProvider(SandboxProvider):
             container = await self._get_container(sandbox_id)
             await container.put_archive("/tmp", self._build_file_tar(name, content))
 
-    async def _read_exec_stdout(
-        self, sandbox_id: str, cmd: list[str], path: str
-    ) -> bytes:
+    async def _run_read_exec(
+        self,
+        sandbox_id: str,
+        cmd: list[str],
+        path: str,
+        max_stdout: int | None = None,
+    ) -> tuple[int | None, bytes, str]:
         # Exec runs as the container's sandbox user, so permissions match what
-        # the agent sees; get_archive would read as root.
+        # the agent sees; get_archive would read as root. Once stdout passes
+        # max_stdout reading stops and the exit code is None: a still-running
+        # exec has none.
         async with self._docker_operation("read file from Docker sandbox"):
             container = await self._get_container(sandbox_id)
             exec_obj = await container.exec(cmd=cmd)
             stdout: list[bytes] = []
             stderr: list[bytes] = []
+            stdout_size = 0
             stream = exec_obj.start()
             try:
                 async with asyncio.timeout(DOCKER_READ_TIMEOUT):
                     while (msg := await stream.read_out()) is not None:
-                        (stdout if msg.stream == 1 else stderr).append(msg.data)
+                        if msg.stream != 1:
+                            stderr.append(msg.data)
+                            continue
+                        stdout.append(msg.data)
+                        stdout_size += len(msg.data)
+                        if max_stdout is not None and stdout_size > max_stdout:
+                            break
             except asyncio.TimeoutError:
                 raise SandboxException(
                     f"Cannot read {path}: timed out after {DOCKER_READ_TIMEOUT}s"
                 ) from None
             finally:
                 await stream.close()
-            exit_code = (await exec_obj.inspect()).get("ExitCode", -1)
+            exit_code = None
+            if max_stdout is None or stdout_size <= max_stdout:
+                exit_code = (await exec_obj.inspect()).get("ExitCode", -1)
+        error = b"".join(stderr).decode("utf-8", errors="replace").strip()
+        return exit_code, b"".join(stdout), error
+
+    async def _read_exec_stdout(
+        self, sandbox_id: str, cmd: list[str], path: str
+    ) -> bytes:
+        exit_code, stdout, error = await self._run_read_exec(sandbox_id, cmd, path)
         if exit_code != 0:
-            error = b"".join(stderr).decode("utf-8", errors="replace").strip()
             raise SandboxException(f"Cannot read {path}: {error}")
-        return b"".join(stdout)
+        return stdout
 
     async def read_file(
         self,
@@ -614,6 +670,30 @@ class LocalDockerProvider(SandboxProvider):
         return await self._read_exec_stdout(
             sandbox_id, ["head", "-c", str(max_bytes), "--", path], path
         )
+
+    async def read_outside_file(
+        self, sandbox_id: str, path: str, max_bytes: int
+    ) -> bytes:
+        exit_code, stdout, error = await self._run_read_exec(
+            sandbox_id,
+            [
+                "/usr/bin/python3",
+                "-I",
+                "-c",
+                DOCKER_READ_OUTSIDE_SCRIPT,
+                path,
+                str(max_bytes),
+            ],
+            path,
+            max_stdout=max_bytes,
+        )
+        if exit_code is None:
+            raise OutsideFileError("too_large")
+        if exit_code == 0:
+            return stdout
+        if kind := DOCKER_OUTSIDE_FILE_EXIT_KINDS.get(exit_code):
+            raise OutsideFileError(kind)
+        raise SandboxException(f"Cannot read {path}: {error}")
 
     async def create_pty(
         self,

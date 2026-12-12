@@ -8,6 +8,8 @@ export const queryKeys = {
   messageRender: (messageId: string) => ['message-render', messageId] as const,
   contextUsage: (chatId?: string) => ['chat', chatId, 'context-usage'] as const,
   subThreads: (chatId?: string) => ['chat', chatId, 'sub-threads'] as const,
+  chatOutsideFile: (chatId: string | undefined, path: string) =>
+    ['chat', chatId, 'outside-file', path] as const,
   auth: {
     user: 'auth-user',
   },

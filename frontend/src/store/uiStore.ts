@@ -39,7 +39,7 @@ export type {
 export {
   sessionPanelOpenFor,
   openSessionPanelTiles,
-  type ForeignFileTarget,
+  type ReadOnlyFileTarget,
   type FileOpenTarget,
 } from '@/store/uiSlices/workspace';
 

@@ -2,6 +2,8 @@
 import { render, fireEvent, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { FileStructure } from '@/types/file-system.types';
+import type { OutsideFilesSupport } from '@/hooks/queries/useMachineQueries';
+import { ServiceError } from '@/services/base/ServiceError';
 import { View, type ViewProps } from './View';
 
 const h = vi.hoisted(() => ({
@@ -10,6 +12,13 @@ const h = vi.hoisted(() => ({
   models: new Map<string, { content: string; reveals: number[] }>(),
   layoutHeight: 300,
   layoutChangeCb: null as ((info: { height: number }) => void) | null,
+  outsideSupport: 'supported' as OutsideFilesSupport,
+  outsideQuery: {
+    data: undefined as { path: string; content: string; is_binary: boolean } | undefined,
+    error: null as Error | null,
+    enabledCalls: [] as boolean[],
+    refetch: vi.fn(),
+  },
 }));
 
 function lines(n: number): string {
@@ -24,6 +33,11 @@ beforeEach(() => {
   h.models.clear();
   h.layoutHeight = 300;
   h.layoutChangeCb = null;
+  h.outsideSupport = 'supported';
+  h.outsideQuery.data = undefined;
+  h.outsideQuery.error = null;
+  h.outsideQuery.enabledCalls = [];
+  h.outsideQuery.refetch = vi.fn();
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     h.pendingRaf = () => cb(performance.now());
     return 1;
@@ -122,11 +136,27 @@ vi.mock('@/hooks/queries/useSandboxQueries', () => ({
     refetch: vi.fn(),
   }),
 }));
+vi.mock('@/hooks/queries/useChatQueries', () => ({
+  useOutsideFileQuery: (_chatId: string | undefined, _path: string, enabled: boolean) => {
+    h.outsideQuery.enabledCalls.push(enabled);
+    return {
+      data: enabled ? h.outsideQuery.data : undefined,
+      isLoading: false,
+      error: enabled ? h.outsideQuery.error : null,
+      refetch: h.outsideQuery.refetch,
+    };
+  },
+}));
+vi.mock('@/hooks/queries/useMachineQueries', () => ({
+  useOutsideFilesSupport: () => h.outsideSupport,
+}));
 vi.mock('@/hooks/useEditorTheme', () => ({
   useEditorTheme: () => ({ currentTheme: 'custom-light', setupEditorTheme: vi.fn() }),
 }));
 vi.mock('react-hot-toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/components/editor/file-preview/FilePreview', () => ({ FilePreview: () => null }));
+vi.mock('@/components/editor/file-preview/FilePreview', () => ({
+  FilePreview: () => <div data-testid="file-preview" />,
+}));
 
 function viewProps(file: FileStructure, targetLine: ViewProps['targetLine']): ViewProps {
   return {
@@ -245,5 +275,85 @@ describe('View jump-to-line reveal', () => {
       h.layoutChangeCb?.({ height: 400 });
     });
     expect(model?.reveals).toEqual([12, 12]);
+  });
+});
+
+describe('View outside-workspace file', () => {
+  const NOTES = '/tmp/scratchpad/notes.md';
+
+  function outsideProps(): ViewProps {
+    return {
+      ...viewProps({ path: 'src/a.ts', type: 'file', content: '' }, null),
+      chatId: 'chat-1',
+      readOnlyFile: { kind: 'outside', path: NOTES },
+    };
+  }
+
+  async function renderOutside() {
+    let result!: ReturnType<typeof render>;
+    await act(async () => {
+      result = render(<View {...outsideProps()} />);
+    });
+    return result;
+  }
+
+  function expectNoContent() {
+    expect(screen.queryByTestId('file-preview')).toBeNull();
+    expect(h.models.size).toBe(0);
+    expect(screen.queryByRole('button', { name: 'Raw' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enter fullscreen' })).toBeNull();
+  }
+
+  it('shows the file read-only with no diff toggle', async () => {
+    h.outsideQuery.data = { path: NOTES, content: '# Notes', is_binary: false };
+    await renderOutside();
+    expect(screen.getByText('Read-only')).toBeTruthy();
+    expect(screen.queryByText(/Outside workspace/)).toBeNull();
+    expect(screen.getByTestId('file-preview')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Changes/ })).toBeNull();
+  });
+
+  it.each([
+    [404, 'File not found.'],
+    [403, 'Permission denied.'],
+    [422, 'Not a regular file.'],
+    [413, 'This file is too large to open here.'],
+    [409, 'Recreate the workspace to open files outside it.'],
+    [503, 'Docker is not running'],
+  ])('shows only the message for status %i', async (status, message) => {
+    h.outsideQuery.error = new ServiceError('Docker is not running', undefined, undefined, status);
+    await renderOutside();
+    expect(screen.getByText(message)).toBeTruthy();
+    expectNoContent();
+  });
+
+  it.each([
+    ['unsupported', 'Update Agentrove on this machine to open files outside the workspace.'],
+    ['offline', 'This machine is offline.'],
+  ] as const)(
+    'shows the %s machine message without requesting the file',
+    async (support, message) => {
+      h.outsideSupport = support;
+      h.outsideQuery.data = { path: NOTES, content: '# Notes', is_binary: false };
+      const { rerender } = await renderOutside();
+      await act(async () => {
+        rerender(<View {...outsideProps()} />);
+      });
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(h.outsideQuery.enabledCalls.every((enabled) => !enabled)).toBe(true);
+      expect(h.outsideQuery.refetch).not.toHaveBeenCalled();
+      expectNoContent();
+    },
+  );
+
+  it('refetches when the open file is claimed again', async () => {
+    h.outsideQuery.data = { path: NOTES, content: '# Notes', is_binary: false };
+    const { rerender } = await renderOutside();
+    expect(h.outsideQuery.refetch).not.toHaveBeenCalled();
+    await act(async () => {
+      rerender(<View {...outsideProps()} />);
+    });
+    expect(h.outsideQuery.refetch).toHaveBeenCalledTimes(1);
   });
 });

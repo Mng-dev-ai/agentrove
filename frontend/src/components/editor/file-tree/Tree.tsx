@@ -269,15 +269,18 @@ export const Tree = memo(function Tree({
 
   if (!hasActualFiles(files)) {
     return (
-      <div className={styles['tree-empty']}>
-        {isSandboxSyncing ? (
-          <Spinner size="md" className={styles['tree-empty-spinner']} />
-        ) : (
-          <FolderOpen className={styles['tree-empty-icon']} />
-        )}
-        <p className={styles['tree-empty-text']}>
-          {isSandboxSyncing ? 'Loading files...' : 'No files yet'}
-        </p>
+      <div className={styles['tree-empty-wrap']}>
+        {header}
+        <div className={styles['tree-empty']}>
+          {isSandboxSyncing ? (
+            <Spinner size="md" className={styles['tree-empty-spinner']} />
+          ) : (
+            <FolderOpen className={styles['tree-empty-icon']} />
+          )}
+          <p className={styles['tree-empty-text']}>
+            {isSandboxSyncing ? 'Loading files...' : 'No files yet'}
+          </p>
+        </div>
       </div>
     );
   }

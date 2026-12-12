@@ -122,6 +122,15 @@ export const useMachineCapability = (
   return data;
 };
 
+export type OutsideFilesSupport = 'pending' | 'offline' | 'supported' | 'unsupported';
+
+export const useOutsideFilesSupport = (machineId: string): OutsideFilesSupport => {
+  const online = useMachineOnline(machineId);
+  const { data, isError } = useQuery({ ...instanceQuery(machineId), enabled: online });
+  if (data) return hasCapability(data, 'outside_files') ? 'supported' : 'unsupported';
+  return !online || isError ? 'offline' : 'pending';
+};
+
 // Online remote machines whose /instance advertises the capability.
 export const useRemoteMachinesWithCapability = (
   capability: MachineCapability,

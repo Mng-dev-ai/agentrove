@@ -14,7 +14,7 @@ import {
 import { useFilesMetadataQuery } from '@/hooks/queries/useSandboxQueries';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { useUIStore, type ForeignFileTarget } from '@/store/uiStore';
+import { useUIStore, type ReadOnlyFileTarget } from '@/store/uiStore';
 import styles from './CodeView.module.scss';
 
 export interface CodeViewProps {
@@ -58,14 +58,15 @@ export const CodeView = memo(function CodeView({
     line: number;
     nonce: number;
   } | null>(null);
-  const [foreignFile, setForeignFile] = useState<ForeignFileTarget | null>(null);
+  const [readOnlyFile, setReadOnlyFile] = useState<ReadOnlyFileTarget | null>(null);
+  const foreignFile = readOnlyFile?.kind === 'foreign' ? readOnlyFile : null;
   const [foreignFileScope, setForeignFileScope] = useState({
     chatId,
     selectedPath: selectedFile?.path,
   });
   if (foreignFileScope.chatId !== chatId || foreignFileScope.selectedPath !== selectedFile?.path) {
     setForeignFileScope({ chatId, selectedPath: selectedFile?.path });
-    setForeignFile(null);
+    setReadOnlyFile(null);
   }
   const { data: foreignFilesMetadata, isLoading: isForeignFilesLoading } = useFilesMetadataQuery(
     foreignFile?.sandboxId,
@@ -79,11 +80,11 @@ export const CodeView = memo(function CodeView({
     () => (foreignRelPath ? { path: foreignRelPath, type: 'file', content: '' } : null),
     [foreignRelPath],
   );
-  const treeSelectedFile = foreignFile ? foreignTreeFile : selectedFile;
+  const treeSelectedFile = readOnlyFile ? foreignTreeFile : selectedFile;
 
   const handleFileSelect = useCallback(
     (file: FileStructure | null) => {
-      setForeignFile(null);
+      setReadOnlyFile(null);
       onFileSelect(file);
     },
     [onFileSelect],
@@ -92,7 +93,7 @@ export const CodeView = memo(function CodeView({
   const handleForeignFileSelect = useCallback(
     (file: FileStructure | null) => {
       if (!file || !foreignFile || file.path === foreignFile.relPath) return;
-      setForeignFile({
+      setReadOnlyFile({
         ...foreignFile,
         relPath: file.path,
         path: `${foreignFile.workspaceRoot}/${file.path}`,
@@ -102,14 +103,16 @@ export const CodeView = memo(function CodeView({
   );
   const handleTreeFileSelect = foreignFile ? handleForeignFileSelect : handleFileSelect;
 
-  const handleExitForeignFile = useCallback(() => setForeignFile(null), []);
-  const foreignWorkspaceName = foreignFile?.workspaceName;
+  const handleExitReadOnlyFile = useCallback(() => setReadOnlyFile(null), []);
+  const readOnlyWorkspaceName = readOnlyFile
+    ? (foreignFile?.workspaceName ?? 'Outside workspace')
+    : undefined;
   const readOnlyWorkspace = useMemo(
     () =>
-      foreignWorkspaceName
-        ? { name: foreignWorkspaceName, onExit: handleExitForeignFile }
+      readOnlyWorkspaceName
+        ? { name: readOnlyWorkspaceName, onExit: handleExitReadOnlyFile }
         : undefined,
-    [foreignWorkspaceName, handleExitForeignFile],
+    [readOnlyWorkspaceName, handleExitReadOnlyFile],
   );
 
   useMountEffect(() => {
@@ -184,8 +187,8 @@ export const CodeView = memo(function CodeView({
   useEffect(() => {
     if (!pendingFileOpen || pendingFileOpen.chatId !== chatId) return;
     const { target, line } = pendingFileOpen;
-    if (target.kind === 'foreign') {
-      setForeignFile(target);
+    if (target.kind !== 'local') {
+      setReadOnlyFile({ ...target });
       if (line != null) {
         setTargetLine((prev) => ({ path: target.path, line, nonce: (prev?.nonce ?? 0) + 1 }));
       }
@@ -230,6 +233,7 @@ export const CodeView = memo(function CodeView({
         sandboxId,
         cwd,
         treeRef,
+        readOnlyWorkspace,
       };
 
   if (isMobile) {
@@ -259,7 +263,7 @@ export const CodeView = memo(function CodeView({
         <div className={styles['code-view__mobile-content']}>
           <View
             selectedFile={selectedFile}
-            foreignFile={foreignFile}
+            readOnlyFile={readOnlyFile}
             fileStructure={files}
             sandboxId={sandboxId}
             chatId={chatId}
@@ -308,7 +312,7 @@ export const CodeView = memo(function CodeView({
           <div className={styles['code-view__content-panel']}>
             <View
               selectedFile={selectedFile}
-              foreignFile={foreignFile}
+              readOnlyFile={readOnlyFile}
               fileStructure={files}
               sandboxId={sandboxId}
               chatId={chatId}

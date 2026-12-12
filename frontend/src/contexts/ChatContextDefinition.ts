@@ -12,6 +12,7 @@ interface ChatContextValue {
   parentChatId: string | undefined;
   fileStructure: FileStructure[];
   workspaces: Workspace[];
+  workspacesLoaded: boolean;
   builtinSlashCommands: Record<AgentKind, SlashCommand[]>;
   personas: Persona[];
 }

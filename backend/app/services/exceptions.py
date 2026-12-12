@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 
 class ErrorCode(str, Enum):
@@ -98,3 +99,14 @@ class AutomationException(ServiceException):
 class ChannelException(ServiceException):
     default_error_code = ErrorCode.CHANNEL_NOT_FOUND
     default_status_code = 400
+
+
+OutsideFileKind = Literal[
+    "not_found", "denied", "not_regular", "too_large", "unsupported_container"
+]
+
+
+class OutsideFileError(Exception):
+    def __init__(self, kind: OutsideFileKind) -> None:
+        super().__init__(kind)
+        self.kind = kind

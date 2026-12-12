@@ -36,6 +36,7 @@ from app.core.deps import (
     get_chat_search_service,
     get_chat_service,
     get_queue_service,
+    sandbox_provider_cache,
 )
 from app.core.middleware import GZIP_THREAD_MINIMUM_SIZE, accepts_gzip
 from app.core.security import get_current_user
@@ -65,6 +66,7 @@ from app.models.schemas.chat import (
     SandboxAttachmentRequest,
 )
 from app.models.schemas.sandbox import (
+    FileContentResponse,
     GitCommandResponse,
 )
 from app.models.schemas.pagination import (
@@ -78,11 +80,14 @@ from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
 from app.services.chat_feeds import ChatFeedService
 from app.services.chat_search import ChatSearchService
-from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
 from app.services.device_session import DeviceSession
 from app.services.agent import AgentService
 from app.services.exceptions import (
     ChatException,
+    OutsideFileError,
+    OutsideFileKind,
+    SandboxException,
 )
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
@@ -107,6 +112,18 @@ INACTIVE_TASK_RESPONSE: dict[str, Any] = {
 
 # Bounds the HTTP hold for pathological unwinds.
 CANCEL_UNWIND_TIMEOUT_SECONDS = 10.0
+
+OUTSIDE_FILE_MAX_PATH_LENGTH = 4096
+OUTSIDE_FILE_ERRORS: dict[OutsideFileKind, tuple[int, str]] = {
+    "not_found": (status.HTTP_404_NOT_FOUND, "File not found"),
+    "denied": (status.HTTP_403_FORBIDDEN, "Permission denied"),
+    "not_regular": (status.HTTP_422_UNPROCESSABLE_CONTENT, "Not a regular file"),
+    "too_large": (status.HTTP_413_CONTENT_TOO_LARGE, "File is too large"),
+    "unsupported_container": (
+        status.HTTP_409_CONFLICT,
+        "Recreate the workspace to open files outside it",
+    ),
+}
 
 
 class TurnSettingsForm:
@@ -717,6 +734,49 @@ async def attach_sandbox_file_to_current_message(
         headers=Headers({"content-type": content_type}),
     )
     return await _attach_to_current_message(chat, file, current_user, chat_service)
+
+
+@router.get("/chats/{chat_id}/outside-file", response_model=FileContentResponse)
+async def get_outside_file(
+    chat_id: UUID,
+    path: str = Query(...),
+    chat: Chat = Depends(ensure_member_chat_access),
+) -> FileContentResponse:
+    # Read-only and any absolute path: the chat's own provider reads it, so a
+    # Docker chat never touches the host.
+    if (
+        not path.startswith("/")
+        or "\0" in path
+        or len(path) > OUTSIDE_FILE_MAX_PATH_LENGTH
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path must be absolute",
+        )
+    workspace = chat.workspace
+    cache_key = (workspace.sandbox_provider, workspace.workspace_path)
+    provider = sandbox_provider_cache.get(cache_key)
+    if provider is None:
+        provider = SandboxProvider.create_provider(
+            SandboxProviderType(workspace.sandbox_provider),
+            workspace_path=workspace.workspace_path,
+        )
+        sandbox_provider_cache[cache_key] = provider
+    try:
+        content_bytes = await provider.read_outside_file(
+            chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE
+        )
+    except OutsideFileError as e:
+        status_code, detail = OUTSIDE_FILE_ERRORS[e.kind]
+        raise HTTPException(status_code=status_code, detail=detail) from e
+    except SandboxException as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=e.message
+        ) from e
+    content, is_binary = provider.encode_file_content(path, content_bytes)
+    return FileContentResponse(
+        path=path, content=content, type="file", is_binary=is_binary
+    )
 
 
 @router.post(

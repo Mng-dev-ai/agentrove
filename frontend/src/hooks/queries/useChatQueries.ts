@@ -197,6 +197,15 @@ export const useContextUsageQuery = (
   });
 };
 
+export const useOutsideFileQuery = (chatId: string | undefined, path: string, enabled: boolean) =>
+  useQuery({
+    queryKey: queryKeys.chatOutsideFile(chatId, path),
+    queryFn: () => chatService.getOutsideFile(chatId!, path),
+    enabled: enabled && !!chatId,
+    staleTime: 0,
+    retry: false,
+  });
+
 // The limits belong to the machine's Claude login, so every chat on a machine shares one entry.
 export const useRateLimitsQuery = (chatId: string) => {
   return useQuery({

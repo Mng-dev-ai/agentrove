@@ -7,6 +7,7 @@ import {
   findFileInStructure,
   findFileByToolPath,
   findOwningWorkspace,
+  resolveFileLinkTarget,
   detectLanguage,
   filterChatAttachmentFiles,
   buildFileStructureFromSandboxFiles,
@@ -128,6 +129,53 @@ describe('findOwningWorkspace', () => {
 
   it('returns undefined for a path under no workspace', () => {
     expect(findOwningWorkspace([workspace('aux', '/x/aux')], '/y/other/foo.ts')).toBeUndefined();
+  });
+});
+
+describe('resolveFileLinkTarget', () => {
+  const repo = workspace('repo', '/x/repo');
+  const docker = { ...workspace('box', '/host/box'), sandbox_provider: 'docker' as const };
+  const other = workspace('other', '/x/other');
+  const chat = (active: Workspace, workspacesLoaded = true) => ({
+    sandboxId: active.sandbox_id,
+    workspaces: [repo, docker, other],
+    workspacesLoaded,
+  });
+
+  it('opens a path outside every workspace as outside, never a same-named workspace file', () => {
+    expect(resolveFileLinkTarget('/tmp/x/README.md', chat(repo))).toEqual({
+      kind: 'outside',
+      path: '/tmp/x/README.md',
+    });
+  });
+
+  it('maps an active-workspace path to its exact relative path', () => {
+    expect(resolveFileLinkTarget('/x/repo/ignored/README.md', chat(repo))).toEqual({
+      kind: 'local',
+      path: 'ignored/README.md',
+    });
+  });
+
+  it('maps a Docker container workspace path when the active workspace is Docker', () => {
+    expect(resolveFileLinkTarget('/home/user/workspace/src/a.ts', chat(docker))).toEqual({
+      kind: 'local',
+      path: 'src/a.ts',
+    });
+  });
+
+  it('opens another workspace read-only as foreign', () => {
+    expect(resolveFileLinkTarget('/x/other/src/a.ts', chat(repo))).toEqual({
+      kind: 'foreign',
+      path: '/x/other/src/a.ts',
+      relPath: 'src/a.ts',
+      workspaceName: 'other',
+      workspaceRoot: '/x/other',
+      sandboxId: 'sbx-other',
+    });
+  });
+
+  it('resolves nothing until the workspace list has loaded', () => {
+    expect(resolveFileLinkTarget('/tmp/x/README.md', chat(repo, false))).toBeNull();
   });
 });
 
