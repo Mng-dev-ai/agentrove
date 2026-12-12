@@ -5,13 +5,6 @@ import sys
 from app.core.config import Settings, get_settings
 from app.core.user_manager import UserDatabase
 from app.db.session import SessionLocal
-from app.models.db_models import (  # noqa: F401
-    automation,
-    channel,
-    chat,
-    refresh_token,
-    workspace,
-)
 from app.models.db_models.user import User
 from app.services.pairing import PairingService
 

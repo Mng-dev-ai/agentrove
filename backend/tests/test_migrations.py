@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +35,29 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     pass
+"""
+MODEL_REGISTRY_CHECK = """
+import importlib
+import sys
+from pathlib import Path
+
+import app.models.db_models
+from app.db.base_class import Base
+
+package = app.models.db_models.__name__
+loaded = {name for name in sys.modules if name.startswith(package + ".")}
+tables = set(Base.metadata.tables)
+modules = {
+    f"{package}.{path.stem}"
+    for directory in app.models.db_models.__path__
+    for path in Path(directory).glob("*.py")
+    if path.stem not in ("__init__", "enums")
+}
+assert modules, "no model modules found"
+for module in sorted(modules):
+    assert module in loaded, module
+    importlib.import_module(module)
+assert set(Base.metadata.tables) == tables
 """
 COLUMN_VALUES = {("channel_messages", "status"): "completed"}
 CLEARED_TABLES = {"push_devices", "push_deliveries"}
@@ -303,3 +328,20 @@ def test_automation_downgrade_drops_unrepresentable_rows(
     }
     assert [dict(row) for row in downgraded] == [untargeted]
     assert [dict(row) for row in upgraded] == [recurring]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [MODEL_REGISTRY_CHECK, "import seed_data", "import app.cli"],
+    ids=["registry", "seed_data", "cli"],
+)
+def test_models_register_in_fresh_interpreter(script: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).parents[1],
+        env=os.environ,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr

@@ -9,19 +9,7 @@ from alembic import context
 from alembic.runtime.migration import MigrationContext
 from app.db.base_class import Base
 from app.db.sqlite import configure_sqlite
-from app.models.db_models import (  # noqa: F401
-    automation,
-    chat,
-    channel,
-    inbox,
-    instance,
-    memory,
-    paired_device,
-    push,
-    refresh_token,
-    user,
-    workspace,
-)
+import app.models.db_models  # noqa: F401
 from app.core.config import get_settings
 from app.db.types import GUID, EncryptedString, UTCDateTime
 
