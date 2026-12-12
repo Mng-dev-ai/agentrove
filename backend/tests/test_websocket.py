@@ -591,6 +591,43 @@ async def test_terminal_registry_scopes_sessions_by_cwd(
     await asyncio.wait_for(root_task2, timeout=5.0)
 
 
+async def test_closing_one_terminal_keeps_another_terminals_pty(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    pty_provider: FakePtySandboxProvider,
+) -> None:
+    headers, _user, workspace = await create_authenticated_workspace(
+        db_session,
+        create_user,
+        login,
+        email="pty-shared@example.com",
+        username="ptyshared",
+    )
+    token = headers["Authorization"].removeprefix("Bearer ")
+
+    kept_ws, kept_task = start_terminal(
+        workspace.sandbox_id, token, {"terminalId": "term-kept"}
+    )
+    kept_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
+    await wait_until(lambda: len(kept_ws.sent_text) >= 1)
+    kept_pty_id = json.loads(kept_ws.sent_text[0])["id"]
+
+    closed_ws, closed_task = start_terminal(
+        workspace.sandbox_id, token, {"terminalId": "term-closed"}
+    )
+    closed_ws.push_text(json.dumps({"type": "init", "rows": 24, "cols": 80}))
+    await wait_until(lambda: len(closed_ws.sent_text) >= 1)
+    closed_ws.push_text(json.dumps({"type": "close"}))
+    await asyncio.wait_for(closed_task, timeout=5.0)
+
+    assert (workspace.sandbox_id, kept_pty_id) not in pty_provider.killed
+    assert pty_provider.get_pty_session(workspace.sandbox_id, kept_pty_id) is not None
+
+    kept_ws.push_text(json.dumps({"type": "close"}))
+    await asyncio.wait_for(kept_task, timeout=5.0)
+
+
 async def test_terminal_websocket_new_attach_closes_stale_websocket(
     db_session: AsyncSession,
     create_user: UserFactory,

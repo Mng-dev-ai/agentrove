@@ -5,6 +5,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
@@ -25,6 +26,7 @@ from app.prompts.system_prompt import DEFAULT_PERSONA_NAME
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.exceptions import AgentException
 from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.session_registry import session_registry
 from app.services.queue import QueueService
 from app.services.slash_commands import slash_command_store
@@ -429,10 +431,13 @@ async def test_image_reads_store_the_file_bytes_for_allowlisted_agents(
     auth_workspace: tuple[dict[str, str], Workspace],
     fake_agent: FakeAgentHandle,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     model_id: str,
     permission_mode: str,
 ) -> None:
     headers, workspace = auth_workspace
+    provider_cleanup = AsyncMock()
+    monkeypatch.setattr(LocalHostProvider, "cleanup", provider_cleanup)
     png = base64.b64decode(TINY_PNG_BASE64)
     (tmp_path / "cat.png").write_bytes(png)
     (tmp_path / "huge.png").write_bytes(png.ljust(MAX_TOOL_IMAGE_BYTES + 1, b"\0"))
@@ -482,6 +487,7 @@ async def test_image_reads_store_the_file_bytes_for_allowlisted_agents(
     assert [started["tool"].get("images") for started, _ in events] == expected
     assert [completed["tool"].get("images") for _, completed in events] == [None] * 7
     assert message["stream_status"] == "completed"
+    assert provider_cleanup.await_count == 0
 
 
 async def test_failed_turn_keeps_an_image_read_that_arrived_completed(

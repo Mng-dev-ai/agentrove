@@ -17,7 +17,7 @@ from app.services.exceptions import SandboxException
 from app.services.git import GitService
 from app.services.message import MessageService
 from app.services.sandbox import SandboxService
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +36,8 @@ class TurnScaffold:
             return None
 
         try:
-            provider = SandboxProvider.create_provider(
-                chat.sandbox_provider, workspace_path=chat.workspace_path
+            provider = sandbox_provider_registry.get(
+                chat.sandbox_provider, chat.workspace_path
             )
             checkpoint = await GitService(SandboxService(provider)).create_checkpoint(
                 sandbox_id, cwd

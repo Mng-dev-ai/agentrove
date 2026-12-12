@@ -28,6 +28,8 @@ from app.services.sandbox_providers.docker_provider import (
     LocalDockerProvider,
 )
 from app.services.sandbox_providers.host_provider import LocalHostProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
+from app.services.sandbox_providers.types import SandboxProviderType
 
 pytestmark = pytest.mark.anyio
 
@@ -133,6 +135,19 @@ async def sandbox(
     )
     async for item in opened:
         yield item
+
+
+def test_registry_shares_docker_provider_and_splits_host_by_path(
+    tmp_path: Path,
+) -> None:
+    first, second = str(tmp_path / "first"), str(tmp_path / "second")
+
+    assert sandbox_provider_registry.get(
+        SandboxProviderType.DOCKER, first
+    ) is sandbox_provider_registry.get(SandboxProviderType.DOCKER, second)
+    assert sandbox_provider_registry.get(
+        SandboxProviderType.HOST, first
+    ) is not sandbox_provider_registry.get(SandboxProviderType.HOST, second)
 
 
 def test_host_askpass_script_matches_sandbox_image_script() -> None:

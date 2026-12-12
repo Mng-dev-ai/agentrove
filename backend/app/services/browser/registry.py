@@ -71,6 +71,7 @@ from app.services.browser.launch import (
 )
 from app.services.browser.process import BrowserWorker, ChromiumInstaller
 from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 
 CookiesSuccess = (
     type[BrowserCookiesImportedMessage] | type[BrowserCookiesClearedMessage]
@@ -432,51 +433,48 @@ class BrowserSandbox:
     async def _launch(self) -> BrowserWorker:
         command = spawn_command(self.provider)
         env = worker_env(self.provider)
-        sandbox_provider = SandboxProvider.create_provider(
+        sandbox_provider = sandbox_provider_registry.get(
             self.provider, self.workspace_path
         )
         try:
-            try:
-                profile = await prepare_launch(
-                    sandbox_provider, self.provider, self.sandbox_id
-                )
-            except OSError as error:
-                raise BrowserError(
-                    "browser_unavailable", f"The browser profile isn't usable: {error}"
-                ) from None
-            worker = await BrowserWorker.spawn(
-                sandbox_provider,
-                self.sandbox_id,
-                command,
-                env=env,
-                runtime_missing_message=RUNTIME_MISSING_MESSAGES[self.provider],
-                on_event=self._on_event,
-                on_exit=self._on_exit,
+            profile = await prepare_launch(
+                sandbox_provider, self.provider, self.sandbox_id
             )
-            try:
-                if worker.chromium_installer is not None:
-                    await self._install_chromium(
-                        sandbox_provider, command, env, worker.chromium_installer
-                    )
-                await worker.request(
-                    {
-                        "op": "start",
-                        "profile_dir": profile,
-                        "viewport": self.wanted_viewport.model_dump(),
-                        "chromium_sandbox": self.provider == SandboxProviderType.HOST,
-                        # Only the desktop app's host Chromium runs where a sound
-                        # device is.
-                        "sound": settings.DESKTOP_MODE
-                        and self.provider == SandboxProviderType.HOST,
-                    },
-                    timeout=START_TIMEOUT_SECONDS,
+        except OSError as error:
+            raise BrowserError(
+                "browser_unavailable", f"The browser profile isn't usable: {error}"
+            ) from None
+        worker = await BrowserWorker.spawn(
+            sandbox_provider,
+            self.sandbox_id,
+            command,
+            env=env,
+            runtime_missing_message=RUNTIME_MISSING_MESSAGES[self.provider],
+            on_event=self._on_event,
+            on_exit=self._on_exit,
+        )
+        try:
+            if worker.chromium_installer is not None:
+                await self._install_chromium(
+                    sandbox_provider, command, env, worker.chromium_installer
                 )
-            except BaseException:
-                await worker.close()
-                raise
-            return worker
-        finally:
-            await sandbox_provider.cleanup()
+            await worker.request(
+                {
+                    "op": "start",
+                    "profile_dir": profile,
+                    "viewport": self.wanted_viewport.model_dump(),
+                    "chromium_sandbox": self.provider == SandboxProviderType.HOST,
+                    # Only the desktop app's host Chromium runs where a sound
+                    # device is.
+                    "sound": settings.DESKTOP_MODE
+                    and self.provider == SandboxProviderType.HOST,
+                },
+                timeout=START_TIMEOUT_SECONDS,
+            )
+        except BaseException:
+            await worker.close()
+            raise
+        return worker
 
     async def _install_chromium(
         self,

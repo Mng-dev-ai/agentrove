@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import tests.bootstrap
 from app.api.endpoints import auth as auth_endpoint
-from app.core import deps
 from app.core.config import get_settings
 from app.core.security import get_password_hash
 from app.db.base_class import Base
@@ -35,6 +34,7 @@ from app.services.push import PushService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
@@ -226,6 +226,14 @@ def clear_runtime_state() -> None:
 
 
 @pytest.fixture(autouse=True)
+async def close_sandbox_providers(anyio_backend: str) -> AsyncIterator[None]:
+    # Providers are bound to this test's event loop and may be a monkeypatched
+    # fake, so none may be served to the next test.
+    yield
+    await sandbox_provider_registry.close_all()
+
+
+@pytest.fixture(autouse=True)
 async def terminate_agent_sessions(anyio_backend: str) -> AsyncIterator[None]:
     # Agent processes are bound to this test's event loop; don't leak them.
     clear_runtime_state()
@@ -233,15 +241,6 @@ async def terminate_agent_sessions(anyio_backend: str) -> AsyncIterator[None]:
     await session_registry.terminate_all()
     await slash_command_store.reset()
     clear_runtime_state()
-
-
-@pytest.fixture(autouse=True)
-def clear_sandbox_provider_cache() -> Iterator[None]:
-    # Providers persist across requests in deps.sandbox_provider_cache — clear
-    # it per test so one test's monkeypatched fake isn't served to the next.
-    deps.sandbox_provider_cache.clear()
-    yield
-    deps.sandbox_provider_cache.clear()
 
 
 @pytest.fixture(autouse=True)

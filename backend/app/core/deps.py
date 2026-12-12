@@ -30,16 +30,11 @@ from app.services.refresh_token import RefreshTokenService
 from app.services.sandbox import SandboxService
 from app.services.search import SearchService
 from app.services.workspace import WorkspaceService
-from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.user import UserService
 from app.utils.cache import CacheError, cache_connection
 
 logger = logging.getLogger(__name__)
-
-# Process-lifetime cache: per-request providers pay aiodocker setup + inspect.
-# Keyed by workspace path so host roots don't collide.
-sandbox_provider_cache: dict[tuple[str, str | None], SandboxProvider] = {}
 
 
 def get_user_service() -> UserService:
@@ -139,14 +134,7 @@ async def get_sandbox_service(
             detail="Sandbox not found",
         )
 
-    cache_key = (row.sandbox_provider, row.workspace_path)
-    provider = sandbox_provider_cache.get(cache_key)
-    if provider is None:
-        provider = SandboxProvider.create_provider(
-            SandboxProviderType(row.sandbox_provider),
-            workspace_path=row.workspace_path,
-        )
-        sandbox_provider_cache[cache_key] = provider
+    provider = sandbox_provider_registry.get(row.sandbox_provider, row.workspace_path)
 
     env_vars = SandboxService.build_env_vars(
         user_settings.custom_env_vars,

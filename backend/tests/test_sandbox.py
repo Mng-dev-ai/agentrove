@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -391,6 +392,7 @@ class FakeDocker:
     ) -> None:
         self.containers = FakeDockerContainers(create_error, stop_error, files or {})
         self.networks = FakeDockerNetworks()
+        self.connector = SimpleNamespace(_limit=100)
 
 
 def install_fake_docker(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> None:
@@ -421,6 +423,18 @@ async def create_sandbox_with_acp_manifests(
         manifest,
     )
     return await LocalDockerProvider(DockerConfig()).create_sandbox()
+
+
+async def test_docker_client_has_no_connection_cap(tmp_path: Path) -> None:
+    provider = LocalDockerProvider(
+        DockerConfig(host=f"unix://{tmp_path / 'docker.sock'}")
+    )
+
+    docker = await provider._get_docker()
+    try:
+        assert docker.connector.limit == 0
+    finally:
+        await provider.cleanup()
 
 
 async def test_docker_sandbox_mounts_workspace_and_chowns_only_managed_dirs(

@@ -49,7 +49,7 @@ from app.services.handoff import HandoffService
 from app.services.message import MessageService
 from app.services.queue import QueueService
 from app.services.sandbox import SandboxService
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.session_registry import session_registry
 from app.services.storage import StorageService
 from app.services.streaming.runtime import ChatStreamRuntime
@@ -76,10 +76,11 @@ class ChatService(BaseDbService[Chat]):
 
     @staticmethod
     def sandbox_for_workspace(workspace: Workspace) -> SandboxService:
-        provider = SandboxProvider.create_provider(
-            workspace.sandbox_provider, workspace_path=workspace.workspace_path
+        return SandboxService(
+            sandbox_provider_registry.get(
+                workspace.sandbox_provider, workspace.workspace_path
+            )
         )
-        return SandboxService(provider)
 
     async def get_user_chats(
         self,
