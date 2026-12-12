@@ -512,12 +512,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:opencode/tinsel-alpha-free": ModelInfo(
-        "Tinsel Alpha Free (OpenCode)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("max",),
-    ),
     "opencode:opencode-go/beam-contributor": ModelInfo(
         "Beam Contributor (Opencode Go)",
         AgentKind.OPENCODE,
@@ -674,7 +668,10 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("low", "high", "xhigh"),
     ),
     "opencode:opencode-go/step-5": ModelInfo(
-        "Step 5 (Opencode Go)", AgentKind.OPENCODE, 1_000_000
+        "Step 5 (Opencode Go)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode-go/subq-savant-1.4-free": ModelInfo(
         "SubQ Savant 1.4 Free (Opencode Go)",
@@ -1680,13 +1677,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
-    "opencode:github-copilot/claude-fable-5": ModelInfo(
-        "Claude Fable 5 (Github Copilot)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        legacy=True,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
-    ),
     "opencode:github-copilot/claude-fable-5.1": ModelInfo(
         "Claude Fable 5.1 (Github Copilot)",
         AgentKind.OPENCODE,
@@ -1746,18 +1736,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
-    ),
-    "opencode:github-copilot/gemini-3.8-flash": ModelInfo(
-        "Gemini 3.8 Flash (Github Copilot)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        effort_levels=("low", "medium", "high"),
-    ),
-    "opencode:github-copilot/gemini-4-argon": ModelInfo(
-        "Gemini 4 Argon (Github Copilot)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("low", "medium", "high"),
     ),
     "opencode:github-copilot/gemini-4-carbon": ModelInfo(
         "Gemini 4 Carbon (Github Copilot)",
@@ -1855,24 +1833,11 @@ MODELS: dict[str, ModelInfo] = {
         legacy=True,
         effort_levels=("low", "medium", "high"),
     ),
-    "opencode:github-copilot/grok-4.6": ModelInfo(
-        "Grok 4.6 (Github Copilot)",
-        AgentKind.OPENCODE,
-        500_000,
-        legacy=True,
-        effort_levels=("low", "medium", "high", "xhigh"),
-    ),
     "opencode:github-copilot/grok-4.7": ModelInfo(
         "Grok 4.7 (Github Copilot)",
         AgentKind.OPENCODE,
         500_000,
         effort_levels=("low", "medium", "high", "xhigh"),
-    ),
-    "opencode:github-copilot/kimi-k3": ModelInfo(
-        "Kimi K3 (Github Copilot)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("low", "high", "max"),
     ),
     "opencode:github-copilot/mai-code-1.1-flash": ModelInfo(
         "MAI-Code-1.1-Flash (Github Copilot)",
@@ -2693,6 +2658,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/google/gemini-2.5-flash-image": ModelInfo(
         "Nano Banana (Openrouter)", AgentKind.OPENCODE, 32_768, legacy=True
     ),
+    "opencode:openrouter/google/gemini-2.5-flash-lite": ModelInfo(
+        "Gemini 2.5 Flash-Lite (Openrouter)", AgentKind.OPENCODE, 1_048_576
+    ),
     "opencode:openrouter/google/gemini-2.5-pro-preview": ModelInfo(
         "Gemini 2.5 Pro Preview 06-05 (Openrouter)",
         AgentKind.OPENCODE,
@@ -3425,12 +3393,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/particle-ai/particle-1": ModelInfo(
         "Particle-1 (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
-    ),
-    "opencode:openrouter/particle-ai/particle-1:free": ModelInfo(
-        "Particle-1 (free) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
