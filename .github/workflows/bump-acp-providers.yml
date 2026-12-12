@@ -32,7 +32,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install ruff
-        run: pip install ruff==0.15.0
+        run: pip install "$(grep '^ruff==' backend/requirements-lint.txt)"
 
       # A models.dev outage must not block the CLI bumps: the generator leaves the
       # catalog untouched on failure and the next run retries.
