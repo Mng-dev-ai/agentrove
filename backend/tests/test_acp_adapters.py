@@ -190,6 +190,25 @@ def test_grok_adapter_prefers_the_content_text_of_a_failed_tool() -> None:
     )
 
 
+def test_grok_adapter_replaces_malformed_utf8_in_grep_output() -> None:
+    update = ToolCallProgress(
+        session_update="tool_call_update",
+        tool_call_id="tool-1",
+        status="completed",
+        raw_output={
+            "type": "GrepSearch",
+            "stdout": [0xFF, 0x61],
+            "stderr": [0xFF, 0x62],
+        },
+    )
+
+    assert AGENT_ADAPTERS[AgentKind.GROK].extract_tool_result(update) == {
+        "type": "GrepSearch",
+        "stdout": "�a",
+        "stderr": "�b",
+    }
+
+
 def test_adapter_lifecycle_hooks_per_agent() -> None:
     assert {
         agent_kind: (
