@@ -433,6 +433,30 @@ def test_finish_sweeps_an_interrupted_tool_like_a_terminal_update() -> None:
     assert "call-1" not in handler._wire_tool_names
 
 
+def test_finish_forgets_wire_names_of_tools_that_never_started() -> None:
+    handler = AcpClientHandler(AgentKind.OPENCODE)
+    handler.observe_stream(
+        AcpStreamEvent(
+            direction=StreamDirection.INCOMING,
+            message={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "session",
+                    "toolCall": {"toolCallId": "call-1", "name": "bash"},
+                    "options": [],
+                },
+            },
+        )
+    )
+    assert handler._wire_tool_names == {"call-1": "shell"}
+
+    handler.finish(prompt_completed=True)
+
+    assert handler._wire_tool_names == {}
+
+
 def test_codex_terminal_output_keeps_only_the_head_past_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

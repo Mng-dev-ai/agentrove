@@ -198,6 +198,7 @@ class AcpClientHandler:
         self._terminal_output.clear()
         self._resolved_permissions.clear()
         self._permission_option_modes.clear()
+        self._wire_tool_names.clear()
         # Unanswered client prompts must not outlive the turn.
         self.dismiss_pending_permissions()
         self.dismiss_pending_elicitations()
