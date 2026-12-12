@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/primitives/Textarea/Textarea';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { useAskAboutCodeMutation } from '@/hooks/queries/useChatQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
+import { isTouchOnlyDevice } from '@/utils/platform';
 import type { ComposerSelection } from '@/store/uiStore';
 import styles from './InlineAskPanel.module.scss';
 
@@ -99,7 +100,11 @@ export function InlineAskPanel({
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              (e.metaKey || e.ctrlKey || !isTouchOnlyDevice())
+            ) {
               e.preventDefault();
               handleSubmit();
             }

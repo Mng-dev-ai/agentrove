@@ -76,3 +76,29 @@ describe('ChannelComposer Enter during IME composition', () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 });
+
+describe('ChannelComposer Enter on a touch-only device', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(hover: none) and (pointer: coarse)',
+    }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    mutateAsync.mockReset();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('leaves plain Enter to the textarea and posts on Ctrl+Enter', () => {
+    const textbox = renderComposer('hello');
+    expect(fireEvent.keyDown(textbox, { key: 'Enter' })).toBe(true);
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textbox, { key: 'Enter', ctrlKey: true });
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+});
