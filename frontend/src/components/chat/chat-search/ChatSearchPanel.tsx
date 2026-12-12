@@ -166,7 +166,7 @@ export const ChatSearchPanel = memo(function ChatSearchPanel({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Keys during IME composition belong to the candidate window
-    if (e.nativeEvent.isComposing) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const count = optionHits.length;
     if (e.key === 'Escape' && query) {
       e.preventDefault();

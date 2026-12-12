@@ -252,7 +252,10 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
                   setMessage(e.target.value);
                   setCursorPosition(e.target.selectionStart);
                 }}
-                onKeyDown={handleSlashKeyDown}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  handleSlashKeyDown(e);
+                }}
                 onKeyUp={handleCursorChange}
                 onClick={handleCursorChange}
                 onSelect={handleCursorChange}

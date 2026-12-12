@@ -55,6 +55,7 @@ export function DiffCommentComposer({
           value={comment}
           onChange={(event) => setComment(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               if (trimmed) onSubmit(trimmed);

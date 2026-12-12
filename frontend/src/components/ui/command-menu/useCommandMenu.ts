@@ -236,7 +236,7 @@ export function useCommandMenu() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // Keys during IME composition belong to the candidate window
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229) return;
       const { activeIndex: idx, mode: m } = stateRef.current;
       const len = listLengthRef.current;
 

@@ -69,6 +69,7 @@ export function CreateBranchDialog({ onClose }: CreateBranchDialogProps) {
               placeholder="feature/my-branch"
               className={styles.input}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleCreate();
