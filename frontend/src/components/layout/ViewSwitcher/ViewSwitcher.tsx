@@ -26,6 +26,7 @@ import { IS_MAC_PLATFORM } from '@/utils/platform';
 import { openSideChat, sideQuestionUnavailableReason } from '@/utils/sideQuestion';
 import {
   activeSplitSlot,
+  paintedLayout,
   tileChatId,
   VIEW_ICONS,
   VIEW_LABELS,
@@ -105,6 +106,7 @@ export function ViewSwitcher({ agentTile }: { agentTile?: AgentTileId }) {
   const routeChatId = useMatch('/chat/:chatId')?.params.chatId;
   const paneChatId = tileChatId(paneTile, splitChatIds, routeChatId);
   const visibleLayout = useUIStore((s) => s.visibleLayout);
+  const focusedTile = useUIStore((s) => s.focusedTile);
   const isMobile = useIsMobile();
   const sessionPanelOpen = useSessionPanelOpen(paneTile);
   const menu = useAnchoredPanel(menuPosition);
@@ -115,8 +117,11 @@ export function ViewSwitcher({ agentTile }: { agentTile?: AgentTileId }) {
 
   // Active state matches the tile toggleView() will act on.
   const slot = activeSplitSlot(paneTile, splitChatIds);
-  // Highlight = on screen; background-mounted views stay unlit (click surfaces).
-  const visibleSet = useMemo(() => new Set(visibleLayout.flat()), [visibleLayout]);
+  // Highlight = painted; background-mounted views stay unlit (click surfaces).
+  const visibleSet = useMemo(
+    () => new Set(paintedLayout(visibleLayout, focusedTile, isMobile).flat()),
+    [visibleLayout, focusedTile, isMobile],
+  );
 
   const split = (view: SwitchableView) => {
     menu.close();
