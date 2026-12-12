@@ -1,6 +1,12 @@
-from typing import Literal
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from typing import IO, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from app.core.deps import (
     get_git_service,
@@ -8,6 +14,7 @@ from app.core.deps import (
     get_search_service,
     validate_sandbox_ownership,
 )
+from app.db.session import get_db
 from app.models.schemas.sandbox import (
     FileContentResponse,
     FileMetadata,
@@ -36,6 +43,7 @@ from app.services.sandbox import SandboxService
 from app.services.search import SearchService
 from app.utils.sandbox import normalize_relative_path
 
+ZIP_STREAM_CHUNK_BYTES = 1024 * 1024
 
 router = APIRouter()
 
@@ -105,25 +113,47 @@ async def update_file_in_sandbox(
         )
 
 
+class ZipArchiveResponse(StreamingResponse):
+    media_type = "application/zip"
+
+    def __init__(self, archive: IO[bytes], headers: dict[str, str]) -> None:
+        super().__init__(self._read_chunks(archive), headers=headers)
+        self.archive = archive
+
+    @staticmethod
+    async def _read_chunks(archive: IO[bytes]) -> AsyncIterator[bytes]:
+        while chunk := await asyncio.to_thread(archive.read, ZIP_STREAM_CHUNK_BYTES):
+            yield chunk
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.archive.close()
+
+
 @router.get("/{sandbox_id}/download-zip")
 async def download_sandbox_files(
     sandbox_id: str = Depends(validate_sandbox_ownership),
+    db: AsyncSession = Depends(get_db),
     sandbox_service: SandboxService = Depends(get_sandbox_service),
-) -> Response:
+) -> ZipArchiveResponse:
     try:
-        zip_bytes = await sandbox_service.generate_zip_download(sandbox_id)
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={
-                "Content-Disposition": f'attachment; filename="sandbox_{sandbox_id}.zip"'
-            },
-        )
+        archive = await sandbox_service.generate_zip_download(sandbox_id)
     except SandboxException as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+    # Body streams after return while yield deps stay open — release DB first.
+    await db.close()
+    return ZipArchiveResponse(
+        archive,
+        headers={
+            "Content-Disposition": f'attachment; filename="sandbox_{sandbox_id}.zip"',
+            "Content-Length": str(os.fstat(archive.fileno()).st_size),
+        },
+    )
 
 
 @router.get("/{sandbox_id}/git/diff", response_model=GitDiffResponse)
