@@ -58,6 +58,7 @@
 
 .inline-ask-input {
   @include type.type-body;
+  @include type.type-touch-field;
   max-height: var(--space-24);
   flex: 1;
   resize: none;

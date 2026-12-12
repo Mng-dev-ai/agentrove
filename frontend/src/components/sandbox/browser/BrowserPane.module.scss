@@ -59,6 +59,7 @@
 .url {
   @include type.type-mono-meta;
   @include type.type-overflow;
+  @include type.type-touch-field;
   @include anim.transition-colors;
   height: var(--space-6);
   min-width: 0;
@@ -114,6 +115,7 @@
 
 .dialog-input {
   @include type.type-meta;
+  @include type.type-touch-field;
   height: var(--space-6);
   min-width: var(--space-20);
   flex: 0 1 var(--space-48);

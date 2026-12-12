@@ -71,6 +71,7 @@
 
 .search-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
   width: 100%;
   border: 1px solid colors.theme-color('border', 0.5);

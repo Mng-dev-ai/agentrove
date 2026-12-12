@@ -55,6 +55,7 @@
 
 .paste {
   @include type.type-default;
+  @include type.type-touch-field;
   resize: none;
   background-color: var(--theme-surface-secondary);
   padding: var(--space-2) var(--space-3);
@@ -117,6 +118,7 @@
 
 .filter-input {
   @include type.type-mono-meta;
+  @include type.type-touch-field;
   min-width: 0;
   flex: 1;
   background: transparent;

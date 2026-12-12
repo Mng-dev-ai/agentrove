@@ -22,10 +22,12 @@
 
 .input {
   @include type.type-default;
+  @include type.type-touch-field;
 }
 
 .content-textarea {
   @include type.type-mono;
+  @include type.type-touch-field;
 }
 
 .hint {

@@ -119,6 +119,7 @@
 
 @mixin input-base {
   @include type.type-body;
+  @include type.type-touch-field;
   @include focus-ring;
   width: 100%;
   padding: var(--space-2) var(--space-3);

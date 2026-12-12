@@ -27,6 +27,7 @@
 
 .input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
 }
 
@@ -98,30 +99,35 @@
 
 .num-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
   width: var(--space-16);
 }
 
 .time-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
   width: var(--space-28);
 }
 
 .datetime-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
   width: var(--space-48);
 }
 
 .cron-input {
   @include type.type-mono;
+  @include type.type-touch-field;
   height: var(--space-8);
   width: var(--space-40);
 }
 
 .prompt-textarea {
   @include type.type-default;
+  @include type.type-touch-field;
   // TODO(refactor): off-scale fixed min-height (was min-h-[120px]) — no space token matches
   min-height: 120px;
 }

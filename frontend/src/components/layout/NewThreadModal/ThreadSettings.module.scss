@@ -296,6 +296,7 @@
 
 .name-input {
   @include type.type-default(500);
+  @include type.type-touch-field;
   min-width: 0;
   flex: 1;
   border: 1px solid transparent;

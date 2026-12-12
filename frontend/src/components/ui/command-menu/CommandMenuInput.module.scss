@@ -27,6 +27,7 @@
 
 .input-field {
   @include type.type-body;
+  @include type.type-touch-field;
   height: var(--space-10);
   width: 100%;
   background: transparent;

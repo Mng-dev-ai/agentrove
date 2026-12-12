@@ -67,6 +67,7 @@
   background-color: var(--theme-surface-secondary);
   padding: var(--space-1-5) var(--space-3);
   @include type.type-default;
+  @include type.type-touch-field;
   color: var(--theme-text-primary);
   outline: none;
 

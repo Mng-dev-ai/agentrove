@@ -53,6 +53,7 @@
 
 .composer-textarea {
   @include type.type-default;
+  @include type.type-touch-field;
   max-height: var(--space-24);
   flex: 1;
   resize: none;
