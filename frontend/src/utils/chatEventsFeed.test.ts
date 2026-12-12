@@ -36,12 +36,21 @@ const REOPEN_DELAY_MS = 15_000;
 const STALL_TIMEOUT_MS = 45_000;
 
 let sources: FakeEventSource[];
+let unsubscribes: (() => void)[];
 let createSource: ReturnType<typeof vi.fn<() => Promise<AuthEventSource>>>;
 const onChatEvent = vi.fn();
 const onResync = vi.fn();
 
-const subscribe = () =>
-  subscribeChatEventsFeed({ createSource, onChatEvent, onResync, logContext: 'test' });
+const subscribe = () => {
+  const unsubscribe = subscribeChatEventsFeed({
+    createSource,
+    onChatEvent,
+    onResync,
+    logContext: 'test',
+  });
+  unsubscribes.push(unsubscribe);
+  return unsubscribe;
+};
 
 const setVisibility = (state: DocumentVisibilityState) => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
@@ -60,6 +69,7 @@ beforeEach(() => {
   onChatEvent.mockReset();
   onResync.mockReset();
   sources = [];
+  unsubscribes = [];
   createSource = vi.fn(async () => {
     const source = new FakeEventSource();
     sources.push(source);
@@ -68,6 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const unsubscribe of unsubscribes) unsubscribe();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -125,6 +136,7 @@ describe('subscribeChatEventsFeed', () => {
 
     sources[0].fail(true);
     unsubscribe();
+    wake();
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2);
     expect(createSource).toHaveBeenCalledTimes(2);
     expect(sources[0].closed).toBe(true);
@@ -148,7 +160,9 @@ describe('subscribeChatEventsFeed', () => {
     await vi.advanceTimersByTimeAsync(0);
     sources[0].fail(true);
 
-    wake();
+    window.dispatchEvent(new Event('online'));
+    expect(createSource).toHaveBeenCalledTimes(2);
+    document.dispatchEvent(new Event('visibilitychange'));
     expect(createSource).toHaveBeenCalledTimes(2);
 
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
