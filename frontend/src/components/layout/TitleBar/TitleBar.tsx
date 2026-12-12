@@ -11,6 +11,7 @@ import { PaneHeaderBand } from '@/components/layout/PaneHeader/PaneHeader';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import clsx from 'clsx';
 import { IS_MAC_PLATFORM, isDesktopApp } from '@/utils/platform';
+import { PhoneTitle } from './PhoneTitle';
 import { TitleBarActions } from './TitleBarActions';
 import styles from './TitleBar.module.scss';
 
@@ -191,7 +192,12 @@ export function TitleBar() {
           {left}
           <div className={styles.band}>
             <div className={styles['title-area']}>
-              {isAuthenticated && isChannelPage && <ChannelHeader />}
+              {isAuthenticated &&
+                (isMobile && hasWorkspaceViews ? (
+                  <PhoneTitle />
+                ) : (
+                  isChannelPage && <ChannelHeader />
+                ))}
             </div>
             {/* No per-view tabs — switcher opens/closes views. */}
             {hasWorkspaceViews && <ViewSwitcher />}

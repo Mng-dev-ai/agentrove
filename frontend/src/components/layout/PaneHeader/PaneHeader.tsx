@@ -51,7 +51,7 @@ function CloseButton({ label, onClick }: CloseButtonProps) {
   );
 }
 
-function ChatMenuTrigger({ chatId }: { chatId: string }) {
+export function ChatMenuTrigger({ chatId }: { chatId: string }) {
   const chat = useChatQuery(chatId).data;
   const menuOpen = useUIStore(
     (s) => s.chatMenu?.source === 'pane' && s.chatMenu.chat.id === chatId,
@@ -132,21 +132,25 @@ interface PaneNamingProps {
   inStrip: boolean;
 }
 
-function PaneNaming({ agentTile, chatId, tabs, inStrip }: PaneNamingProps) {
-  const chat = useChatQuery(chatId).data;
-  const focused = useUIStore((s) => s.activeAgentTile === agentTile);
+export function ChatStatus({ chatId }: { chatId: string }) {
   const blocked = useBlockedChatIds().has(chatId);
   const streaming = useStreamStore((s) =>
     s.activeStreamMetadata.some((meta) => meta.chatId === chatId),
   );
-  const status = blocked ? 'blocked' : streaming ? 'streaming' : null;
+  if (blocked) return <ChatStatusIcon status="blocked" />;
+  return streaming && <ChatStatusIcon status="streaming" />;
+}
+
+function PaneNaming({ agentTile, chatId, tabs, inStrip }: PaneNamingProps) {
+  const chat = useChatQuery(chatId).data;
+  const focused = useUIStore((s) => s.activeAgentTile === agentTile);
   const menuTrigger = chat && <ChatMenuTrigger chatId={chatId} />;
 
   return (
     <>
       {!inStrip && chat && (
         <div className={styles['title-wrap']}>
-          {status && <ChatStatusIcon status={status} />}
+          <ChatStatus chatId={chatId} />
           <span className={clsx(styles.title, focused && styles['title--focused'])}>
             {stripMarkdownTitle(chat.title)}
           </span>

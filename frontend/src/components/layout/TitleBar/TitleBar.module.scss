@@ -187,3 +187,18 @@
   align-items: flex-end;
   gap: var(--space-1);
 }
+
+.back {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  color: var(--theme-text-tertiary);
+}
+
+.back-icon {
+  height: var(--space-3-5);
+  width: var(--space-3-5);
+  flex-shrink: 0;
+}
