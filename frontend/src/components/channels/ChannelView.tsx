@@ -206,7 +206,13 @@ const AgentChannelMessage = memo(function AgentChannelMessage({
         <>
           {!isLive && (
             <MessageText>
-              <MarkDown content={content} streaming={isRevealing} mentions={mentionHandles} prose />
+              <MarkDown
+                content={content}
+                streaming={isRevealing}
+                mentions={mentionHandles}
+                prose
+                filePaths
+              />
             </MessageText>
           )}
           <MessageAttachments
