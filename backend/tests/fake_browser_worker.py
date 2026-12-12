@@ -15,6 +15,7 @@ from typing import Any
 # FAKE_BROWSER_GATE exists, or failing when FAKE_BROWSER_INSTALL_FAILS is set.
 # With FAKE_BROWSER_PLAYWRIGHT_MISSING set, its hello reports playwright_missing.
 # With FAKE_BROWSER_HOLD_START set, start answers once FAKE_BROWSER_GATE exists.
+# release reports another chat's tab when FAKE_BROWSER_OTHERS is set.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
 CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
@@ -93,6 +94,13 @@ class FakeBrowser:
             return await self.act(request)
         if op == "cookies_add":
             return await self.add_cookies(request)
+        if op in ("navigate", "back", "tab", "dialog", "wait_for"):
+            return {"tab": "t1"}
+        if op == "release":
+            return {"others": bool(os.environ.get("FAKE_BROWSER_OTHERS"))}
+        if op == "snapshot" and request.get("tab", "t1") is None:
+            empty = {"tab": None, "url": "", "title": "", "dialog": None}
+            return {**empty, "tabs": self.page_state()["tabs"], "snapshot": None}
         if op == "snapshot":
             return {**self.page_state(), "snapshot": "- button [ref=e1]"}
         if op == "screenshot":
@@ -121,7 +129,7 @@ class FakeBrowser:
         if ref is not None and ref.startswith("hold"):
             if not await self.hold(request["id"], request["kind"]):
                 raise ActError("cancelled", "The action was cancelled.")
-        return {}
+        return {"tab": "t1"}
 
     async def add_cookies(self, request: dict[str, Any]) -> dict[str, Any]:
         names = [cookie["name"] for cookie in request["cookies"]]

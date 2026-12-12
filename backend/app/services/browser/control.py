@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any
 from app.models.schemas.browser import BrowserControlState, BrowserErrorBody
 
 if TYPE_CHECKING:
-    # registry imports this module.
+    # process and registry import this module.
+    from app.services.browser.process import BrowserWorker
     from app.services.browser.registry import BrowserSandbox
 
 HUMAN_HAS_CONTROL_MESSAGE = (
@@ -38,6 +39,7 @@ class Mutation:
     future: asyncio.Future[dict[str, Any]] = field(default_factory=_new_future)
     request_id: int | None = None
     taken_over: bool = False
+    worker: "BrowserWorker | None" = None
 
     # A slow remote page must not build a backlog of wheels and moves.
     def absorb(self, newer: "Mutation") -> bool:
@@ -107,13 +109,14 @@ class BrowserControl:
     def busy(self) -> bool:
         return self.inflight is not None or bool(self._queue)
 
-    async def submit_agent(self, agent: str, op: dict[str, Any]) -> dict[str, Any]:
+    async def submit_agent(self, agent: str, op: dict[str, Any]) -> Mutation:
         if self.paused:
             raise self._human_has_control()
         mutation = Mutation(op, agent)
         self._enqueue(mutation)
         self._on_change()
-        return await mutation.future
+        await mutation.future
+        return mutation
 
     async def submit_user(
         self, op: dict[str, Any], *, passive: bool = False
@@ -146,14 +149,6 @@ class BrowserControl:
         if self._reset_holds_pause:
             self.paused = False
         self._on_change()
-
-    async def stop(self) -> None:
-        if self.paused:
-            raise self._human_has_control()
-        stopped = BrowserError("browser_unavailable", "The workspace browser stopped.")
-        self._drop_queued(stopped, agent_only=False)
-        self._executor.hold()
-        await self._executor.stop()
 
     def close(self) -> None:
         if self._consumer is not None:

@@ -1069,6 +1069,7 @@ async def test_browser_tools_reach_the_host_workspace_worker(
         "console",
         "screenshot",
         "act",
+        "release",
         "close",
     ]
     assert fake_browser.ops("navigate")[0]["url"] == "http://localhost:3000"

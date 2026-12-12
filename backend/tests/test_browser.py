@@ -37,7 +37,7 @@ from app.models.schemas.browser import BROWSER_CONTROL_ACTIONS, BrowserActionReq
 from app.services import chat_events
 from app.services.browser import launch
 from app.services.browser import registry as registry_module
-from app.services.browser.control import BrowserError
+from app.services.browser.control import BrowserError, Mutation
 from app.services.browser.process import BrowserWorker
 from app.services.browser.registry import BrowserSandbox, browser_registry
 from app.services.exceptions import SandboxException
@@ -140,7 +140,7 @@ class AgentActionProbe:
         self.seen_on_entry: list[list[dict[str, Any]]] = []
 
     async def __call__(
-        self, agent: str, request: BrowserActionRequest
+        self, agent: str, owner: str, request: BrowserActionRequest
     ) -> dict[str, Any]:
         self.seen_on_entry.append(await pane_requests(self.live))
         if self.error:
@@ -822,6 +822,7 @@ async def test_agent_stop_ends_the_browser_unless_the_user_has_control(
     assert stopped["result"] == {"status": "stopped"}
     assert setup.sandbox.worker is None
     assert len(fake_browser.ops("start")) == 1
+    assert [op["owner"] for op in fake_browser.ops("release")] == [str(setup.chat.id)]
 
 
 async def test_take_control_during_a_reset_survives_it(
@@ -1075,6 +1076,142 @@ async def test_two_chats_take_turns(
     assert queued_agent == setup.chat.title
     [_held, later] = fake_browser.ops("act")
     assert later["ref"] == "e1" and later["ts"] >= released_at
+
+
+async def test_every_op_carries_its_own_chats_id_as_owner(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    chat_b = await create_chat_row(
+        db_session, setup.user, setup.workspace, title=setup.chat.title
+    )
+    owners = []
+    for chat in (setup.chat, chat_b):
+        logged = len(fake_browser.entries())
+        token = setup.agent_token(chat)
+        await agent_call(client, token, "navigate", url="https://example.com")
+        await agent_call(client, token, "click", ref="e1")
+        await agent_call(client, token, "wait_for", text="Done", seconds=1)
+        for action in ("snapshot", "screenshot", "console"):
+            await agent_call(client, token, action)
+        ops = [e for e in fake_browser.entries()[logged:] if e.get("op") != "start"]
+        owners.append({op.get("owner") for op in ops if "op" in op})
+
+    assert owners == [{str(setup.chat.id)}, {str(chat_b.id)}]
+
+
+async def test_a_navigates_trailing_reads_are_pinned_to_its_tab(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    await agent_call(client, setup.agent_token(), "navigate", url="https://a.test")
+
+    pinned = fake_browser.ops("wait_load") + fake_browser.ops("snapshot")
+    assert [op.get("tab") for op in pinned] == ["t1", "t1"]
+
+
+async def test_a_restart_between_a_mutation_and_its_snapshot_fails_the_call(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sandbox = setup.sandbox
+    submit_agent = sandbox.control.submit_agent
+
+    async def restart_after(agent: str, op: dict[str, Any]) -> Mutation:
+        done = await submit_agent(agent, op)
+        await sandbox.stop()
+        await sandbox.ensure_worker()
+        return done
+
+    monkeypatch.setattr(sandbox.control, "submit_agent", restart_after)
+
+    body = await agent_call(
+        client, setup.agent_token(), "navigate", url="https://a.test"
+    )
+
+    assert error_code(body) == "browser_unavailable"
+    assert len(fake_browser.ops("start")) == 2
+    assert fake_browser.ops("wait_load") == fake_browser.ops("snapshot") == []
+
+
+async def test_a_stop_keeps_the_browser_while_another_chat_has_a_tab(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_OTHERS", "1")
+    token = setup.agent_token()
+    await agent_call(client, token, "navigate", url="https://a.test")
+
+    stopped = await agent_call(client, token, "stop")
+
+    assert stopped["result"] == {"status": "tabs_closed"}
+    assert setup.sandbox.worker is not None
+    assert fake_browser.ops("close") == []
+
+
+async def test_a_navigate_queued_behind_a_stop_restarts_the_browser(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+) -> None:
+    chat_b = await create_chat_row(db_session, setup.user, setup.workspace, title="B")
+    held = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    stop = asyncio.create_task(agent_call(client, setup.agent_token(), "stop"))
+    await wait_until(lambda: len(setup.sandbox.control._queue) == 1)
+    navigate = asyncio.create_task(
+        agent_call(client, setup.agent_token(chat_b), "navigate", url="https://b.test")
+    )
+    await wait_until(lambda: len(setup.sandbox.control._queue) == 2)
+
+    fake_browser.release()
+    _, stopped, navigated = await asyncio.gather(held, stop, navigate)
+
+    assert stopped["result"] == {"status": "stopped"}
+    assert navigated["result"]["url"] == "https://b.test"
+    assert len(fake_browser.ops("start")) == 2
+
+
+async def test_a_tab_select_during_an_agent_action_waits_without_taking_over(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    held = asyncio.create_task(
+        agent_call(client, setup.agent_token(), "click", ref="hold")
+    )
+    await wait_until(lambda: fake_browser.ops("act"))
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push({"type": "tab_select", "tab": "t1"})
+    await wait_until(lambda: setup.sandbox.control._queue)
+    control = setup.sandbox.control.state
+
+    released_at = time.time()
+    fake_browser.release()
+    body = await held
+    await wait_until(lambda: fake_browser.ops("tab"))
+    await close_viewer(browser_socket, task)
+
+    assert error_code(body) is None
+    assert control == "agent"
+    assert fake_browser.ops("cancel") == []
+    [tab] = fake_browser.ops("tab")
+    assert tab["ts"] >= released_at
+
+
+async def test_a_stop_on_a_stopped_browser_never_launches_it(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    body = await agent_call(client, setup.agent_token(), "stop")
+
+    assert body["result"] == {"status": "stopped"}
+    assert fake_browser.ops("start") == []
 
 
 async def test_resize_never_reaches_the_worker_during_an_agent_action(

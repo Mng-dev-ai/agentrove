@@ -54,7 +54,7 @@ async def browser_action(
             SandboxProviderType(chat.sandbox_provider),
             chat.workspace.workspace_path,
         )
-        result = await sandbox.agent_action(chat.title, request)
+        result = await sandbox.agent_action(chat.title, str(chat.id), request)
     except BrowserError as error:
         return {"error": error.body()}
     return {"result": result}
