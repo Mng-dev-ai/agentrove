@@ -57,6 +57,7 @@ function TextSegment({
         mentions={mentions}
         // User text keeps the tighter leading; replies take the looser prose leading
         prose={mentions !== 'all'}
+        filePaths={mentions !== 'all'}
       />
     </div>
   );

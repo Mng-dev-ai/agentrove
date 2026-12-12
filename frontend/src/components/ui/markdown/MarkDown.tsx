@@ -10,6 +10,7 @@ import { MARKDOWN_COMPONENTS } from './markdownComponents';
 import {
   CROSS_BLOCK_PATTERN,
   MATH_PATTERN,
+  rehypeFilePathLinks,
   rehypeMentionPills,
   splitMarkdownBlocks,
 } from './markdownParsing';
@@ -55,6 +56,7 @@ interface MarkDownProps {
   mentions?: 'all' | ReadonlySet<string>;
   // Chat reply text: looser leading, with block spacing scaled to match.
   prose?: boolean;
+  filePaths?: boolean;
 }
 
 export const MarkDown = memo(function MarkDown({
@@ -62,6 +64,7 @@ export const MarkDown = memo(function MarkDown({
   streaming = false,
   mentions,
   prose = false,
+  filePaths = false,
 }: MarkDownProps) {
   const blocks = useMemo(
     () =>
@@ -80,8 +83,12 @@ export const MarkDown = memo(function MarkDown({
   const rehypePlugins = useMemo(() => {
     const mentionPlugins: NonNullable<Options['rehypePlugins']> =
       mentions === 'all' ? [rehypeMentionPills] : mentions ? [[rehypeMentionPills, mentions]] : [];
-    return [...mentionPlugins, ...(needsMath ? [rehypeKatex] : [])];
-  }, [needsMath, mentions]);
+    return [
+      ...(filePaths ? [rehypeFilePathLinks] : []),
+      ...mentionPlugins,
+      ...(needsMath ? [rehypeKatex] : []),
+    ];
+  }, [needsMath, mentions, filePaths]);
 
   return (
     <div className={clsx(styles.markdown, prose && styles['markdown--prose'])}>
