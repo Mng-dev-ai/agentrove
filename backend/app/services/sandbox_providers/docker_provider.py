@@ -128,6 +128,9 @@ class LocalDockerProvider(SandboxProvider):
                     f"Failed to connect to Docker — is Docker running? ({e})",
                     status_code=502,
                 ) from e
+            # Every PTY's upgraded exec stream holds a connection until closed;
+            # the default cap of 100 would stall all other calls on the client.
+            self._docker.connector._limit = 0
         return self._docker
 
     @asynccontextmanager
@@ -759,9 +762,13 @@ class LocalDockerProvider(SandboxProvider):
             )
 
             if rows > 0 and cols > 0:
-                await self.resize_pty(
-                    sandbox_id, session_id, PtySize(rows=rows, cols=cols)
-                )
+                try:
+                    await self.resize_pty(
+                        sandbox_id, session_id, PtySize(rows=rows, cols=cols)
+                    )
+                except BaseException:
+                    await self.kill_pty(sandbox_id, session_id)
+                    raise
 
             return session_id
 
