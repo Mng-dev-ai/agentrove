@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import re
@@ -160,6 +161,14 @@ def ref_of(snapshot: str, element: str) -> str:
     match = re.search(rf"{re.escape(element)}.*?\[ref=(\w+)\]", snapshot)
     assert match, snapshot
     return match.group(1)
+
+
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    offset = 2
+    while data[offset + 1] not in (0xC0, 0xC2):
+        offset += 2 + int.from_bytes(data[offset + 2 : offset + 4])
+    height = int.from_bytes(data[offset + 5 : offset + 7])
+    return int.from_bytes(data[offset + 7 : offset + 9]), height
 
 
 def live_processes_using(profile: Path) -> list[int]:
@@ -494,16 +503,24 @@ async def test_another_chats_tab_ops_never_move_a_chats_page(
     assert real_worker.events[-1]["tab"] == shown
 
 
-async def test_a_read_never_takes_another_chats_shown_tab(
+async def test_only_navigate_takes_a_tab_while_another_chat_owns_the_shown_one(
     real_worker: RealWorker,
 ) -> None:
     await real_worker.open_as("A", "X")
 
-    with pytest.raises(BrowserError) as error:
-        await real_worker.worker.request({"op": "snapshot", "owner": "B"})
+    codes = []
+    for op in (
+        {"op": "snapshot"},
+        {"op": "act", "kind": "click", "ref": "e1"},
+        {"op": "back"},
+    ):
+        with pytest.raises(BrowserError) as error:
+            await real_worker.worker.request({**op, "owner": "B"})
+        codes.append(error.value.code)
+    state = await real_worker.worker.request({"op": "snapshot"})
 
-    assert error.value.code == "no_tab"
-    assert len(await real_worker.tabs_of("A")) == 1
+    assert codes == ["no_tab"] * 3
+    assert len(state["tabs"]) == 1
 
 
 async def test_a_chat_can_neither_see_nor_touch_another_chats_tab(
@@ -600,6 +617,43 @@ async def test_a_chat_whose_tab_the_user_closed_must_navigate(
     assert "browser_navigate" in error.value.message
     assert navigated != new["tab"]
     assert (snapshot["tab"], snapshot["title"]) == (navigated, "Y")
+
+
+async def test_closing_its_selected_tab_leaves_a_chat_an_empty_page(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("A", "X")
+    new = await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+
+    closed = await real_worker.worker.request(
+        {"op": "tab", "action": "close", "tab": new["tab"], "owner": "A"}
+    )
+    snapshot = await real_worker.worker.request(
+        {"op": "snapshot", "owner": "A", "tab": None}
+    )
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request(
+            {"op": "act", "kind": "click", "ref": "e1", "owner": "A"}
+        )
+
+    assert closed == {"tab": None}
+    assert {key: snapshot[key] for key in ("tab", "url", "snapshot")} == {
+        "tab": None,
+        "url": "",
+        "snapshot": None,
+    }
+    assert error.value.code == "no_tab"
+
+
+async def test_a_new_tab_gets_the_current_viewport(real_worker: RealWorker) -> None:
+    await real_worker.worker.request({"op": "viewport", "width": 1000, "height": 700})
+    await real_worker.open_as("A", "X")
+    await real_worker.open_as("B", "Y")
+
+    shot = await real_worker.worker.request({"op": "screenshot", "owner": "B"})
+
+    assert jpeg_size(base64.b64decode(shot["jpeg_b64"])) == (1000, 700)
+    assert (shot["width"], shot["height"]) == (1000, 700)
 
 
 async def test_reads_pinned_to_a_tab_describe_that_tab(real_worker: RealWorker) -> None:

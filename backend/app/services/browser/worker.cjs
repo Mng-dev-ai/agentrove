@@ -16,7 +16,6 @@ const SCREENCAST_QUALITY = 60;
 // Playwright's screencast fps option only sizes Chromium's frames-in-flight window; frames come at the page's paint rate.
 const FRAME_INTERVAL_MS = 1000 / 15;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
-const QUEUED_OPS = new Set(['navigate', 'back', 'forward', 'reload', 'act', 'dialog']);
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
 const run = promisify(execFile);
@@ -232,7 +231,7 @@ class Browser {
       this.claim(shown, owner);
       return shown;
     }
-    if (!QUEUED_OPS.has(request.op)) {
+    if (request.op !== 'navigate') {
       throw new OpError('no_tab', 'Another chat is using the shown tab. Call browser_navigate or browser_tabs new to open your own.');
     }
     const page = await this.context.newPage();
@@ -301,9 +300,13 @@ class Browser {
     this.tabs.set(id, page);
     const cdp = this.context.newCDPSession(page);
     // A popup's first document commits before this lands and keeps empty high-entropy client hints.
-    const presented = this.identity
+    const identified = this.identity
       ? cdp.then((session) => session.send('Emulation.setUserAgentOverride', this.identity)).catch((error) => process.stderr.write(`user agent: ${error}\n`))
       : Promise.resolve();
+    // New pages get the context's launch size, not the pane's current one.
+    const presented = identified.then(() => {
+      if (this.wrongSize(page)) return page.setViewportSize(this.viewport);
+    }).catch((error) => process.stderr.write(`viewport: ${error}\n`));
     page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, presented, title: '', owner: null };
     page.on('popup', (popup) => {
       this.register(popup);
@@ -452,12 +455,14 @@ class Browser {
   // A page blocked by a dialog never settles a resize or a screencast restart, so it is
   // skipped here and resized by dialog() once the dialog is answered.
   async applyViewport() {
-    const pages = [...this.tabs.values()].filter((page) => {
-      const size = page.viewportSize();
-      return !page.agentrove.dialog && (size?.width !== this.viewport.width || size?.height !== this.viewport.height);
-    });
+    const pages = [...this.tabs.values()].filter((page) => !page.agentrove.dialog && this.wrongSize(page));
     await Promise.all(pages.map((page) => page.setViewportSize(this.viewport)));
     await this.restartScreencast(pages);
+  }
+
+  wrongSize(page) {
+    const size = page.viewportSize();
+    return size?.width !== this.viewport.width || size?.height !== this.viewport.height;
   }
 
   async handle(request, signal) {

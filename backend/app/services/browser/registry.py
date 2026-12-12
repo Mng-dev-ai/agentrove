@@ -574,6 +574,8 @@ class BrowserSandbox:
             if reply.cancelled():
                 await self.cancel(mutation)
             raise
+        if release and mutation.taken_over:
+            raise BrowserError("cancelled", "The action was cancelled.")
         if release and not result["others"]:
             self.hold()
             await self.stop()

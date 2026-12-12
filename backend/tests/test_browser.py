@@ -1091,15 +1091,42 @@ async def test_every_op_carries_its_own_chats_id_as_owner(
     for chat in (setup.chat, chat_b):
         logged = len(fake_browser.entries())
         token = setup.agent_token(chat)
-        await agent_call(client, token, "navigate", url="https://example.com")
-        await agent_call(client, token, "click", ref="e1")
-        await agent_call(client, token, "wait_for", text="Done", seconds=1)
-        for action in ("snapshot", "screenshot", "console"):
-            await agent_call(client, token, action)
-        ops = [e for e in fake_browser.entries()[logged:] if e.get("op") != "start"]
-        owners.append({op.get("owner") for op in ops if "op" in op})
+        for action, args in [
+            ("navigate", {"url": "https://example.com"}),
+            ("back", {}),
+            ("click", {"ref": "e1"}),
+            ("type", {"ref": "e1", "text": "x"}),
+            ("press_key", {"key": "Enter"}),
+            ("scroll", {"dy": 100}),
+            ("select", {"ref": "e1", "values": ["a"]}),
+            ("tab_new", {}),
+            ("tab_select", {"tab": "t1"}),
+            ("tab_close", {"tab": "t1"}),
+            ("dialog", {"accept": True}),
+            ("wait_for", {"text": "Done", "seconds": 1}),
+            ("snapshot", {}),
+            ("screenshot", {}),
+            ("console", {}),
+            ("stop", {}),
+        ]:
+            await agent_call(client, token, action, **args)
+        ops = [
+            entry
+            for entry in fake_browser.entries()[logged:]
+            if entry.get("op") not in (None, "start", "close")
+        ]
+        owners.append({op.get("owner") for op in ops})
 
     assert owners == [{str(setup.chat.id)}, {str(chat_b.id)}]
+
+
+async def test_closing_the_chats_tab_returns_an_empty_page_state(
+    client: httpx.AsyncClient, setup: BrowserChat, fake_browser: FakeBrowserWorker
+) -> None:
+    body = await agent_call(client, setup.agent_token(), "tab_close", tab="t1")
+
+    assert body["result"]["tab"] is None
+    assert (body["result"]["url"], body["result"]["snapshot"]) == ("", None)
 
 
 async def test_a_navigates_trailing_reads_are_pinned_to_its_tab(
@@ -1150,6 +1177,30 @@ async def test_a_stop_keeps_the_browser_while_another_chat_has_a_tab(
     stopped = await agent_call(client, token, "stop")
 
     assert stopped["result"] == {"status": "tabs_closed"}
+    assert setup.sandbox.worker is not None
+    assert fake_browser.ops("close") == []
+
+
+async def test_taking_control_during_an_agent_stop_keeps_the_browser(
+    client: httpx.AsyncClient,
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_HOLD_RELEASE", "1")
+    token = setup.agent_token()
+    await agent_call(client, token, "navigate", url="https://a.test")
+    browser_socket, task = await open_viewer(setup)
+    stop = asyncio.create_task(agent_call(client, token, "stop"))
+    await wait_until(lambda: fake_browser.ops("release"))
+
+    browser_socket.push({"type": "take_control"})
+    await wait_until(lambda: user_has_control(browser_socket))
+    fake_browser.release()
+    body = await stop
+    await close_viewer(browser_socket, task)
+
+    assert error_code(body) == "human_has_control"
     assert setup.sandbox.worker is not None
     assert fake_browser.ops("close") == []
 
