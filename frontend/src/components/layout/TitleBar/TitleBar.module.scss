@@ -196,3 +196,9 @@
   align-items: center;
   color: var(--theme-text-tertiary);
 }
+
+.back-icon {
+  height: var(--space-3-5);
+  width: var(--space-3-5);
+  flex-shrink: 0;
+}

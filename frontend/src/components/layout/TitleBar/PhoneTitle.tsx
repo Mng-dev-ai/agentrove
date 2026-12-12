@@ -9,7 +9,6 @@ import { useUIStore } from '@/store/uiStore';
 import { stripMarkdownTitle } from '@/utils/format';
 import { agentTileFor, paintedLayout, tileChatId, tileIdToViewType } from '@/utils/tileHelpers';
 import channelStyles from '@/components/channels/ChannelHeader.module.scss';
-import paneStyles from '@/components/layout/PaneHeader/PaneHeader.module.scss';
 import styles from './TitleBar.module.scss';
 
 export function PhoneTitle() {
@@ -32,7 +31,7 @@ export function PhoneTitle() {
         onClick={() => useUIStore.getState().toggleView(view, true, agentTileFor(tile))}
         aria-label="Back to conversation"
       >
-        <ChevronLeft className={paneStyles['chevron-icon']} />
+        <ChevronLeft className={styles['back-icon']} />
         <span className={channelStyles.title}>{title}</span>
       </Button>
     );
