@@ -28,7 +28,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-2) var(--safe-area-bottom);
+  padding: var(--space-1-5) var(--space-2) 0;
 
   // A full 40px row keeps the triggers' touch targets clear of the controls in the box
   @include responsive.media('touch') {
@@ -51,12 +51,5 @@
 
   > .group:not(:last-child) {
     padding-inline-end: var(--space-1);
-  }
-}
-
-// Phones with neither branch nor context ring: keep only the bottom inset under the box
-.footer--bare {
-  @include responsive.media('touch') {
-    min-height: 0;
   }
 }

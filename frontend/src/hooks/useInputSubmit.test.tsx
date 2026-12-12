@@ -103,8 +103,14 @@ function fakeForm() {
   return { requestSubmit, formRef: { current: { requestSubmit } as unknown as HTMLFormElement } };
 }
 
-function keyDown(key: string, shiftKey = false) {
-  return { key, shiftKey, preventDefault: vi.fn() } as unknown as React.KeyboardEvent<Element>;
+function keyDown(key: string, { shiftKey = false, isComposing = false, keyCode = 0 } = {}) {
+  return {
+    key,
+    shiftKey,
+    keyCode,
+    nativeEvent: { isComposing },
+    preventDefault: vi.fn(),
+  } as unknown as React.KeyboardEvent<Element>;
 }
 
 const queuedContents = () =>
@@ -206,11 +212,23 @@ describe('useInputSubmit — keyboard handling', () => {
   it('Shift+Enter inserts a newline (no submit)', () => {
     const { requestSubmit, formRef } = fakeForm();
     const { result } = render({ formRef });
-    const e = keyDown('Enter', true);
+    const e = keyDown('Enter', { shiftKey: true });
     act(() => result.current.handleKeyDown(e));
     expect(e.preventDefault).not.toHaveBeenCalled();
     expect(requestSubmit).not.toHaveBeenCalled();
   });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'ignores Enter while an IME is composing (%o)',
+    (composition) => {
+      const { requestSubmit, formRef } = fakeForm();
+      const handleMentionKeyDown = vi.fn(() => false);
+      const { result } = render({ formRef, handleMentionKeyDown });
+      act(() => result.current.handleKeyDown(keyDown('Enter', composition)));
+      expect(handleMentionKeyDown).not.toHaveBeenCalled();
+      expect(requestSubmit).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('useInputSubmit — /btw side question', () => {
