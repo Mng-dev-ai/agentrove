@@ -15,12 +15,16 @@ from typing import Any
 # FAKE_BROWSER_GATE exists, or failing when FAKE_BROWSER_INSTALL_FAILS is set.
 # With FAKE_BROWSER_PLAYWRIGHT_MISSING set, its hello reports playwright_missing.
 # With FAKE_BROWSER_HOLD_START set, start answers once FAKE_BROWSER_GATE exists.
+# release reports another chat's tab when FAKE_BROWSER_OTHERS is set, and with
+# FAKE_BROWSER_HOLD_RELEASE set answers once FAKE_BROWSER_GATE exists or it is
+# cancelled, as the real worker ignores a cancel of release.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
 CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
 FRAME_COUNT = int(os.environ.get("FAKE_BROWSER_FRAMES", "0"))
 CANCEL_DELAY_SECONDS = float(os.environ.get("FAKE_BROWSER_CANCEL_DELAY", "0"))
 HOLD_START = bool(os.environ.get("FAKE_BROWSER_HOLD_START"))
+HOLD_RELEASE = bool(os.environ.get("FAKE_BROWSER_HOLD_RELEASE"))
 LIVE_REFS = {"e1", "e2", "e3"}
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -93,6 +97,17 @@ class FakeBrowser:
             return await self.act(request)
         if op == "cookies_add":
             return await self.add_cookies(request)
+        if op == "tab" and request["action"] == "close" and "owner" in request:
+            return {"tab": None}
+        if op in ("navigate", "back", "tab", "dialog", "wait_for"):
+            return {"tab": "t1"}
+        if op == "release":
+            if HOLD_RELEASE:
+                await self.hold(request["id"], "release")
+            return {"others": bool(os.environ.get("FAKE_BROWSER_OTHERS"))}
+        if op == "snapshot" and request.get("tab", "t1") is None:
+            empty = {"tab": None, "url": "", "title": "", "dialog": None}
+            return {**empty, "tabs": self.page_state()["tabs"], "snapshot": None}
         if op == "snapshot":
             return {**self.page_state(), "snapshot": "- button [ref=e1]"}
         if op == "screenshot":
@@ -121,7 +136,7 @@ class FakeBrowser:
         if ref is not None and ref.startswith("hold"):
             if not await self.hold(request["id"], request["kind"]):
                 raise ActError("cancelled", "The action was cancelled.")
-        return {}
+        return {"tab": "t1"}
 
     async def add_cookies(self, request: dict[str, Any]) -> dict[str, Any]:
         names = [cookie["name"] for cookie in request["cookies"]]

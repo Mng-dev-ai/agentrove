@@ -296,7 +296,9 @@ class BrowserSandbox:
             case TabMessage(type=kind, tab=tab):
                 action = kind.removeprefix("tab_")
                 await self.user_input(
-                    viewer, {"op": "tab", "action": action, "tab": tab}
+                    viewer,
+                    {"op": "tab", "action": action, "tab": tab},
+                    passive=action == "select",
                 )
             case TabNewMessage():
                 await self.user_input(viewer, {"op": "tab", "action": "new"})
@@ -551,20 +553,33 @@ class BrowserSandbox:
         return await worker.request(fields, timeout)
 
     async def run(self, mutation: Mutation) -> dict[str, Any]:
+        release = mutation.op["op"] == "release"
+        # A stop on a stopped browser must not launch Chromium.
+        if release and self.worker is None:
+            self.hold()
+            await self.stop()
+            return {"others": False}
         worker = await self.ensure_worker(
             unless_held=mutation.op["op"] in ("input", "viewport")
         )
         if mutation.taken_over:
             raise BrowserError("cancelled", "The action was cancelled.")
+        mutation.worker = worker
         mutation.request_id, reply = worker.submit(mutation.op)
         try:
-            return await worker.reply(
+            result = await worker.reply(
                 mutation.request_id, reply, mutation.op["op"], MUTATION_TIMEOUT_SECONDS
             )
         except BrowserError:
             if reply.cancelled():
                 await self.cancel(mutation)
             raise
+        if release and mutation.taken_over:
+            raise BrowserError("cancelled", "The action was cancelled.")
+        if release and not result["others"]:
+            self.hold()
+            await self.stop()
+        return result
 
     async def cancel(self, mutation: Mutation) -> None:
         if self.worker is None or mutation.request_id is None:
@@ -602,21 +617,41 @@ class BrowserSandbox:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await self.stop()
 
+    async def read_tab(
+        self, worker: BrowserWorker | None, tab: str | None, fields: dict[str, Any]
+    ) -> dict[str, Any]:
+        if worker is None or worker is not self.worker:
+            raise BrowserError(
+                "browser_unavailable",
+                "The workspace browser restarted during this call.",
+            )
+        return await worker.request({**fields, "tab": tab})
+
     async def agent_action(
-        self, agent: str, request: BrowserActionRequest
+        self, agent: str, owner: str, request: BrowserActionRequest
     ) -> dict[str, Any]:
         self.touch()
         fields = request.model_dump(exclude={"action"})
         match request:
             case NavigateAction(url=url):
-                await self.control.submit_agent(
-                    agent, {"op": "navigate", "url": validate_url(url)}
+                done = await self.control.submit_agent(
+                    agent, {"op": "navigate", "url": validate_url(url), "owner": owner}
                 )
-                await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
-            case PageAction(action="screenshot"):
-                return await self.read({"op": "screenshot"})
+                await self.read_tab(
+                    done.worker,
+                    done.future.result()["tab"],
+                    {
+                        "op": "wait_load",
+                        "timeout_ms": WAIT_LOAD_TIMEOUT_MS,
+                        "owner": owner,
+                    },
+                )
+            case PageAction(action="snapshot" | "screenshot" as action):
+                return await self.read({"op": action, "owner": owner})
             case PageAction(action="back"):
-                await self.control.submit_agent(agent, {"op": "back"})
+                done = await self.control.submit_agent(
+                    agent, {"op": "back", "owner": owner}
+                )
             case (
                 ClickAction()
                 | TypeAction()
@@ -624,33 +659,71 @@ class BrowserSandbox:
                 | ScrollAction()
                 | SelectAction()
             ):
-                await self.control.submit_agent(
-                    agent, {"op": "act", "kind": request.action, **fields}
+                done = await self.control.submit_agent(
+                    agent,
+                    {"op": "act", "kind": request.action, **fields, "owner": owner},
                 )
             case TabNewAction(url=None):
-                await self.control.submit_agent(agent, {"op": "tab", "action": "new"})
-            case TabNewAction(url=str(url)):
-                await self.control.submit_agent(
-                    agent, {"op": "tab", "action": "new", "url": validate_url(url)}
+                done = await self.control.submit_agent(
+                    agent, {"op": "tab", "action": "new", "owner": owner}
                 )
-                await self.read({"op": "wait_load", "timeout_ms": WAIT_LOAD_TIMEOUT_MS})
-            case TabAction(action=action, tab=tab):
-                await self.control.submit_agent(
+            case TabNewAction(url=str(url)):
+                done = await self.control.submit_agent(
                     agent,
-                    {"op": "tab", "action": action.removeprefix("tab_"), "tab": tab},
+                    {
+                        "op": "tab",
+                        "action": "new",
+                        "url": validate_url(url),
+                        "owner": owner,
+                    },
+                )
+                await self.read_tab(
+                    done.worker,
+                    done.future.result()["tab"],
+                    {
+                        "op": "wait_load",
+                        "timeout_ms": WAIT_LOAD_TIMEOUT_MS,
+                        "owner": owner,
+                    },
+                )
+            case TabAction(action=action, tab=tab):
+                done = await self.control.submit_agent(
+                    agent,
+                    {
+                        "op": "tab",
+                        "action": action.removeprefix("tab_"),
+                        "tab": tab,
+                        "owner": owner,
+                    },
                 )
             case DialogAction():
-                await self.control.submit_agent(agent, {"op": "dialog", **fields})
+                done = await self.control.submit_agent(
+                    agent, {"op": "dialog", **fields, "owner": owner}
+                )
             case WaitForAction(text=text, seconds=seconds):
-                await self.read(
-                    {"op": "wait_for", "text": text, "timeout_ms": int(seconds * 1000)}
+                worker = await self.ensure_worker()
+                waited = await worker.request(
+                    {
+                        "op": "wait_for",
+                        "text": text,
+                        "timeout_ms": int(seconds * 1000),
+                        "owner": owner,
+                    }
+                )
+                return await self.read_tab(
+                    worker, waited["tab"], {"op": "snapshot", "owner": owner}
                 )
             case ConsoleAction():
-                return await self.read({"op": "console", **fields})
+                return await self.read({"op": "console", **fields, "owner": owner})
             case PageAction(action="stop"):
-                await self.control.stop()
-                return {"status": "stopped"}
-        return await self.read({"op": "snapshot"})
+                done = await self.control.submit_agent(
+                    agent, {"op": "release", "owner": owner}
+                )
+                others = done.future.result()["others"]
+                return {"status": "tabs_closed" if others else "stopped"}
+        return await self.read_tab(
+            done.worker, done.future.result()["tab"], {"op": "snapshot", "owner": owner}
+        )
 
 
 class BrowserRegistry:

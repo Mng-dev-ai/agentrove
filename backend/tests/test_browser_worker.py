@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import re
@@ -58,6 +59,20 @@ class RealWorker:
             {"op": "act", "kind": "click", "ref": ref}, timeout=timeout
         )
 
+    async def open_as(self, owner: str, title: str, html: str = "") -> str:
+        url = "data:text/html," + quote(f"<!doctype html><title>{title}</title>{html}")
+        reply = await self.worker.request(
+            {"op": "navigate", "url": url, "owner": owner}
+        )
+        await self.worker.request(
+            {"op": "wait_load", "timeout_ms": 5000, "owner": owner, "tab": reply["tab"]}
+        )
+        return str(reply["tab"])
+
+    async def tabs_of(self, owner: str) -> list[str]:
+        snapshot = await self.worker.request({"op": "snapshot", "owner": owner})
+        return [tab["id"] for tab in snapshot["tabs"]]
+
     def frames(self) -> list[dict[str, Any]]:
         return [event for event in self.events if event["event"] == "frame"]
 
@@ -70,6 +85,11 @@ class RealWorker:
             assert time.monotonic() < deadline, self.events
             await asyncio.sleep(0.05)
 
+
+POPUP_OPENERS = [
+    "<button onclick=\"window.open('about:blank')\">Open</button>",
+    '<a href="about:blank" target=_blank rel=noopener>Open</a>',
+]
 
 ALERT_PAGE = (
     "<button onclick=\"alert('hi')\">Alert</button>"
@@ -141,6 +161,14 @@ def ref_of(snapshot: str, element: str) -> str:
     match = re.search(rf"{re.escape(element)}.*?\[ref=(\w+)\]", snapshot)
     assert match, snapshot
     return match.group(1)
+
+
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    offset = 2
+    while data[offset + 1] not in (0xC0, 0xC2):
+        offset += 2 + int.from_bytes(data[offset + 2 : offset + 4])
+    height = int.from_bytes(data[offset + 5 : offset + 7])
+    return int.from_bytes(data[offset + 7 : offset + 9]), height
 
 
 def live_processes_using(profile: Path) -> list[int]:
@@ -455,3 +483,224 @@ async def test_the_screencast_is_capped_and_ends_on_the_last_paint(
     while len(real_worker.frames()[-1]["data"]) * 10 > noise:
         assert time.monotonic() < deadline
         await asyncio.sleep(0.05)
+
+
+async def test_another_chats_tab_ops_never_move_a_chats_page(
+    real_worker: RealWorker,
+) -> None:
+    shown = await real_worker.open_as("A", "X")
+    await real_worker.open_as("B", "Y")
+    new = await real_worker.worker.request({"op": "tab", "action": "new", "owner": "B"})
+    await real_worker.worker.request(
+        {"op": "tab", "action": "select", "tab": new["tab"], "owner": "B"}
+    )
+    snapshot = await real_worker.worker.request({"op": "snapshot", "owner": "A"})
+
+    assert (snapshot["tab"], snapshot["title"]) == (shown, "X")
+    await real_worker.state(
+        lambda state: new["tab"] in [tab["id"] for tab in state["tabs"]]
+    )
+    assert real_worker.events[-1]["tab"] == shown
+
+
+async def test_only_navigate_takes_a_tab_while_another_chat_owns_the_shown_one(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("A", "X")
+
+    codes = []
+    for op in (
+        {"op": "snapshot"},
+        {"op": "act", "kind": "click", "ref": "e1"},
+        {"op": "back"},
+    ):
+        with pytest.raises(BrowserError) as error:
+            await real_worker.worker.request({**op, "owner": "B"})
+        codes.append(error.value.code)
+    state = await real_worker.worker.request({"op": "snapshot"})
+
+    assert codes == ["no_tab"] * 3
+    assert len(state["tabs"]) == 1
+
+
+async def test_a_chat_can_neither_see_nor_touch_another_chats_tab(
+    real_worker: RealWorker,
+) -> None:
+    theirs = await real_worker.open_as("A", "X")
+    mine = await real_worker.open_as("B", "Y")
+
+    codes = []
+    for action in ("select", "close"):
+        with pytest.raises(BrowserError) as error:
+            await real_worker.worker.request(
+                {"op": "tab", "action": action, "tab": theirs, "owner": "B"}
+            )
+        codes.append(error.value.code)
+
+    assert codes == ["no_tab", "no_tab"]
+    assert await real_worker.tabs_of("B") == [mine]
+    assert await real_worker.tabs_of("A") == [theirs]
+
+
+async def test_a_popup_opened_on_load_of_a_new_tab_is_its_chats(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("B", "Y")
+    url = "data:text/html," + quote(
+        "<!doctype html><title>X</title><script>window.open('about:blank')</script>"
+    )
+    new = await real_worker.worker.request(
+        {"op": "tab", "action": "new", "url": url, "owner": "A"}
+    )
+    await real_worker.state(lambda state: len(state["tabs"]) == 3)
+    [popup] = set(await real_worker.tabs_of("A")) - {new["tab"]}
+
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request(
+            {"op": "tab", "action": "select", "tab": popup, "owner": "B"}
+        )
+    snapshot = await real_worker.worker.request({"op": "snapshot", "owner": "A"})
+
+    assert error.value.code == "no_tab"
+    assert popup not in await real_worker.tabs_of("B")
+    assert snapshot["tab"] == new["tab"]
+
+
+@pytest.mark.parametrize("opener", POPUP_OPENERS)
+async def test_a_popup_belongs_to_its_openers_chat_and_never_takes_the_display(
+    real_worker: RealWorker, opener: str
+) -> None:
+    clicked = await real_worker.open_as("A", "X", opener)
+    shown = await real_worker.open_as("B", "Y")
+    await real_worker.worker.request({"op": "tab", "action": "select", "tab": shown})
+    page = await real_worker.worker.request({"op": "snapshot", "owner": "A"})
+
+    await real_worker.worker.request(
+        {
+            "op": "act",
+            "kind": "click",
+            "ref": ref_of(str(page["snapshot"]), 'Open"'),
+            "owner": "A",
+        }
+    )
+    await real_worker.state(lambda state: len(state["tabs"]) == 3)
+    [popup] = set(await real_worker.tabs_of("A")) - {clicked}
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request(
+            {"op": "tab", "action": "select", "tab": popup, "owner": "B"}
+        )
+    after = await real_worker.worker.request({"op": "snapshot", "owner": "A"})
+
+    assert after["tab"] == clicked
+    assert real_worker.events[-1]["tab"] == shown
+    assert popup not in await real_worker.tabs_of("B")
+    assert error.value.code == "no_tab"
+
+
+async def test_a_chat_whose_tab_the_user_closed_must_navigate(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("A", "X", "<button>Go</button>")
+    new = await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+    await real_worker.worker.request(
+        {"op": "tab", "action": "close", "tab": new["tab"]}
+    )
+
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request(
+            {"op": "act", "kind": "click", "ref": "e1", "owner": "A"}
+        )
+    navigated = await real_worker.open_as("A", "Y")
+    snapshot = await real_worker.worker.request({"op": "snapshot", "owner": "A"})
+
+    assert error.value.code == "no_tab"
+    assert "browser_navigate" in error.value.message
+    assert navigated != new["tab"]
+    assert (snapshot["tab"], snapshot["title"]) == (navigated, "Y")
+
+
+async def test_closing_its_selected_tab_leaves_a_chat_an_empty_page(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("A", "X")
+    new = await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+
+    closed = await real_worker.worker.request(
+        {"op": "tab", "action": "close", "tab": new["tab"], "owner": "A"}
+    )
+    snapshot = await real_worker.worker.request(
+        {"op": "snapshot", "owner": "A", "tab": None}
+    )
+    with pytest.raises(BrowserError) as error:
+        await real_worker.worker.request(
+            {"op": "act", "kind": "click", "ref": "e1", "owner": "A"}
+        )
+
+    assert closed == {"tab": None}
+    assert {key: snapshot[key] for key in ("tab", "url", "snapshot")} == {
+        "tab": None,
+        "url": "",
+        "snapshot": None,
+    }
+    assert error.value.code == "no_tab"
+
+
+async def test_a_new_tab_gets_the_current_viewport(real_worker: RealWorker) -> None:
+    await real_worker.worker.request({"op": "viewport", "width": 1000, "height": 700})
+    await real_worker.open_as("A", "X")
+    await real_worker.open_as("B", "Y")
+
+    shot = await real_worker.worker.request({"op": "screenshot", "owner": "B"})
+
+    assert jpeg_size(base64.b64decode(shot["jpeg_b64"])) == (1000, 700)
+    assert (shot["width"], shot["height"]) == (1000, 700)
+
+
+async def test_reads_pinned_to_a_tab_describe_that_tab(real_worker: RealWorker) -> None:
+    pinned = await real_worker.open_as("A", "X")
+    await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+    await real_worker.open_as("A", "Y")
+
+    snapshot = await real_worker.worker.request(
+        {"op": "snapshot", "owner": "A", "tab": pinned}
+    )
+    shot = await real_worker.worker.request(
+        {"op": "screenshot", "owner": "A", "tab": pinned}
+    )
+
+    for page in (snapshot, shot):
+        assert (page["tab"], page["title"]) == (pinned, "X")
+        assert page["url"].startswith("data:text/html,")
+
+
+async def test_a_background_chats_page_keeps_running(real_worker: RealWorker) -> None:
+    shown = await real_worker.open_as("A", "X")
+    await real_worker.open_as(
+        "B",
+        "Y",
+        "<script>addEventListener('load', () => setTimeout(() =>"
+        " requestAnimationFrame(() => document.body.append('Painted')), 1000))"
+        "</script>",
+    )
+    await real_worker.worker.request({"op": "tab", "action": "select", "tab": shown})
+
+    waited = await real_worker.worker.request(
+        {"op": "wait_for", "text": "Painted", "timeout_ms": 5000, "owner": "B"}
+    )
+
+    assert waited["tab"] != shown
+    assert real_worker.events[-1]["tab"] == shown
+
+
+async def test_release_closes_only_the_chats_own_tabs(real_worker: RealWorker) -> None:
+    await real_worker.open_as("A", "X")
+    await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+    kept = await real_worker.open_as("B", "Y")
+
+    first = await real_worker.worker.request({"op": "release", "owner": "A"})
+    tabs = await real_worker.tabs_of("B")
+    second = await real_worker.worker.request({"op": "release", "owner": "B"})
+
+    assert first == {"others": True}
+    assert tabs == [kept]
+    assert second == {"others": False}

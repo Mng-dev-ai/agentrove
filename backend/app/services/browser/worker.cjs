@@ -192,8 +192,10 @@ class Browser {
     this.tabIds = new WeakMap();
     this.nextTab = 0;
     this.active = null;
+    this.selected = new Map();
     this.viewport = { width: 1280, height: 800 };
     this.screencast = { on: false, page: null };
+    this.screencastQueue = Promise.resolve();
     this.controllers = new Map();
     this.stateQueued = false;
     this.opening = null;
@@ -207,11 +209,49 @@ class Browser {
     return page;
   }
 
+  // Synchronous up to newPage, so a read's claim is made when the op is dispatched.
+  async ownPage(request) {
+    if ('tab' in request) {
+      const page = this.tabs.get(request.tab);
+      if (!page) throw new OpError('no_tab', `Tab ${request.tab} closed during this call.`);
+      return page;
+    }
+    const owner = request.owner;
+    if (!owner) return this.page();
+    const selected = this.selected.get(owner);
+    if (selected !== undefined) {
+      const page = this.tabs.get(selected);
+      if (page) return page;
+      if (request.op !== 'navigate') {
+        throw new OpError('no_tab', `Your tab ${selected} was closed. Call browser_navigate or browser_tabs to continue.`);
+      }
+    }
+    const shown = this.tabs.get(this.active);
+    if (shown && shown.agentrove.owner === null) {
+      this.claim(shown, owner);
+      return shown;
+    }
+    if (request.op !== 'navigate') {
+      throw new OpError('no_tab', 'Another chat is using the shown tab. Call browser_navigate or browser_tabs new to open your own.');
+    }
+    const page = await this.context.newPage();
+    this.claim(page, owner);
+    await page.agentrove.presented;
+    return page;
+  }
+
   // A dialog-blocked page never settles an action, so ops fail before touching it.
-  pageWithoutDialog() {
-    const page = this.page();
+  async pageWithoutDialog(request) {
+    const page = await this.ownPage(request);
     if (page.agentrove.dialog) throw dialogOpen(page);
     return page;
+  }
+
+  claim(page, owner) {
+    const previous = this.selected.get(owner);
+    page.agentrove.owner = owner;
+    this.selected.set(owner, this.tabIds.get(page));
+    return previous;
   }
 
   async start({ profile_dir, viewport, chromium_sandbox = true, sound = false }) {
@@ -244,11 +284,11 @@ class Browser {
     this.context.on('close', () => this.onClose());
     this.context.on('page', (page) => {
       this.register(page);
-      this.activate(this.tabIds.get(page));
+      this.queueState();
     });
     for (const page of this.context.pages()) this.register(page);
     if (this.tabs.size === 0) await this.context.newPage();
-    else this.activate([...this.tabs.keys()][0]);
+    this.activate([...this.tabs.keys()][0]);
     await Promise.all([...this.tabs.values()].map((page) => page.agentrove.presented));
     return {};
   }
@@ -260,10 +300,19 @@ class Browser {
     this.tabs.set(id, page);
     const cdp = this.context.newCDPSession(page);
     // A popup's first document commits before this lands and keeps empty high-entropy client hints.
-    const presented = this.identity
+    const identified = this.identity
       ? cdp.then((session) => session.send('Emulation.setUserAgentOverride', this.identity)).catch((error) => process.stderr.write(`user agent: ${error}\n`))
       : Promise.resolve();
-    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, presented, title: '' };
+    // New pages get the context's launch size, not the pane's current one.
+    const presented = identified.then(() => {
+      if (this.wrongSize(page)) return page.setViewportSize(this.viewport);
+    }).catch((error) => process.stderr.write(`viewport: ${error}\n`));
+    page.agentrove = { console: [], consoleBytes: 0, dialog: null, loading: false, cdp, presented, title: '', owner: null };
+    page.on('popup', (popup) => {
+      this.register(popup);
+      popup.agentrove.owner = page.agentrove.owner;
+      if (this.active === id && page.agentrove.owner === null) this.activate(this.tabIds.get(popup));
+    });
     this.watchLoading(page).catch((error) => process.stderr.write(`loading: ${error}\n`));
     page.on('framenavigated', (frame) => {
       if (frame === page.mainFrame()) this.queueState();
@@ -279,7 +328,10 @@ class Browser {
       if (this.active === id) this.active = null;
       this.sendState();
       if (!remaining.length && !this.closing) {
-        this.opening = this.context.newPage().then(() => {}, (error) => process.stderr.write(`replacement tab: ${error}\n`));
+        this.opening = this.context.newPage().then(
+          (page) => this.activate(this.tabIds.get(page)),
+          (error) => process.stderr.write(`replacement tab: ${error}\n`),
+        );
       }
     });
     page.on('crash', () => page.close().catch((error) => process.stderr.write(`crashed tab: ${error}\n`)));
@@ -351,14 +403,15 @@ class Browser {
   }
 
   // Built from cached titles, so it never evaluates in a page that a dialog blocks.
-  pageState() {
-    const active = this.tabs.get(this.active);
-    const dialog = active?.agentrove.dialog;
+  pageState(page, owner) {
+    const dialog = page?.agentrove.dialog;
+    const active = owner ? this.selected.get(owner) : this.active;
+    const tabs = [...this.tabs].filter(([, tab]) => !owner || tab.agentrove.owner === null || tab.agentrove.owner === owner);
     return {
-      tab: this.active,
-      url: active ? active.url() : '',
-      title: active ? active.agentrove.title : '',
-      tabs: [...this.tabs].map(([id, page]) => ({ id, url: page.url(), title: page.agentrove.title, active: id === this.active })),
+      tab: page ? this.tabIds.get(page) : null,
+      url: page ? page.url() : '',
+      title: page ? page.agentrove.title : '',
+      tabs: tabs.map(([id, tab]) => ({ id, url: tab.url(), title: tab.agentrove.title, active: id === active })),
       dialog: dialog ? { kind: dialog.type(), message: dialog.message(), default: dialog.defaultValue() } : null,
     };
   }
@@ -367,15 +420,22 @@ class Browser {
     const active = this.tabs.get(this.active);
     writeLine({
       event: 'state',
-      ...this.pageState(),
+      ...this.pageState(active),
       loading: active ? active.agentrove.loading : false,
       viewport: this.viewport,
     });
   }
 
-  async restartScreencast() {
+  // One chain for every start and stop, so overlapping calls never leave a second screencast running.
+  restartScreencast(resized = []) {
+    const run = this.screencastQueue.then(() => this.syncScreencast(resized));
+    this.screencastQueue = run.catch(() => {});
+    return run;
+  }
+
+  async syncScreencast(resized) {
     const current = this.screencast.page;
-    if (current && (!this.screencast.on || current !== this.tabs.get(this.active))) {
+    if (current && (!this.screencast.on || current !== this.tabs.get(this.active) || resized.includes(current))) {
       this.screencast.page = null;
       pendingFrame = null;
       await current.screencast.stop().catch(() => {});
@@ -395,18 +455,14 @@ class Browser {
   // A page blocked by a dialog never settles a resize or a screencast restart, so it is
   // skipped here and resized by dialog() once the dialog is answered.
   async applyViewport() {
-    const pages = [...this.tabs.values()].filter((page) => {
-      const size = page.viewportSize();
-      return !page.agentrove.dialog && (size?.width !== this.viewport.width || size?.height !== this.viewport.height);
-    });
+    const pages = [...this.tabs.values()].filter((page) => !page.agentrove.dialog && this.wrongSize(page));
     await Promise.all(pages.map((page) => page.setViewportSize(this.viewport)));
-    const streamed = this.screencast.page;
-    if (streamed && pages.includes(streamed)) {
-      this.screencast.page = null;
-      pendingFrame = null;
-      await streamed.screencast.stop().catch(() => {});
-      await this.restartScreencast();
-    }
+    await this.restartScreencast(pages);
+  }
+
+  wrongSize(page) {
+    const size = page.viewportSize();
+    return size?.width !== this.viewport.width || size?.height !== this.viewport.height;
   }
 
   async handle(request, signal) {
@@ -425,17 +481,22 @@ class Browser {
         this.queueState();
         return {};
       case 'navigate': {
-        const page = this.pageWithoutDialog();
-        return untilDialog(page, () => page.goto(request.url, { waitUntil: 'commit', signal }));
+        const page = await this.pageWithoutDialog(request);
+        await untilDialog(page, () => page.goto(request.url, { waitUntil: 'commit', signal }));
+        return { tab: this.tabIds.get(page) };
       }
       case 'back':
       case 'forward':
       case 'reload': {
-        const page = this.pageWithoutDialog();
-        return untilDialog(page, () => page[HISTORY[request.op]]({ waitUntil: 'commit', signal }));
+        const page = await this.pageWithoutDialog(request);
+        await untilDialog(page, () => page[HISTORY[request.op]]({ waitUntil: 'commit', signal }));
+        return { tab: this.tabIds.get(page) };
       }
-      case 'act':
-        return untilDialog(this.pageWithoutDialog(), () => this.act(request, signal));
+      case 'act': {
+        const page = await this.pageWithoutDialog(request);
+        await untilDialog(page, () => this.act(page, request, signal));
+        return { tab: this.tabIds.get(page) };
+      }
       case 'input':
         // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
         if (this.page().agentrove.dialog) return {};
@@ -444,26 +505,28 @@ class Browser {
         return this.tab(request, signal);
       case 'dialog':
         return this.dialog(request);
-      case 'wait_load':
-        if (this.page().agentrove.dialog) return { timed_out: false };
+      case 'wait_load': {
+        const page = await this.ownPage(request);
+        if (page.agentrove.dialog) return { timed_out: false };
         try {
-          await this.page().waitForLoadState('domcontentloaded', { timeout: Math.min(request.timeout_ms, 15000) });
+          await page.waitForLoadState('domcontentloaded', { timeout: Math.min(request.timeout_ms, 15000) });
           return { timed_out: false };
         } catch (error) {
           if (error.name === 'TimeoutError') return { timed_out: true };
           throw error;
         }
+      }
       case 'wait_for':
         return this.waitFor(request);
       case 'snapshot':
-        return this.snapshot();
+        return this.snapshot(request);
       case 'screenshot': {
-        const page = this.pageWithoutDialog();
+        const page = await this.pageWithoutDialog(request);
         const data = await page.screenshot({ type: 'jpeg', quality: 70, timeout: ACTION_TIMEOUT_MS });
-        return { ...this.pageState(), jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
+        return { ...this.pageState(page, request.owner), jpeg_b64: data.toString('base64'), width: this.viewport.width, height: this.viewport.height };
       }
       case 'console': {
-        const buffer = this.page().agentrove;
+        const buffer = (await this.ownPage(request)).agentrove;
         const entries = buffer.console.slice();
         if (request.clear) {
           buffer.console = [];
@@ -489,13 +552,19 @@ class Browser {
         if (controller) controller.abort();
         return { cancelled: Boolean(controller) };
       }
+      case 'release': {
+        const owned = [...this.tabs.values()].filter((page) => page.agentrove.owner === request.owner);
+        this.selected.delete(request.owner);
+        await Promise.all(owned.map((page) => page.close()));
+        const owners = [...this.tabs.values()].map((page) => page.agentrove.owner);
+        return { others: owners.some((owner) => owner !== null && owner !== request.owner) };
+      }
       case 'close':
         return {};
     }
   }
 
-  async act(request, signal) {
-    const page = this.page();
+  async act(page, request, signal) {
     const kind = request.kind;
     if (kind === 'press_key') {
       await page.keyboard.press(request.key);
@@ -563,22 +632,32 @@ class Browser {
   }
 
   async tab(request, signal) {
-    if (request.action === 'select') {
-      this.activate(request.tab);
-    } else if (request.action === 'close') {
-      const page = this.tabs.get(request.tab);
-      if (!page) throw new OpError('no_tab', `No tab ${request.tab}.`);
-      await page.close();
-    } else {
+    const owner = request.owner;
+    if (request.action === 'new') {
       const page = await this.context.newPage();
+      const id = this.tabIds.get(page);
+      const previous = owner ? this.claim(page, owner) : this.active;
+      if (this.active === previous) this.activate(id);
       await page.agentrove.presented;
       if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
+      return { tab: id };
     }
-    return {};
+    const page = this.tabs.get(request.tab);
+    if (!page || (owner && page.agentrove.owner !== null && page.agentrove.owner !== owner)) {
+      throw new OpError('no_tab', `No tab ${request.tab}.`);
+    }
+    if (request.action === 'select') {
+      const previous = owner ? this.claim(page, owner) : this.active;
+      if (this.active === previous) this.activate(request.tab);
+      return { tab: request.tab };
+    }
+    await page.close();
+    const selected = owner ? this.selected.get(owner) : this.active;
+    return { tab: this.tabs.has(selected) ? selected : null };
   }
 
   async dialog(request) {
-    const page = this.page();
+    const page = await this.ownPage(request);
     const dialog = page.agentrove.dialog;
     if (!dialog) throw new OpError('no_dialog', 'No page dialog is open.');
     page.agentrove.dialog = null;
@@ -587,16 +666,17 @@ class Browser {
     else await dialog.dismiss();
     this.queueState();
     await this.applyViewport();
-    return {};
+    return { tab: this.tabIds.get(page) };
   }
 
   async waitFor(request) {
     const timeout = Math.min(request.timeout_ms, 30000);
     if (!request.text) {
-      await this.page().waitForTimeout(timeout);
-      return {};
+      const page = await this.ownPage(request);
+      await page.waitForTimeout(timeout);
+      return { tab: this.tabIds.get(page) };
     }
-    const page = this.pageWithoutDialog();
+    const page = await this.pageWithoutDialog(request);
     try {
       await page.getByText(request.text).first().waitFor({ timeout });
     } catch (error) {
@@ -605,7 +685,7 @@ class Browser {
       }
       throw error;
     }
-    return {};
+    return { tab: this.tabIds.get(page) };
   }
 
   // One cookie per call: Chromium rejects a whole batch for one invalid cookie, and
@@ -627,15 +707,16 @@ class Browser {
     return { stored: cookies.length - dropped.length, dropped };
   }
 
-  async snapshot() {
-    const page = this.page();
-    if (page.agentrove.dialog) return { ...this.pageState(), snapshot: null };
+  async snapshot(request) {
+    if (request.tab === null) return { ...this.pageState(null, request.owner), snapshot: null };
+    const page = await this.ownPage(request);
+    if (page.agentrove.dialog) return { ...this.pageState(page, request.owner), snapshot: null };
     const title = await page.title().catch(() => '');
     let snapshot = await page.ariaSnapshot({ mode: 'ai', timeout: ACTION_TIMEOUT_MS });
     if (snapshot.length > SNAPSHOT_LIMIT) {
       snapshot = `${snapshot.slice(0, SNAPSHOT_LIMIT)}\n[snapshot cut at ${SNAPSHOT_LIMIT} characters]`;
     }
-    return { ...this.pageState(), title, snapshot };
+    return { ...this.pageState(page, request.owner), title, snapshot };
   }
 }
 
