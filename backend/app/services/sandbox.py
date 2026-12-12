@@ -50,9 +50,6 @@ class SandboxService:
             envs["GIT_ASKPASS"] = SandboxProvider.git_askpass_path(provider_type)
         return envs
 
-    async def cleanup(self) -> None:
-        await self.provider.cleanup()
-
     async def delete_sandbox(self, sandbox_id: str) -> None:
         # Best-effort container removal — logs but doesn't propagate failures,
         # since a failed delete is non-blocking for the user.

@@ -440,4 +440,5 @@ class LocalHostProvider(SandboxProvider):
         return str(uuid.uuid4())[:12]
 
     async def delete_sandbox(self, sandbox_id: str) -> None:
-        await self.cleanup()
+        for pty_id in list(self._pty_sessions.get(sandbox_id, {})):
+            await self.kill_pty(sandbox_id, pty_id)

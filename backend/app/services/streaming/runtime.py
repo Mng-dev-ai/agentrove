@@ -52,7 +52,7 @@ from app.services.memory import MemoryService
 from app.services.message import MessageService
 from app.services.push import PushService
 from app.services.queue import QueueService
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.streaming.event_log import StreamEventLog
 from app.services.streaming.images import MAX_TOOL_IMAGE_BYTES, tool_image
 from app.services.streaming.rate_limits import merge_rate_limits
@@ -324,8 +324,8 @@ class ChatStreamRuntime:
         if path is None or tool["id"] in self._image_read_tool_ids:
             return None
         self._image_read_tool_ids.add(tool["id"])
-        provider = SandboxProvider.create_provider(
-            self.chat.sandbox_provider, workspace_path=self.chat.workspace_path
+        provider = sandbox_provider_registry.get(
+            self.chat.sandbox_provider, self.chat.workspace_path
         )
         try:
             data = await asyncio.wait_for(
@@ -340,8 +340,6 @@ class ChatStreamRuntime:
             )
         except (OSError, ValueError, SandboxException, TimeoutError):
             return None
-        finally:
-            await provider.cleanup()
         return tool_image(data)
 
     def _steering_session(self) -> AcpSession | None:

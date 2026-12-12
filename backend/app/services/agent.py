@@ -47,6 +47,7 @@ from app.services.git import GitService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.streaming.types import StreamEvent
 from app.services.user import UserService
 
@@ -130,9 +131,8 @@ class AgentService:
         if not sandbox_id:
             return ""
 
-        provider = SandboxProvider.create_provider(
-            SandboxProviderType(chat.sandbox_provider),
-            workspace_path=chat.workspace_path,
+        provider = sandbox_provider_registry.get(
+            chat.sandbox_provider, chat.workspace_path
         )
         git_service = GitService(SandboxService(provider))
         if base_branch is None and chat.worktree_cwd:

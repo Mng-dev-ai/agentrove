@@ -36,7 +36,6 @@ from app.core.deps import (
     get_chat_search_service,
     get_chat_service,
     get_queue_service,
-    sandbox_provider_cache,
 )
 from app.core.middleware import GZIP_THREAD_MINIMUM_SIZE, accepts_gzip
 from app.core.security import get_current_user
@@ -80,7 +79,8 @@ from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
 from app.services.chat_feeds import ChatFeedService
 from app.services.chat_search import ChatSearchService
-from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
+from app.services.sandbox_providers import SandboxProviderType
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.device_session import DeviceSession
 from app.services.agent import AgentService
 from app.services.exceptions import (
@@ -753,15 +753,9 @@ async def get_outside_file(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Path must be absolute",
         )
-    workspace = chat.workspace
-    cache_key = (workspace.sandbox_provider, workspace.workspace_path)
-    provider = sandbox_provider_cache.get(cache_key)
-    if provider is None:
-        provider = SandboxProvider.create_provider(
-            SandboxProviderType(workspace.sandbox_provider),
-            workspace_path=workspace.workspace_path,
-        )
-        sandbox_provider_cache[cache_key] = provider
+    provider = sandbox_provider_registry.get(
+        chat.workspace.sandbox_provider, chat.workspace.workspace_path
+    )
     try:
         content_bytes = await provider.read_outside_file(
             chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE

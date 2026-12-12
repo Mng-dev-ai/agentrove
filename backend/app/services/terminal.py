@@ -16,7 +16,7 @@ from app.services.exceptions import SandboxException
 from app.services.git import GitService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 
 logger = logging.getLogger(__name__)
 
@@ -127,8 +127,6 @@ class TerminalSessionRecord:
         if self.pty_id:
             await self.sandbox_service.cleanup_pty_session(self.sandbox_id, self.pty_id)
             self.pty_id = None
-
-        await self.sandbox_service.cleanup()
 
         self.on_close()
 
@@ -300,10 +298,9 @@ class TerminalSessionRegistry:
             if existing:
                 return existing
 
-            provider = SandboxProvider.create_provider(
-                provider_type, workspace_path=workspace_path
+            service = SandboxService(
+                sandbox_provider_registry.get(provider_type, workspace_path)
             )
-            service = SandboxService(provider)
 
             record = TerminalSessionRecord(
                 user_id=user_id,

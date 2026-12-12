@@ -31,7 +31,7 @@ from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
 from app.services.exceptions import ErrorCode, WorkspaceException
 from app.services.sandbox import SandboxService
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.slash_commands import slash_command_store
 from app.services.terminal import teardown_workspace_sandbox
 from app.services.user import UserService
@@ -110,10 +110,7 @@ class WorkspaceService(BaseDbService[Workspace]):
             github_token,
             data.sandbox_provider,
         )
-        provider = SandboxProvider.create_provider(
-            data.sandbox_provider,
-            workspace_path=workspace_path,
-        )
+        provider = sandbox_provider_registry.get(data.sandbox_provider, workspace_path)
         sandbox_service = SandboxService(provider, env_vars=env_vars)
 
         sandbox_id = await sandbox_service.provider.create_sandbox(
@@ -307,10 +304,11 @@ class WorkspaceService(BaseDbService[Workspace]):
             slash_command_store.forget(workspace_id)
 
             if workspace.sandbox_id:
-                provider = SandboxProvider.create_provider(
-                    workspace.sandbox_provider, workspace_path=workspace.workspace_path
+                sandbox_service = SandboxService(
+                    sandbox_provider_registry.get(
+                        workspace.sandbox_provider, workspace.workspace_path
+                    )
                 )
-                sandbox_service = SandboxService(provider)
                 asyncio.create_task(
                     teardown_workspace_sandbox(
                         workspace.sandbox_id, sandbox_service, worktrees

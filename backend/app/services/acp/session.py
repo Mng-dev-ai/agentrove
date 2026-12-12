@@ -37,7 +37,7 @@ from app.services.acp.adapters import (
 from app.services.acp.client import AcpClientHandler
 from app.services.exceptions import AgentException
 from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.base import SandboxProvider
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 
 ConfigOptions = list[SessionConfigOptionSelect | SessionConfigOptionBoolean] | None
 
@@ -404,9 +404,8 @@ class AcpSession:
         )
         # Resolve the workspace-relative cwd to a runtime-absolute path via the
         # provider — the single edge where relative → absolute translation lives.
-        provider = SandboxProvider.create_provider(
-            config.sandbox_provider,
-            workspace_path=config.workspace_path,
+        provider = sandbox_provider_registry.get(
+            config.sandbox_provider, config.workspace_path
         )
         spawn_config = replace(config, cwd=provider.resolve_workspace_path(config.cwd))
 

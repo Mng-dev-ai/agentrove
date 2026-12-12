@@ -39,6 +39,7 @@ from app.services.browser.registry import browser_registry
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.maintenance import MaintenanceService
+from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.session_registry import session_registry
 from app.services.streaming.recovery import DeadStreamRecovery
 from app.services.streaming.runtime import ChatStreamRuntime
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Host-provider shells keep running after exit unless PTYs/tmux die.
         await terminal_session_registry.terminate_all()
         await browser_registry.terminate_all()
+        await sandbox_provider_registry.close_all()
         await engine.dispose()
 
 

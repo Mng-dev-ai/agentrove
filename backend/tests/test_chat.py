@@ -1656,7 +1656,11 @@ async def test_restore_message_checkpoint_translates_sandbox_and_value_errors(
     await create_checkpoint_row(
         db_session, chat, invalid_message, base_head="not-a-valid-hash"
     )
-    monkeypatch.setattr(SandboxProvider, "create_provider", FakeProviderFactory())
+    monkeypatch.setattr(
+        SandboxProvider,
+        "create_provider",
+        FakeProviderFactory(provider=WriteFailingSandboxProvider()),
+    )
     value_error_response = await client.post(
         f"/api/v1/chat/messages/{invalid_message.id}/checkpoint/restore-all",
         headers=headers,
@@ -1670,11 +1674,6 @@ async def test_restore_message_checkpoint_translates_sandbox_and_value_errors(
         chat,
         write_failing_message,
         pre_run_diff="diff --git a/app.py b/app.py\n",
-    )
-    monkeypatch.setattr(
-        SandboxProvider,
-        "create_provider",
-        FakeProviderFactory(provider=WriteFailingSandboxProvider()),
     )
     sandbox_error_response = await client.post(
         f"/api/v1/chat/messages/{write_failing_message.id}/checkpoint/restore-all",

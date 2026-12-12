@@ -15,6 +15,7 @@ import app.services
 from app.core.config import get_settings
 from app.core.security import get_password_hash, verify_password
 from app.models.db_models.user import User
+from app.services.sandbox_providers import SandboxProviderType
 
 from tests.conftest import UserFactory
 
@@ -298,12 +299,21 @@ class FakeDisposableEngine:
         return None
 
 
-async def test_lifespan_shutdown_terminates_terminal_sessions(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_lifespan_shutdown_terminates_terminals_and_closes_providers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Shutdown must tear down terminal PTY/tmux sessions — host-provider
     # shells would otherwise keep running after the app exits.
     terminal_recorder = AsyncCallRecorder()
+    providers = [
+        main_module.sandbox_provider_registry.get(SandboxProviderType.DOCKER, None),
+        main_module.sandbox_provider_registry.get(
+            SandboxProviderType.HOST, str(tmp_path)
+        ),
+    ]
+    cleanup_recorders = [AsyncCallRecorder() for _ in providers]
+    for provider, recorder in zip(providers, cleanup_recorders, strict=True):
+        monkeypatch.setattr(provider, "cleanup", recorder)
     monkeypatch.setattr(main_module.MaintenanceService, "start", AsyncCallRecorder())
     monkeypatch.setattr(main_module.MaintenanceService, "stop", AsyncCallRecorder())
     monkeypatch.setattr(main_module.subthread_wake, "recover", AsyncCallRecorder())
@@ -323,6 +333,7 @@ async def test_lifespan_shutdown_terminates_terminal_sessions(
         assert terminal_recorder.calls == 0
 
     assert terminal_recorder.calls == 1
+    assert [recorder.calls for recorder in cleanup_recorders] == [1, 1]
 
 
 def test_services_never_import_http_exception() -> None:
