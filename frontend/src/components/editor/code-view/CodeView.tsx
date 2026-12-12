@@ -59,6 +59,7 @@ export const CodeView = memo(function CodeView({
     nonce: number;
   } | null>(null);
   const [foreignFile, setForeignFile] = useState<ForeignFileTarget | null>(null);
+  const [outsideFile, setOutsideFile] = useState<{ path: string } | null>(null);
   const [foreignFileScope, setForeignFileScope] = useState({
     chatId,
     selectedPath: selectedFile?.path,
@@ -66,6 +67,7 @@ export const CodeView = memo(function CodeView({
   if (foreignFileScope.chatId !== chatId || foreignFileScope.selectedPath !== selectedFile?.path) {
     setForeignFileScope({ chatId, selectedPath: selectedFile?.path });
     setForeignFile(null);
+    setOutsideFile(null);
   }
   const { data: foreignFilesMetadata, isLoading: isForeignFilesLoading } = useFilesMetadataQuery(
     foreignFile?.sandboxId,
@@ -79,11 +81,12 @@ export const CodeView = memo(function CodeView({
     () => (foreignRelPath ? { path: foreignRelPath, type: 'file', content: '' } : null),
     [foreignRelPath],
   );
-  const treeSelectedFile = foreignFile ? foreignTreeFile : selectedFile;
+  const treeSelectedFile = outsideFile ? null : foreignFile ? foreignTreeFile : selectedFile;
 
   const handleFileSelect = useCallback(
     (file: FileStructure | null) => {
       setForeignFile(null);
+      setOutsideFile(null);
       onFileSelect(file);
     },
     [onFileSelect],
@@ -103,14 +106,14 @@ export const CodeView = memo(function CodeView({
   const handleTreeFileSelect = foreignFile ? handleForeignFileSelect : handleFileSelect;
 
   const handleExitForeignFile = useCallback(() => setForeignFile(null), []);
+  const handleExitOutsideFile = useCallback(() => setOutsideFile(null), []);
   const foreignWorkspaceName = foreignFile?.workspaceName;
-  const readOnlyWorkspace = useMemo(
-    () =>
-      foreignWorkspaceName
-        ? { name: foreignWorkspaceName, onExit: handleExitForeignFile }
-        : undefined,
-    [foreignWorkspaceName, handleExitForeignFile],
-  );
+  const isOutsideFileShown = outsideFile !== null;
+  const readOnlyWorkspace = useMemo(() => {
+    if (foreignWorkspaceName) return { name: foreignWorkspaceName, onExit: handleExitForeignFile };
+    if (isOutsideFileShown) return { name: 'Outside workspace', onExit: handleExitOutsideFile };
+    return undefined;
+  }, [foreignWorkspaceName, handleExitForeignFile, isOutsideFileShown, handleExitOutsideFile]);
 
   useMountEffect(() => {
     // Sync the flag with the panel's actual restored state: autoSaveId can override defaultSize,
@@ -184,8 +187,9 @@ export const CodeView = memo(function CodeView({
   useEffect(() => {
     if (!pendingFileOpen || pendingFileOpen.chatId !== chatId) return;
     const { target, line } = pendingFileOpen;
-    if (target.kind === 'foreign') {
-      setForeignFile(target);
+    if (target.kind === 'outside' || target.kind === 'foreign') {
+      setOutsideFile(target.kind === 'outside' ? { path: target.path } : null);
+      setForeignFile(target.kind === 'foreign' ? target : null);
       if (line != null) {
         setTargetLine((prev) => ({ path: target.path, line, nonce: (prev?.nonce ?? 0) + 1 }));
       }
@@ -230,6 +234,7 @@ export const CodeView = memo(function CodeView({
         sandboxId,
         cwd,
         treeRef,
+        readOnlyWorkspace,
       };
 
   if (isMobile) {
@@ -260,6 +265,7 @@ export const CodeView = memo(function CodeView({
           <View
             selectedFile={selectedFile}
             foreignFile={foreignFile}
+            outsideFile={outsideFile}
             fileStructure={files}
             sandboxId={sandboxId}
             chatId={chatId}
@@ -309,6 +315,7 @@ export const CodeView = memo(function CodeView({
             <View
               selectedFile={selectedFile}
               foreignFile={foreignFile}
+              outsideFile={outsideFile}
               fileStructure={files}
               sandboxId={sandboxId}
               chatId={chatId}

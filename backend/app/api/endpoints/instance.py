@@ -17,6 +17,7 @@ CAPABILITIES = [
     "chat_archive",
     "chat_auto_archive",
     "provider_toggles",
+    "outside_files",
 ]
 
 router = APIRouter()

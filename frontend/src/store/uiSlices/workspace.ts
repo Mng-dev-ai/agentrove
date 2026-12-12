@@ -31,7 +31,10 @@ export interface ForeignFileTarget {
   sandboxId: string;
 }
 
-export type FileOpenTarget = { kind: 'local'; path: string } | ForeignFileTarget;
+export type FileOpenTarget =
+  | { kind: 'local'; path: string }
+  | ForeignFileTarget
+  | { kind: 'outside'; path: string };
 
 interface PendingFileOpen {
   target: FileOpenTarget;
@@ -55,7 +58,7 @@ export type WorkspaceSlice = SplitViewState &
     // Monotonic — consumers null pendingFileOpen, so its nonce can't seed the next.
     fileOpenNonce: number;
     openFileInEditor: (
-      target: string | ForeignFileTarget,
+      target: string | FileOpenTarget,
       chatId: string | undefined,
       line?: number,
       split?: boolean,

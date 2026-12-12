@@ -73,17 +73,21 @@ export function ViewContentArea({
   isPreviewFullscreen,
   onTogglePreviewFullscreen,
 }: ViewContentAreaProps) {
+  if (loadError) {
+    return (
+      <div className={styles['content-area']}>
+        <div className={styles['loading-overlay']}>
+          <div className={styles['loading-text']}>{loadError}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles['content-area']}>
       {isLoadingContent && (
         <div className={styles['loading-overlay']}>
           <div className={styles['loading-text']}>Loading file content...</div>
-        </div>
-      )}
-
-      {loadError && (
-        <div className={styles['loading-overlay']}>
-          <div className={styles['loading-text']}>{loadError}</div>
         </div>
       )}
 

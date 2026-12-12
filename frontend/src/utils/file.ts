@@ -2,6 +2,7 @@ import type { FileStructure } from '@/types/file-system.types';
 import type { FileMetadata } from '@/types/sandbox.types';
 import type { Workspace } from '@/types/workspace.types';
 import type { UploadLimits } from '@/types/machine.types';
+import type { FileOpenTarget } from '@/store/uiStore';
 import toast from 'react-hot-toast';
 import { resolveUploadMimeType } from '@/utils/fileTypes';
 import { formatBytes } from '@/utils/format';
@@ -11,6 +12,9 @@ import {
   toApiEndpoint,
   toDownloadUrl,
 } from '@/utils/attachmentUrl';
+
+// SANDBOX_HOME_DIR + /workspace in backend/app/constants.py.
+const DOCKER_WORKSPACE_ROOT = '/home/user/workspace';
 
 const LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript',
@@ -142,6 +146,33 @@ export function findOwningWorkspace(
     if (!owner || root.length > owner.root.length) owner = { workspace, root };
   }
   return owner && { ...owner, relPath: path.slice(owner.root.length + 1) };
+}
+
+// null: the workspace list hasn't loaded, so ownership can't be decided yet.
+export function resolveFileLinkTarget(
+  path: string,
+  chat: { sandboxId: string | undefined; workspaces: Workspace[]; workspacesLoaded: boolean },
+): FileOpenTarget | null {
+  if (!chat.workspacesLoaded) return null;
+  const owner = findOwningWorkspace(chat.workspaces, path);
+  if (owner) {
+    if (chat.sandboxId && owner.workspace.sandbox_id !== chat.sandboxId) {
+      return {
+        kind: 'foreign',
+        path,
+        relPath: owner.relPath,
+        workspaceName: owner.workspace.name,
+        workspaceRoot: owner.root,
+        sandboxId: owner.workspace.sandbox_id,
+      };
+    }
+    return { kind: 'local', path: owner.relPath };
+  }
+  const active = chat.workspaces.find((workspace) => workspace.sandbox_id === chat.sandboxId);
+  if (active?.sandbox_provider === 'docker' && path.startsWith(`${DOCKER_WORKSPACE_ROOT}/`)) {
+    return { kind: 'local', path: path.slice(DOCKER_WORKSPACE_ROOT.length + 1) };
+  }
+  return { kind: 'outside', path };
 }
 
 export function parseFileHref(href: string): { path: string; line?: number } | null {

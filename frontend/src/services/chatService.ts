@@ -22,7 +22,7 @@ import type {
   Message,
 } from '@/types/chat.types';
 import type { ActiveStreamSnapshot } from '@/types/stream.types';
-import type { GitCommitResult } from '@/types/sandbox.types';
+import type { FileContent, GitCommitResult } from '@/types/sandbox.types';
 import type { CursorPaginationParams, PaginatedChats, PaginatedMessages } from '@/types/api.types';
 import type { ComposerSelection } from '@/store/uiStore';
 
@@ -324,6 +324,17 @@ async function getContextUsage(chatId: string): Promise<ContextUsage> {
   });
 }
 
+async function getOutsideFile(chatId: string, path: string): Promise<FileContent> {
+  validateId(chatId, 'Chat ID');
+
+  return serviceCall(async () => {
+    const response = await resolveChatClient(chatId).get<FileContent>(
+      `/chat/chats/${chatId}/outside-file?path=${encodeURIComponent(path)}`,
+    );
+    return ensureResponse(response, 'Failed to fetch file');
+  });
+}
+
 async function getRateLimits(chatId: string): Promise<RateLimits> {
   validateId(chatId, 'Chat ID');
 
@@ -510,6 +521,7 @@ export const chatService = {
   deleteChat,
   deleteAllChats,
   getContextUsage,
+  getOutsideFile,
   getRateLimits,
   enhancePrompt,
   askAboutCode,

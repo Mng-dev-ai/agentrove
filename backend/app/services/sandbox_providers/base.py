@@ -196,6 +196,13 @@ class SandboxProvider:
         # path is runtime-absolute; reads at most max_bytes, as the sandbox user.
         raise NotImplementedError
 
+    async def read_outside_file(
+        self, sandbox_id: str, path: str, max_bytes: int
+    ) -> bytes:
+        # Any absolute path; raises OutsideFileError unless it is a regular
+        # file of at most max_bytes.
+        raise NotImplementedError
+
     async def list_files(
         self,
         sandbox_id: str,

@@ -20,12 +20,39 @@ import {
   useGitChangedPathsQuery,
   useGitFileBaselineQuery,
 } from '@/hooks/queries/useSandboxQueries';
+import { useOutsideFileQuery } from '@/hooks/queries/useChatQueries';
+import {
+  useOutsideFilesSupport,
+  type OutsideFilesSupport,
+} from '@/hooks/queries/useMachineQueries';
+import { useChatMachineId } from '@/store/machineOrigin';
+import { ServiceError } from '@/services/base/ServiceError';
 import { isPreviewableFile, isHtmlFile } from '@/utils/fileTypes';
 import toast from 'react-hot-toast';
 import styles from './View.module.scss';
 
 // Single union so illegal combos (e.g. preview+diff) can't be represented.
 type ViewMode = 'code' | 'preview' | 'diff';
+
+const OUTSIDE_WORKSPACE_NAME = 'Outside workspace';
+
+const OUTSIDE_FILE_STATUS_MESSAGES: Record<number, string> = {
+  404: 'File not found.',
+  403: 'Permission denied.',
+  422: 'Not a regular file.',
+  413: 'This file is too large to open here.',
+  409: 'Recreate the workspace to open files outside it.',
+};
+
+const OUTSIDE_FILE_SUPPORT_MESSAGES: Partial<Record<OutsideFilesSupport, string>> = {
+  offline: 'This machine is offline.',
+  unsupported: 'Update Agentrove on this machine to open files outside the workspace.',
+};
+
+function outsideFileErrorMessage(error: Error): string {
+  const status = error instanceof ServiceError ? error.status : undefined;
+  return (status !== undefined && OUTSIDE_FILE_STATUS_MESSAGES[status]) || error.message;
+}
 
 // Previewable → preview; HTML stays raw (preview is opt-in via the toggle).
 function defaultViewMode(file: FileStructure | null): ViewMode {
@@ -35,6 +62,7 @@ function defaultViewMode(file: FileStructure | null): ViewMode {
 export interface ViewProps {
   selectedFile: FileStructure | null;
   foreignFile?: ForeignFileTarget | null;
+  outsideFile?: { path: string } | null;
   fileStructure?: FileStructure[];
   sandboxId?: string;
   chatId: string | undefined;
@@ -51,6 +79,7 @@ export interface ViewProps {
 export const View = memo(function View({
   selectedFile: treeSelectedFile,
   foreignFile = null,
+  outsideFile = null,
   fileStructure = [],
   sandboxId,
   chatId,
@@ -63,13 +92,16 @@ export const View = memo(function View({
   onFileSelect,
   onCloseFile,
 }: ViewProps) {
+  const previewPath = (outsideFile ?? foreignFile)?.path;
   const selectedFile = useMemo<FileStructure | null>(
-    () => (foreignFile ? { path: foreignFile.path, type: 'file', content: '' } : treeSelectedFile),
-    [foreignFile, treeSelectedFile],
+    () => (previewPath ? { path: previewPath, type: 'file', content: '' } : treeSelectedFile),
+    [previewPath, treeSelectedFile],
   );
-  const source = foreignFile
-    ? { sandboxId: foreignFile.sandboxId, path: foreignFile.relPath, isReadOnly: true }
-    : { sandboxId, path: selectedFile?.path, isReadOnly: false };
+  const source = outsideFile
+    ? { sandboxId: undefined, path: outsideFile.path, isReadOnly: true }
+    : foreignFile
+      ? { sandboxId: foreignFile.sandboxId, path: foreignFile.relPath, isReadOnly: true }
+      : { sandboxId, path: selectedFile?.path, isReadOnly: false };
   const [viewMode, setViewMode] = useState<ViewMode>(() => defaultViewMode(selectedFile));
   const viewRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -105,14 +137,33 @@ export const View = memo(function View({
   const { currentTheme, setupEditorTheme } = useEditorTheme();
   const updateFileMutation = useUpdateFileMutation();
 
-  const {
-    data: fileContentData,
-    isLoading: isLoadingContent,
-    error: fileContentError,
-  } = useFileContentQuery(source.sandboxId, source.path, {
+  const workspaceFileQuery = useFileContentQuery(source.sandboxId, source.path, {
     enabled: !!source.sandboxId && !!source.path,
     retry: 1,
   });
+  const outsideFilesSupport = useOutsideFilesSupport(useChatMachineId(chatId));
+  const outsideFileQuery = useOutsideFileQuery(
+    chatId,
+    outsideFile?.path ?? '',
+    outsideFile !== null && outsideFilesSupport === 'supported',
+  );
+  const { refetch: refetchOutsideFile } = outsideFileQuery;
+  const lastOutsideFileRef = useRef(outsideFile);
+  useEffect(() => {
+    const previous = lastOutsideFileRef.current;
+    lastOutsideFileRef.current = outsideFile;
+    // Each claim is a new object: re-clicking the open file's link reloads it.
+    if (outsideFile && previous && previous !== outsideFile && previous.path === outsideFile.path) {
+      void refetchOutsideFile();
+    }
+  }, [outsideFile, refetchOutsideFile]);
+  const {
+    data: fileContentData,
+    isLoading: queryIsLoading,
+    error: fileContentError,
+  } = outsideFile ? outsideFileQuery : workspaceFileQuery;
+  const isLoadingContent =
+    queryIsLoading || (outsideFile !== null && outsideFilesSupport === 'pending');
 
   const loadedContent =
     source.path && fileContentData?.path === source.path ? fileContentData : undefined;
@@ -151,11 +202,19 @@ export const View = memo(function View({
 
   const { data: changedPathsData } = useGitChangedPathsQuery(sandboxId, cwd);
 
-  const error = fileContentError
-    ? fileContentError instanceof Error
-      ? fileContentError.message
-      : 'Failed to load file content'
-    : null;
+  const outsideSupportMessage = outsideFile
+    ? OUTSIDE_FILE_SUPPORT_MESSAGES[outsideFilesSupport]
+    : undefined;
+  const error =
+    outsideSupportMessage ??
+    (fileContentError
+      ? outsideFile
+        ? outsideFileErrorMessage(fileContentError)
+        : fileContentError instanceof Error
+          ? fileContentError.message
+          : 'Failed to load file content'
+      : null);
+  const loadError = source.isReadOnly ? error : null;
 
   const language = selectedFile ? detectLanguage(selectedFile.path) : 'javascript';
   const displayHasUnsavedChanges = hasLoadedSelectedFile && hasUnsavedChanges;
@@ -357,13 +416,14 @@ export const View = memo(function View({
   const isValidFile =
     selectedFile &&
     (foreignFile !== null ||
+      outsideFile !== null ||
       isTreePending ||
       findFileInStructure(fileStructure, selectedFile.path) !== undefined);
 
   const isPreviewable = selectedFile ? isPreviewableFile(selectedFile) : false;
   // A binary file has no source to show, so its code mode is the preview too.
   const isPreviewActive =
-    isPreviewable && (viewMode === 'preview' || (viewMode === 'code' && isBinary));
+    !loadError && isPreviewable && (viewMode === 'preview' || (viewMode === 'code' && isBinary));
 
   const handlePreviewToggle = (showPreviewState: boolean) => {
     setViewMode(showPreviewState ? 'preview' : 'code');
@@ -403,12 +463,12 @@ export const View = memo(function View({
         <>
           <Header
             filePath={source.path}
-            workspaceName={foreignFile?.workspaceName}
+            workspaceName={outsideFile ? OUTSIDE_WORKSPACE_NAME : foreignFile?.workspaceName}
             error={source.isReadOnly ? null : error}
             selectedFile={selectedFile}
             previewFile={fileForPreview}
             showPreview={isPreviewActive}
-            onTogglePreview={isBinary ? undefined : handlePreviewToggle}
+            onTogglePreview={isBinary || loadError ? undefined : handlePreviewToggle}
             showDiff={viewMode === 'diff'}
             onToggleDiff={source.isReadOnly ? undefined : handleToggleDiff}
             hasChanges={fileHasChanges}
@@ -422,7 +482,7 @@ export const View = memo(function View({
 
           <ViewContentArea
             isLoadingContent={isLoadingContent}
-            loadError={source.isReadOnly ? error : null}
+            loadError={loadError}
             viewMode={viewMode}
             inlineChat={inlineChat}
             chatId={chatId}
@@ -431,7 +491,11 @@ export const View = memo(function View({
             onCloseInlineChat={handleCloseInlineChat}
             selectedFile={selectedFile}
             isBinary={isBinary}
-            modelPath={`sandbox://${source.sandboxId ?? 'workspace'}/${source.path}`}
+            modelPath={
+              outsideFile
+                ? `outside://${chatId}${outsideFile.path}`
+                : `sandbox://${source.sandboxId ?? 'workspace'}/${source.path}`
+            }
             diffOriginal={baselineData?.content}
             isGitRepo={baselineData?.is_git_repo ?? true}
             isLoadingBaseline={isLoadingBaseline}

@@ -55,6 +55,7 @@ export const MACHINE_CAPABILITY_KEYS = {
   chat_archive: true,
   chat_auto_archive: true,
   provider_toggles: true,
+  outside_files: true,
 } satisfies Record<MachineCapability, true>;
 
 export const CHANNEL_ACTIVITY_NOTICES = { asked: true, completed: true } satisfies Partial<
