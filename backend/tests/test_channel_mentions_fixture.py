@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from app.models.db_models.channel import Channel, ChannelMember
 from app.models.schemas.channel import BROADCAST_MENTIONS, ChannelMemberFields
 from app.services.channels.messages import ChannelMessageStore
-from server import BROADCAST_MENTIONS as MCP_BROADCAST_MENTIONS
-from server import ChannelMember as McpChannelMember
+from agentrove_mcp.channels import BROADCAST_MENTIONS as MCP_BROADCAST_MENTIONS
+from agentrove_mcp.channels import ChannelMember as McpChannelMember
 
 # The frontend's Vitest holds memberDraft.ts and rehypeMentionPills to the same file.
 CHANNEL_MENTIONS = json.loads(

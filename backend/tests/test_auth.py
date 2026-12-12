@@ -472,9 +472,7 @@ def test_agent_route_allowlist_is_exactly_what_the_mcp_client_calls(
     app: FastAPI,
 ) -> None:
     mcp_server = Path(__file__).resolve().parents[2] / "mcp-server"
-    source = (mcp_server / "client.py").read_text() + (
-        mcp_server / "server.py"
-    ).read_text()
+    source = "".join(path.read_text() for path in mcp_server.rglob("*.py"))
     called = set(
         re.findall(
             r'self\.(?:request|_request_object|_request_list)\(\s*"([A-Z]+)",\s*f?"([^"]+)"',

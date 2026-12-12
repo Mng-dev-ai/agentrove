@@ -14,6 +14,7 @@ dependencies = [
 
 [tool.setuptools]
 py-modules = ["server", "client"]
+packages = ["agentrove_mcp"]
 
 [tool.ruff]
 extend = "../backend/pyproject.toml"
