@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   useChatSettingsStore,
   DEFAULT_CHAT_SETTINGS_KEY,
+  migrateChatSettingsState,
   type PermissionMode,
 } from './chatSettingsStore';
 
@@ -112,5 +113,20 @@ describe('initChatFromDefaults', () => {
     seedDefaults({ worktree: false });
     state().initChatFromDefaults('c1');
     expect(state().worktreeByChat.c1).toBe(false);
+  });
+});
+
+describe('persist migration', () => {
+  it("renames Antigravity's pre-1.5.29 permission modes", () => {
+    const stored = {
+      permissionModeByChat: { c1: 'yolo', c2: 'auto_edit', c3: 'acceptEdits' },
+      thinkingModeByChat: { c1: 'high' },
+    };
+
+    expect(migrateChatSettingsState(stored, 0)).toEqual({
+      permissionModeByChat: { c1: 'bypassPermissions', c2: 'accept-edits', c3: 'acceptEdits' },
+      thinkingModeByChat: { c1: 'high' },
+    });
+    expect(migrateChatSettingsState(stored, 1)).toBe(stored);
   });
 });

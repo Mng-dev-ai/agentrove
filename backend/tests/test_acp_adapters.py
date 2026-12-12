@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from typing import Any, get_args
@@ -7,9 +8,11 @@ from acp.connection import StreamDirection
 from acp.connection import StreamEvent as AcpStreamEvent
 from acp.schema import (
     ContentToolCallContent,
+    PermissionOption,
     TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
+    ToolCallUpdate,
 )
 
 from app.models.types import AgentKind, PermissionMode
@@ -232,7 +235,7 @@ def test_adapter_lifecycle_hooks_per_agent() -> None:
         "always-approve",
         "plan",
     ]
-    antigravity_modes = ("default", "auto_edit", "auto", "plan", "yolo")
+    antigravity_modes = ("default", "accept-edits", "auto", "plan", "bypassPermissions")
     assert [
         AGENT_ADAPTERS[AgentKind.ANTIGRAVITY].wire_mode_id(mode)
         for mode in antigravity_modes
@@ -495,3 +498,31 @@ def test_codex_terminal_output_keeps_only_the_head_past_the_limit(
         if event["type"] == "tool_completed"
     ]
     assert completed["result"] == {"stdout": "0123456789\n… output truncated"}
+
+
+@pytest.mark.anyio
+async def test_permission_options_switch_only_to_the_agents_own_modes() -> None:
+    handler = AcpClientHandler(AgentKind.ANTIGRAVITY)
+    options = [
+        PermissionOption(kind="allow_once", name="Accept edits", option_id="a"),
+        PermissionOption(kind="allow_once", name="Edit", option_id="accept-edits"),
+        PermissionOption(kind="allow_once", name="Plan", option_id="b"),
+    ]
+    request = asyncio.create_task(
+        handler.request_permission(
+            options=options,
+            session_id="session-1",
+            tool_call=ToolCallUpdate(tool_call_id="tool-1"),
+        )
+    )
+    event = await handler.event_queue.get()
+    handler.resolve_permission("tool-1", option_id="a")
+    await request
+
+    assert isinstance(event, dict)
+    # "Accept edits" names Claude's acceptEdits, which Antigravity lacks.
+    assert [o["permission_mode"] for o in event["data"]["options"]] == [
+        None,
+        "accept-edits",
+        "plan",
+    ]

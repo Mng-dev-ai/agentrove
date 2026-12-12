@@ -1019,8 +1019,8 @@ async def test_grok_auto_mode_requests_auto_review(
         ),
         (
             "antigravity:gemini-4-neon",
-            "auto_edit",
-            "yolo",
+            "accept-edits",
+            "bypassPermissions",
             (
                 ["acp", "--process-per-session"],
                 ["acp", "--process-per-session", "--dangerously-skip-permissions"],

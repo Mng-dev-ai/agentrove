@@ -79,7 +79,6 @@ PERMISSION_MODE_BY_OPTION_ID: dict[str, PermissionMode] = {
 
 # Human option labels → PermissionMode when option_id isn't already a literal.
 PERMISSION_MODE_BY_OPTION_NAME: dict[str, PermissionMode] = {
-    "auto edit": "auto_edit",
     "default": "default",
     "accept edits": "acceptEdits",
     "plan": "plan",
@@ -91,7 +90,6 @@ PERMISSION_MODE_BY_OPTION_NAME: dict[str, PermissionMode] = {
     "read only": "read-only",
     "full access": "full-access",
     "always approve": "always-approve",
-    "yolo": "yolo",
 }
 
 CHANNEL_PERMISSION_TIMEOUT_SECONDS = 300
@@ -295,6 +293,10 @@ class AcpClientHandler:
                 permission_mode = PERMISSION_MODE_BY_OPTION_NAME.get(
                     opt.name.strip().lower()
                 )
+            # The tables are shared by every agent ("accept edits" is Claude's
+            # acceptEdits); a mode this agent lacks must not switch the chat.
+            if permission_mode not in self._adapter.session_modes:
+                permission_mode = None
             option_dicts.append(
                 {
                     "kind": opt.kind,
