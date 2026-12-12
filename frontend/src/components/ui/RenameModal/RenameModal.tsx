@@ -80,7 +80,7 @@ export function RenameModal({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
+      if (!isOpen || e.isComposing || e.keyCode === 229) return;
 
       if (e.key === 'Enter' && !isLoading && title.trim() !== '') {
         e.preventDefault();

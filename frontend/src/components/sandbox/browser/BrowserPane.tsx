@@ -156,7 +156,10 @@ function DialogBanner({
           disabled={disabled}
           aria-label="Dialog response"
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && accept()}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') accept();
+          }}
         />
       )}
       <Button
@@ -493,6 +496,7 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
           onChange={(e) => setUrlDraft(e.target.value)}
           onBlur={() => setUrlDraft(null)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') {
               navigate(e.currentTarget.value);
               e.currentTarget.blur();

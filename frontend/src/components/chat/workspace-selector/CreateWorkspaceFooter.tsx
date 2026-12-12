@@ -132,6 +132,7 @@ export function CreateWorkspaceFooter({ onCreated }: { onCreated: (id: string) =
           value={emptyName}
           onChange={(e) => setEmptyName(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') void handleCreateEmpty();
           }}
           placeholder="Workspace name"
@@ -244,6 +245,7 @@ export function CreateWorkspaceFooter({ onCreated }: { onCreated: (id: string) =
               value={gitUrl}
               onChange={(e) => setGitUrl(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') void handleCloneGit();
               }}
               placeholder="https://github.com/org/repo.git"
