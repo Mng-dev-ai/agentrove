@@ -14,6 +14,7 @@ import {
   activeSplitSlot,
   agentTileFor,
   isSplitTile,
+  paintedLayout,
   splitAgentTile,
   splitSlotOfTile,
   tileIdToViewType,
@@ -356,12 +357,14 @@ export const createWorkspaceSlice: StateCreator<
     }
     const slot = activeSplitSlot(agentTile, state.splitChatIds);
     const tileId = viewTypeToTileId(view, slot);
-    // Mobile: one view; re-tap returns to agent.
+    // Mobile: one view; re-tap returns to its pane's agent.
     if (!isDesktop()) {
-      const target = toggle && state.visibleLayout[0]?.[0] === tileId ? 'agent:primary' : tileId;
-      // Keep agent:primary in openTabs so activateTab can switch back.
+      const owner = agentTileFor(tileId);
+      const painted = paintedLayout(state.visibleLayout, state.focusedTile, true)[0]?.[0];
+      const target = toggle && painted === tileId ? owner : tileId;
+      // Keep the agents in openTabs so activateTab can switch back.
       set({
-        openTabs: target === 'agent:primary' ? ['agent:primary'] : ['agent:primary', target],
+        openTabs: [...new Set<TileId>(['agent:primary', owner, target])],
         visibleLayout: [[target]],
         focusedTile: target,
         activeAgentTile: agentTileFor(target),

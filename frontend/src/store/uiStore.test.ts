@@ -203,6 +203,34 @@ describe('toggleView', () => {
     expect(state().visibleLayout).toEqual([['agent:primary']]);
     expect(state().openTabs).toEqual(['agent:primary']);
   });
+
+  it("returns a split pane's view to that pane's conversation on mobile", () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
+    state().openSideQuestion('c2', 'c1');
+    state().toggleView('diff', true, 'agent:split-1');
+    expect(state().visibleLayout).toEqual([['diff:split-1']]);
+
+    state().toggleView('diff', true, 'agent:split-1');
+    expect(state().visibleLayout).toEqual([['agent:split-1']]);
+    expect(state().activeAgentTile).toBe('agent:split-1');
+
+    state().toggleView('editor', true, 'agent:split-1');
+    state().activateTab('agent:split-1');
+    expect(state().visibleLayout).toEqual([['agent:split-1']]);
+  });
+
+  it('turns off the view a mobile viewport paints from a wider layout', () => {
+    useUIStore.setState({
+      openTabs: ['agent:primary', 'diff'],
+      visibleLayout: [['agent:primary', 'diff']],
+      focusedTile: 'diff',
+    });
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
+
+    state().toggleView('diff', true, 'agent:primary');
+
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+  });
 });
 
 describe('loadWorkspaceForChat', () => {
