@@ -65,16 +65,16 @@ class FakeEventSource {
   readyState = 1;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  private listener: ((event: Event) => void) | undefined;
+  private listeners = new Map<string, (event: Event) => void>();
 
-  addEventListener(_name: string, listener: (event: Event) => void) {
-    this.listener = listener;
+  addEventListener(name: string, listener: (event: Event) => void) {
+    this.listeners.set(name, listener);
   }
 
   close() {}
 
   emit(data: string) {
-    this.listener?.({ data } as MessageEvent);
+    this.listeners.get('chat_event')?.({ data } as MessageEvent);
   }
 
   reconnect() {

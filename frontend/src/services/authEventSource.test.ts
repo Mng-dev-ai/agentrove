@@ -17,7 +17,10 @@ function stubClient(...responses: Response[]) {
   const signals: AbortSignal[] = [];
   const openStream = vi.fn(async (_endpoint: string, signal: AbortSignal) => {
     signals.push(signal);
-    return responses.shift() ?? streamResponse([], true);
+    const response = responses.shift() ?? streamResponse([], true);
+    // Like fetch, aborting the signal errors the body.
+    const body = response.body?.pipeThrough(new TransformStream(), { signal });
+    return new Response(body, { status: response.status, headers: response.headers });
   });
   return { client: { openStream }, openStream, signals };
 }
@@ -152,15 +155,35 @@ describe('AuthEventSource', () => {
 
     await vi.advanceTimersByTimeAsync(45_000);
     expect(received).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(15_000);
-    await until(() => source.readyState === AuthEventSource.OPEN);
+    await vi.advanceTimersByTimeAsync(16_000);
 
     expect(received).toHaveLength(1);
     expect(onerror).not.toHaveBeenCalled();
+    expect(source.readyState).toBe(AuthEventSource.OPEN);
     expect(openStream).toHaveBeenCalledTimes(2);
     expect(signals[0].aborted).toBe(true);
     expect(signals[1]).not.toBe(signals[0]);
     expect(signals[1].aborted).toBe(false);
+    source.close();
+  });
+
+  it('replaces a connect that never returns headers', async () => {
+    const openStream = vi.fn(
+      (_endpoint: string, signal: AbortSignal) =>
+        new Promise<Response>((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        ),
+    );
+    const source = new AuthEventSource({ openStream }, '/events');
+    const onerror = vi.fn();
+    source.onerror = onerror;
+    const received = collect(source, 'stall');
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(received).toHaveLength(1);
+    expect(onerror).not.toHaveBeenCalled();
+    expect(openStream).toHaveBeenCalledTimes(2);
     source.close();
   });
 
