@@ -3,6 +3,9 @@ import type { apiClient } from '@/lib/api';
 type StreamClient = Pick<typeof apiClient, 'openStream'>;
 
 const DEFAULT_RECONNECT_DELAY_MS = 3000;
+// A half-open socket fires no error; silence past 3 server pings means dead.
+const STALL_CHECK_INTERVAL_MS = 15_000;
+const STALL_TIMEOUT_MS = 45_000;
 const LINE_BREAK = /\r\n|\r|\n/;
 
 export class AuthEventSource extends EventTarget {
@@ -11,15 +14,19 @@ export class AuthEventSource extends EventTarget {
   static readonly CLOSED = 2;
 
   readyState: number = AuthEventSource.CONNECTING;
-  lastActivityAt = Date.now();
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
 
   private readonly client: StreamClient;
   private readonly endpoint: string;
-  private readonly controller = new AbortController();
+  // Null while waiting on the reconnect delay or once closed.
+  private attempt: AbortController | null = null;
+  private lastActivityAt = Date.now();
   private reconnectDelayMs = DEFAULT_RECONNECT_DELAY_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly watchdog = setInterval(() => {
+    if (this.stalled) this.restart();
+  }, STALL_CHECK_INTERVAL_MS);
 
   constructor(client: StreamClient, endpoint: string) {
     super();
@@ -30,24 +37,42 @@ export class AuthEventSource extends EventTarget {
     void this.connect();
   }
 
+  get stalled(): boolean {
+    return this.attempt !== null && Date.now() - this.lastActivityAt > STALL_TIMEOUT_MS;
+  }
+
   close(): void {
     this.readyState = AuthEventSource.CLOSED;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.controller.abort();
+    clearInterval(this.watchdog);
+    this.attempt?.abort();
+    this.attempt = null;
+  }
+
+  private restart(): void {
+    this.dispatchEvent(new Event('stall'));
+    if (this.readyState === AuthEventSource.CLOSED) return;
+    this.attempt?.abort();
+    this.readyState = AuthEventSource.CONNECTING;
+    void this.connect();
   }
 
   private async connect(): Promise<void> {
+    const attempt = new AbortController();
+    const { signal } = attempt;
+    this.attempt = attempt;
+    this.lastActivityAt = Date.now();
     let response: Response;
     try {
-      response = await this.client.openStream(this.endpoint, this.controller.signal);
+      response = await this.client.openStream(this.endpoint, signal);
     } catch {
-      this.reconnect();
+      if (!signal.aborted) this.reconnect();
       return;
     }
-    if (this.readyState === AuthEventSource.CLOSED) return;
+    if (signal.aborted) return;
 
     const contentType = response.headers.get('Content-Type') ?? '';
     if (!response.ok || !response.body || !contentType.startsWith('text/event-stream')) {
@@ -58,12 +83,13 @@ export class AuthEventSource extends EventTarget {
     this.readyState = AuthEventSource.OPEN;
     this.lastActivityAt = Date.now();
     this.dispatchEvent(new Event('open'));
-    await this.read(response.body).catch(() => undefined);
-    this.reconnect();
+    await this.read(response.body, signal).catch(() => undefined);
+    if (!signal.aborted) this.reconnect();
   }
 
   private reconnect(): void {
     if (this.readyState === AuthEventSource.CLOSED) return;
+    this.attempt = null;
     this.readyState = AuthEventSource.CONNECTING;
     this.dispatchEvent(new Event('error'));
     if (this.readyState === AuthEventSource.CLOSED) return;
@@ -79,7 +105,7 @@ export class AuthEventSource extends EventTarget {
     this.dispatchEvent(new Event('error'));
   }
 
-  private async read(body: ReadableStream<Uint8Array>): Promise<void> {
+  private async read(body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -98,7 +124,7 @@ export class AuthEventSource extends EventTarget {
         buffer = buffer.slice(match.index + match[0].length);
 
         if (line === '') {
-          if (this.readyState === AuthEventSource.CLOSED) return;
+          if (signal.aborted) return;
           if (data) {
             this.dispatchEvent(
               new MessageEvent(eventType || 'message', { data: data.slice(0, -1) }),

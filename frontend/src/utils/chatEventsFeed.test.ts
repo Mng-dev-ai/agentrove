@@ -8,7 +8,7 @@ vi.mock('@/utils/logger', () => ({ logger: { error: vi.fn() } }));
 class FakeEventSource {
   static readonly CLOSED = 2;
   readyState = 1;
-  lastActivityAt = Date.now();
+  stalled = false;
   closed = false;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -22,7 +22,7 @@ class FakeEventSource {
     this.closed = true;
   }
 
-  emit(name: string, data: string) {
+  emit(name: string, data?: string) {
     this.listeners.get(name)?.({ data } as MessageEvent);
   }
 
@@ -33,7 +33,6 @@ class FakeEventSource {
 }
 
 const REOPEN_DELAY_MS = 15_000;
-const STALL_TIMEOUT_MS = 45_000;
 
 let sources: FakeEventSource[];
 let unsubscribes: (() => void)[];
@@ -193,7 +192,6 @@ describe('subscribeChatEventsFeed', () => {
 
     for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += REOPEN_DELAY_MS) {
       await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
-      sources[0].lastActivityAt = Date.now();
       setVisibility('hidden');
       setVisibility('visible');
     }
@@ -207,7 +205,7 @@ describe('subscribeChatEventsFeed', () => {
     await vi.advanceTimersByTimeAsync(0);
     sources[0].onopen?.();
 
-    await vi.advanceTimersByTimeAsync(STALL_TIMEOUT_MS + REOPEN_DELAY_MS);
+    sources[0].stalled = true;
     setVisibility('visible');
     setVisibility('visible');
     expect(sources[0].closed).toBe(true);
@@ -223,6 +221,18 @@ describe('subscribeChatEventsFeed', () => {
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2);
     sources[1].onopen?.();
     expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it('resyncs when a visible feed reconnects natively after a stall', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].onopen?.();
+
+    sources[0].emit('stall');
+    sources[0].onopen?.();
+
+    expect(createSource).toHaveBeenCalledTimes(1);
     expect(onResync).toHaveBeenCalledTimes(1);
   });
 

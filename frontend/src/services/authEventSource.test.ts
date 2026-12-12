@@ -37,7 +37,9 @@ async function until(condition: () => boolean) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
 });
 
 afterEach(() => {
@@ -119,26 +121,61 @@ describe('AuthEventSource', () => {
 
   it('counts comment pings as activity without dispatching events', async () => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    const { client } = stubClient(
+    const { client, openStream } = stubClient(
       new Response(new ReadableStream<Uint8Array>({ start: (controller) => (body = controller) }), {
         headers: { 'Content-Type': 'text/event-stream' },
       }),
     );
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const source = new AuthEventSource(client, '/events');
-    const received = collect(source, 'message', 'ping');
+    const received = collect(source, 'message', 'ping', 'stall');
     await until(() => source.readyState === AuthEventSource.OPEN);
-    expect(source.lastActivityAt).toBe(1_000);
 
-    for (const at of [16_000, 31_000]) {
-      now.mockReturnValue(at);
+    for (let elapsed = 0; elapsed < 120_000; elapsed += 15_000) {
+      await vi.advanceTimersByTimeAsync(15_000);
       body.enqueue(encoder.encode(': ping - 2026-12-12 00:00:00\r\n\r\n'));
       await vi.advanceTimersByTimeAsync(0);
-      expect(source.lastActivityAt).toBe(at);
     }
 
     expect(received).toEqual([]);
+    expect(source.stalled).toBe(false);
+    expect(openStream).toHaveBeenCalledTimes(1);
     source.close();
-    now.mockRestore();
+  });
+
+  it('replaces a silent connection without an error or reconnect delay', async () => {
+    const { client, openStream, signals } = stubClient();
+    const source = new AuthEventSource(client, '/events');
+    const onerror = vi.fn();
+    source.onerror = onerror;
+    const received = collect(source, 'stall');
+    await until(() => source.readyState === AuthEventSource.OPEN);
+
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(received).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await until(() => source.readyState === AuthEventSource.OPEN);
+
+    expect(received).toHaveLength(1);
+    expect(onerror).not.toHaveBeenCalled();
+    expect(openStream).toHaveBeenCalledTimes(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1]).not.toBe(signals[0]);
+    expect(signals[1].aborted).toBe(false);
+    source.close();
+  });
+
+  it('stops all timers and stall checks on close', async () => {
+    const { client, openStream, signals } = stubClient();
+    const source = new AuthEventSource(client, '/events');
+    const received = collect(source, 'stall');
+    await until(() => source.readyState === AuthEventSource.OPEN);
+
+    source.close();
+    await vi.advanceTimersByTimeAsync(300_000);
+
+    expect(signals[0].aborted).toBe(true);
+    expect(openStream).toHaveBeenCalledTimes(1);
+    expect(received).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

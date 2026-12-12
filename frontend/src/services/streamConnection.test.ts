@@ -14,6 +14,7 @@ const { FakeEventSource } = vi.hoisted(() => {
     onerror: (() => void) | null = null;
     closed = false;
     readyState = 1;
+    stalled = false;
     private listeners = new Map<string, (event: Event) => void>();
 
     constructor(
@@ -165,19 +166,18 @@ describe('streamConnection', () => {
     expect(handlers.onConnectionFailure).toHaveBeenCalledWith(['c1']);
   });
 
-  it('reopens a silent half-open feed but keeps one that receives pings', async () => {
+  it('reopens a stalled feed at once with fresh cursors', async () => {
+    chatStorage.setEventId('c1', '5');
     startStream('c1');
     await settle();
 
-    for (let i = 0; i < 4; i++) {
-      await vi.advanceTimersByTimeAsync(15000);
-      latest().emit('ping');
-    }
-    expect(sources()).toHaveLength(1);
+    chatStorage.setEventId('c1', '9');
+    latest().emit('stall');
+    await settle();
 
-    await vi.advanceTimersByTimeAsync(60000);
     expect(sources()).toHaveLength(2);
     expect(sources()[0].closed).toBe(true);
+    expect(latest().cursors).toEqual({ c1: 9 });
   });
 
   it('pauses offline without failing chats and resumes online with the stored cursor', async () => {
@@ -210,14 +210,12 @@ describe('streamConnection', () => {
     startStream('c1');
     await settle();
 
-    latest().emit('ping');
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(100);
     expect(sources()).toHaveLength(1);
     expect(latest().closed).toBe(false);
 
-    await vi.advanceTimersByTimeAsync(45001);
-    expect(sources()).toHaveLength(1);
+    latest().stalled = true;
     document.dispatchEvent(new Event('visibilitychange'));
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(100);
