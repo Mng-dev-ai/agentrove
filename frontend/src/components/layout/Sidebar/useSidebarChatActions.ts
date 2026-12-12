@@ -182,6 +182,7 @@ export function useSidebarChatActions({
       }
       if (chatToDelete === selectedChatId || chatToDelete === selectedChatParentId) {
         navigate('/');
+        if (isMobile) uiState.setSidebarOpen(false);
       }
       // Release any pending File blobs held for this chat.
       useChatStore.getState().clearAttachedFilesForChat(chatToDelete);
@@ -190,7 +191,7 @@ export function useSidebarChatActions({
     } finally {
       setChatToDelete(null);
     }
-  }, [chatToDelete, deleteChat, selectedChatId, selectedChatParentId, navigate]);
+  }, [chatToDelete, deleteChat, selectedChatId, selectedChatParentId, navigate, isMobile]);
 
   const handleDropdownClick = useCallback((e: React.MouseEvent<HTMLButtonElement>, chat: Chat) => {
     e.stopPropagation();
@@ -273,11 +274,12 @@ export function useSidebarChatActions({
       try {
         const fork = await forkChat.mutateAsync(chat.id);
         navigate(`/chat/${fork.id}`);
+        if (isMobile) useUIStore.getState().setSidebarOpen(false);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Failed to fork chat');
       }
     },
-    [forkChat, navigate, setDropdown],
+    [forkChat, navigate, setDropdown, isMobile],
   );
 
   const handleConvertToThread = useCallback(

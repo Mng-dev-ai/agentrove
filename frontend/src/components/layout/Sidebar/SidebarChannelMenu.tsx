@@ -17,9 +17,10 @@ import { SidebarMenu, SidebarMenuItem } from './SidebarMenu';
 
 interface SidebarChannelMenuProps {
   selectedChannelId: string | null;
+  isMobile: boolean;
 }
 
-export function SidebarChannelMenu({ selectedChannelId }: SidebarChannelMenuProps) {
+export function SidebarChannelMenu({ selectedChannelId, isMobile }: SidebarChannelMenuProps) {
   const navigate = useNavigate();
   const menu = useUIStore((state) => state.channelMenu);
   const setMenu = useUIStore((state) => state.setChannelMenu);
@@ -57,7 +58,10 @@ export function SidebarChannelMenu({ selectedChannelId }: SidebarChannelMenuProp
         'Channel deleted successfully',
         'Failed to delete channel',
       );
-      if (id === selectedChannelId) navigate('/');
+      if (id === selectedChannelId) {
+        navigate('/');
+        if (isMobile) useUIStore.getState().setSidebarOpen(false);
+      }
     } catch {
       // toast already shown by mutateWithToast
     } finally {

@@ -226,6 +226,48 @@ describe('loadWorkspaceForChat', () => {
   });
 });
 
+describe.each([390, 844])('showConversation at %ipx', (width) => {
+  const agentOnly = {
+    openTabs: ['agent:primary'],
+    visibleLayout: [['agent:primary']],
+    focusedTile: 'agent:primary',
+    activeAgentTile: 'agent:primary',
+    mobileSessionPanelOpen: false,
+  };
+
+  beforeEach(() => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width);
+  });
+
+  it('shows the conversation of the current thread', () => {
+    state().loadWorkspace('c1');
+    useUIStore.setState({
+      openTabs: ['agent:primary', 'diff'],
+      visibleLayout: [['diff']],
+      focusedTile: 'diff',
+      activeAgentTile: 'agent:primary',
+      mobileSessionPanelOpen: true,
+    });
+
+    state().showConversation('c1');
+
+    expect(state()).toMatchObject(agentOnly);
+  });
+
+  it('restores the conversation when another thread is loaded next', () => {
+    state().loadWorkspace('c1');
+    useUIStore.setState({
+      layoutsByChat: { c2: { openTabs: ['agent:primary', 'diff'], visibleLayout: [['diff']] } },
+    });
+
+    state().showConversation('c2');
+    state().loadWorkspace('c2');
+
+    expect(state().openTabs).toEqual(['agent:primary']);
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+  });
+});
+
 describe('cleanupChats', () => {
   it('drops the chat tab, saved layout, and clears the live pointer when it is current', () => {
     state().loadWorkspaceForChat('c1');

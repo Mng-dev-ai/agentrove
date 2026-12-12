@@ -142,6 +142,7 @@ export function useSidebarWorkspaceActions({
       );
       if ((selectedChatId || selectedChannelId) && selectedChatWorkspaceId === id) {
         navigate('/');
+        if (isMobile) useUIStore.getState().setSidebarOpen(false);
       }
     } catch {
       // toast already shown by mutateWithToast
@@ -155,6 +156,7 @@ export function useSidebarWorkspaceActions({
     selectedChannelId,
     selectedChatWorkspaceId,
     navigate,
+    isMobile,
   ]);
 
   return {

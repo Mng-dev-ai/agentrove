@@ -144,6 +144,8 @@ export interface SplitViewActions {
   loadWorkspaceForChat: (chatId: string) => void;
   // Stash outgoing + restore incoming tabs for a chat or channel id.
   loadWorkspace: (workspaceId: string) => void;
+  // Show only the conversation of a chat or channel id, now or when it next loads.
+  showConversation: (workspaceId: string) => void;
   // Persist current tabs (leaving the chat page).
   stashWorkspace: () => void;
   openChatInSplit: (chatId: string) => void;

@@ -93,8 +93,16 @@ function AppContent() {
   }, [user, hasToken, isAuthenticated]);
 
   useMountEffect(() => {
-    const chatId = matchPath('/chat/:chatId', window.location.pathname)?.params.chatId;
-    if (isSessionAuthenticated && chatId) prefetchChatOpen(queryClient, chatId);
+    if (!isSessionAuthenticated) return;
+    // Desktop preloads before auth hydration, in App's mount effect.
+    if (!isDesktopApp()) preloadStartupRoutes();
+    const { pathname } = window.location;
+    const chatId = matchPath('/chat/:chatId', pathname)?.params.chatId;
+    const lastThread = useUIStore.getState().lastThread;
+    if (chatId) prefetchChatOpen(queryClient, chatId);
+    else if (pathname === '/' && lastThread?.kind === 'chat') {
+      prefetchChatOpen(queryClient, lastThread.id);
+    }
   });
 
   useLocalStreamRestoration({ enabled: isSessionAuthenticated });

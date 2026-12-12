@@ -492,7 +492,10 @@ export function Sidebar({
         <div className={styles.footer}>
           <UserProfileMenu
             displayName={userDisplayName}
-            onOpenSettings={() => navigate('/settings')}
+            onOpenSettings={() => {
+              navigate('/settings');
+              if (isMobile) useUIStore.getState().setSidebarOpen(false);
+            }}
             onSignOut={() => logoutMutation.mutate()}
           />
         </div>
@@ -505,7 +508,7 @@ export function Sidebar({
         workspaces={workspaces}
         machineWorkspaces={machineWorkspaces}
       />
-      <SidebarChannelMenu selectedChannelId={selectedChannelId} />
+      <SidebarChannelMenu selectedChannelId={selectedChannelId} isMobile={isMobile} />
     </>
   );
 }

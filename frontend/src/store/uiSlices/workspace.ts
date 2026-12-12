@@ -480,6 +480,26 @@ export const createWorkspaceSlice: StateCreator<
     });
   },
 
+  showConversation: (workspaceId) => {
+    const state = get();
+    if (state.currentWorkspaceChatId !== workspaceId) {
+      const agentOnly: WorkspaceLayout = {
+        openTabs: ['agent:primary'],
+        visibleLayout: [['agent:primary']],
+      };
+      set({ layoutsByChat: { ...state.layoutsByChat, [workspaceId]: agentOnly } });
+      return;
+    }
+    set({
+      // Split chats stay open as background tabs, as activateTab leaves them.
+      openTabs: ['agent:primary', ...state.openTabs.filter(isSplitTile)],
+      visibleLayout: [['agent:primary']],
+      focusedTile: 'agent:primary',
+      activeAgentTile: 'agent:primary',
+      mobileSessionPanelOpen: false,
+    });
+  },
+
   stashWorkspace: () => {
     const state = get();
     if (!state.currentWorkspaceChatId) return;
