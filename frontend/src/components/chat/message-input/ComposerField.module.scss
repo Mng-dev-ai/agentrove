@@ -78,6 +78,7 @@
 // Same typography and inline inset as the single-row text, kept zero-height and hidden
 .probe {
   @include type.type-default;
+  @include type.type-touch-field;
   grid-area: text;
   height: 0;
   overflow: hidden;

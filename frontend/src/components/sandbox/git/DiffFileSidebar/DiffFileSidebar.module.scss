@@ -74,6 +74,7 @@
 
 .filter-input {
   @include type.type-mono-meta;
+  @include type.type-touch-field;
   min-width: 0;
   flex: 1;
   background: transparent;

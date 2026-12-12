@@ -71,6 +71,14 @@ async function expectInsetAppliedOnce(page: Page, textbox: Locator): Promise<voi
   ).toBeLessThanOrEqual(1);
 }
 
+// iOS Safari zooms the page into a focused text field whose font-size is under 16px
+async function expectNoFocusZoom(page: Page, textbox: Locator): Promise<void> {
+  const touch = await page.evaluate(() => matchMedia('(hover: none)').matches);
+  expect(touch, '(hover: none)').toBe(true);
+  const fontSize = await textbox.evaluate((input) => parseFloat(getComputedStyle(input).fontSize));
+  expect(fontSize, 'composer font-size').toBeGreaterThanOrEqual(16);
+}
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const scrollWidth = await page.evaluate(() => document.scrollingElement!.scrollWidth);
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
@@ -96,6 +104,7 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   const chatComposer = page.locator('form', { has: chatInput });
   await expect(chatComposer.getByRole('button', { name: 'Branch' })).toBeVisible();
   await expectInsetAppliedOnce(page, chatInput);
+  await expectNoFocusZoom(page, chatInput);
   await expectNoHorizontalOverflow(page);
 
   const drawer = page.locator('aside[aria-label="Chat history"]');
@@ -115,5 +124,6 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expect(channelInput).toBeVisible();
 
   await expectInsetAppliedOnce(page, channelInput);
+  await expectNoFocusZoom(page, channelInput);
   await expectNoHorizontalOverflow(page);
 });

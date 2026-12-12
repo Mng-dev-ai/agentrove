@@ -9,6 +9,7 @@
 //   type-page-title 22px — page headings (old text-xl font-semibold)
 
 @use 'sass:math';
+@use 'responsive';
 
 $type-meta-size: 0.6875rem;
 $type-meta-line-height: 0.9625rem;
@@ -73,6 +74,14 @@ $type-meta-tight-line-height: math.div($type-meta-size * 4, 3);
 
 @mixin type-page-title($weight: 600) {
   @include type($type-page-title-size, $type-page-title-line-height, $weight);
+}
+
+// Text fields on touch: iOS Safari zooms the page into a focused field under 16px
+@mixin type-touch-field {
+  @include responsive.media('touch') {
+    font-size: 1rem;
+    line-height: $type-body-line-height;
+  }
 }
 
 // Panel/sidebar section headers: 11px uppercase wide-tracked quaternary

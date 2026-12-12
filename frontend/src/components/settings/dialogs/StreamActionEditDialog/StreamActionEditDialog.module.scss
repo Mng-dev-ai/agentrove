@@ -27,6 +27,7 @@
 
 .input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-8);
 }
 
@@ -48,6 +49,7 @@
 
 .command-textarea {
   @include type.type-mono;
+  @include type.type-touch-field;
   // TODO(refactor): off-scale fixed min-height (was min-h-[120px]) — no space token matches
   min-height: 120px;
 }

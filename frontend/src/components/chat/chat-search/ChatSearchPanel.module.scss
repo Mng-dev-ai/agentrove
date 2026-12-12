@@ -38,6 +38,7 @@
 
 .search-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-7);
   width: 100%;
   border: none;

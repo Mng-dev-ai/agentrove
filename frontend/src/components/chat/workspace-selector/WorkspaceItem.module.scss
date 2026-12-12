@@ -151,6 +151,7 @@
 
 .branch-search-input {
   @include type.type-meta;
+  @include type.type-touch-field;
   width: 100%;
   background: transparent;
   color: var(--theme-text-primary);

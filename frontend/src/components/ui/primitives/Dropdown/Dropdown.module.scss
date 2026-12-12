@@ -220,6 +220,7 @@
 
 .search-underline-input {
   @include type.type-meta;
+  @include type.type-touch-field;
   height: var(--space-6);
   width: 100%;
   border: none;

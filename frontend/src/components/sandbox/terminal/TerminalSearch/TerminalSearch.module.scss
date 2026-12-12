@@ -29,6 +29,7 @@
 
 .find-input {
   @include type.type-default;
+  @include type.type-touch-field;
   height: var(--space-6);
   width: var(--space-44);
   border: none;

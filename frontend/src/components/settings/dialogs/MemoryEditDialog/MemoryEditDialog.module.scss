@@ -22,6 +22,7 @@
 
 .input {
   @include type.type-default;
+  @include type.type-touch-field;
 }
 
 .row {
@@ -32,6 +33,7 @@
 
 .content-textarea {
   @include type.type-mono;
+  @include type.type-touch-field;
 }
 
 .pinned-row {
