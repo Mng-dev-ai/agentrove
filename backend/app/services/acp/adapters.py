@@ -663,6 +663,26 @@ class GrokAgentAdapter(AgentAdapter):
                 )
         return str(name), raw_input
 
+    def extract_tool_result(self, tc: ToolCallProgress) -> Any:
+        # CLI wire-encoding quirks are normalized here, not in the frontend
+        # cards; their decoders remain only for stored history and older backends.
+        result = super().extract_tool_result(tc)
+        if not isinstance(result, dict):
+            return result
+        if result.get("type") == "GrepSearch":
+            decoded = {
+                key: bytes(value).decode("utf-8", errors="replace")
+                for key in ("stdout", "stderr")
+                if isinstance(value := result.get(key), list)
+                and all(isinstance(byte, int) for byte in value)
+            }
+            return {**result, **decoded}
+        if result.get("type") == "ListDir":
+            content = result.get("Content")
+            if isinstance(content, dict) and isinstance(content.get("content"), str):
+                return {**result, "Content": content["content"]}
+        return result
+
     def extract_tool_error(self, tc: ToolCallProgress) -> str:
         # Failed updates carry a variant-tag dict in raw_output (e.g.
         # {"type": "FileNotFound"}); the readable message is in the content
