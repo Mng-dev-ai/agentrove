@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import base64
-import io
 import logging
+import tempfile
 import zipfile
-from typing import Any
+from typing import IO, Any
 
 from app.core.config import get_settings
 from app.models.types import CustomEnvVarDict
@@ -160,32 +161,33 @@ class SandboxService:
         except Exception as e:
             raise SandboxException(f"Failed to read file {file_path}: {str(e)}")
 
-    async def generate_zip_download(self, sandbox_id: str) -> bytes:
+    async def generate_zip_download(self, sandbox_id: str) -> IO[bytes]:
         metadata_items = await self.provider.list_files(sandbox_id)
 
-        zip_buffer = io.BytesIO()
+        archive = tempfile.TemporaryFile()
+        try:
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
+                for item in metadata_items:
+                    if item.type == "file":
+                        file_path = item.path
 
-        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-            for item in metadata_items:
-                if item.type == "file":
-                    file_path = item.path
-
-                    try:
-                        content = await self.provider.read_file(sandbox_id, file_path)
-
-                        if content.is_binary:
-                            zip_file.writestr(
-                                file_path, base64.b64decode(content.content)
+                        try:
+                            content = await self.provider.read_file(
+                                sandbox_id, file_path
                             )
-                        else:
-                            zip_file.writestr(
-                                file_path, content.content.encode("utf-8")
-                            )
-                    except Exception as e:
-                        logger.warning(
-                            "Failed to write file %s to zip: %s", file_path, e
-                        )
-                        continue
 
-        zip_buffer.seek(0)
-        return zip_buffer.read()
+                            if content.is_binary:
+                                data = base64.b64decode(content.content)
+                            else:
+                                data = content.content.encode("utf-8")
+                            await asyncio.to_thread(zip_file.writestr, file_path, data)
+                        except Exception as e:
+                            logger.warning(
+                                "Failed to write file %s to zip: %s", file_path, e
+                            )
+                            continue
+            archive.seek(0)
+        except BaseException:
+            archive.close()
+            raise
+        return archive

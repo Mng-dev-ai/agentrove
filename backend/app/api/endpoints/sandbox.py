@@ -1,6 +1,10 @@
-from typing import Literal
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from typing import IO, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 
 from app.core.deps import (
     get_git_service,
@@ -36,6 +40,7 @@ from app.services.sandbox import SandboxService
 from app.services.search import SearchService
 from app.utils.sandbox import normalize_relative_path
 
+ZIP_STREAM_CHUNK_BYTES = 1024 * 1024
 
 router = APIRouter()
 
@@ -105,18 +110,27 @@ async def update_file_in_sandbox(
         )
 
 
+async def _stream_and_close(archive: IO[bytes]) -> AsyncIterator[bytes]:
+    try:
+        while chunk := await asyncio.to_thread(archive.read, ZIP_STREAM_CHUNK_BYTES):
+            yield chunk
+    finally:
+        archive.close()
+
+
 @router.get("/{sandbox_id}/download-zip")
 async def download_sandbox_files(
     sandbox_id: str = Depends(validate_sandbox_ownership),
     sandbox_service: SandboxService = Depends(get_sandbox_service),
-) -> Response:
+) -> StreamingResponse:
     try:
-        zip_bytes = await sandbox_service.generate_zip_download(sandbox_id)
-        return Response(
-            content=zip_bytes,
+        archive = await sandbox_service.generate_zip_download(sandbox_id)
+        return StreamingResponse(
+            _stream_and_close(archive),
             media_type="application/zip",
             headers={
-                "Content-Disposition": f'attachment; filename="sandbox_{sandbox_id}.zip"'
+                "Content-Disposition": f'attachment; filename="sandbox_{sandbox_id}.zip"',
+                "Content-Length": str(os.fstat(archive.fileno()).st_size),
             },
         )
     except SandboxException as e:
