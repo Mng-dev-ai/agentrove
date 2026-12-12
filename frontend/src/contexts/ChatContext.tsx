@@ -39,10 +39,12 @@ export function ChatProvider({
   const resolvedBuiltinSlashCommands = builtinSlashCommands ?? EMPTY_BUILTIN_COMMANDS;
   const resolvedPersonas = personas ?? EMPTY_PERSONAS;
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const { data: workspaces = EMPTY_WORKSPACES, isSuccess: workspacesLoaded } = useWorkspacesQuery({
+  const { data: workspacesData } = useWorkspacesQuery({
     machineId: useChatMachineId(chatId),
     enabled: isAuthenticated,
   });
+  const workspaces = workspacesData ?? EMPTY_WORKSPACES;
+  const workspacesLoaded = workspacesData !== undefined;
 
   const value = useMemo(
     () => ({

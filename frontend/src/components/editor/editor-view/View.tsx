@@ -10,7 +10,7 @@ import { useEditorTheme } from '@/hooks/useEditorTheme';
 import { attachEditorNavigationContext, setupEditorNavigation } from '@/lib/editorNavigation';
 import type { EditorNavigationContext } from '@/lib/editorNavigation';
 import { attachAddSelectionToChat, attachAskAboutSelection } from '@/lib/editorChatActions';
-import type { EditorCodeSelection, ForeignFileTarget } from '@/store/uiStore';
+import type { EditorCodeSelection, ReadOnlyFileTarget } from '@/store/uiStore';
 import { useEditorDrafts } from '@/hooks/useEditorDrafts';
 import type { FileStructure } from '@/types/file-system.types';
 import { detectLanguage, findFileInStructure, getFileName } from '@/utils/file';
@@ -61,8 +61,7 @@ function defaultViewMode(file: FileStructure | null): ViewMode {
 
 export interface ViewProps {
   selectedFile: FileStructure | null;
-  foreignFile?: ForeignFileTarget | null;
-  outsideFile?: { path: string } | null;
+  readOnlyFile?: ReadOnlyFileTarget | null;
   fileStructure?: FileStructure[];
   sandboxId?: string;
   chatId: string | undefined;
@@ -78,8 +77,7 @@ export interface ViewProps {
 
 export const View = memo(function View({
   selectedFile: treeSelectedFile,
-  foreignFile = null,
-  outsideFile = null,
+  readOnlyFile = null,
   fileStructure = [],
   sandboxId,
   chatId,
@@ -92,7 +90,9 @@ export const View = memo(function View({
   onFileSelect,
   onCloseFile,
 }: ViewProps) {
-  const previewPath = (outsideFile ?? foreignFile)?.path;
+  const outsideFile = readOnlyFile?.kind === 'outside' ? readOnlyFile : null;
+  const foreignFile = readOnlyFile?.kind === 'foreign' ? readOnlyFile : null;
+  const previewPath = readOnlyFile?.path;
   const selectedFile = useMemo<FileStructure | null>(
     () => (previewPath ? { path: previewPath, type: 'file', content: '' } : treeSelectedFile),
     [previewPath, treeSelectedFile],
@@ -153,10 +153,16 @@ export const View = memo(function View({
     const previous = lastOutsideFileRef.current;
     lastOutsideFileRef.current = outsideFile;
     // Each claim is a new object: re-clicking the open file's link reloads it.
-    if (outsideFile && previous && previous !== outsideFile && previous.path === outsideFile.path) {
+    if (
+      outsideFilesSupport === 'supported' &&
+      outsideFile &&
+      previous &&
+      previous !== outsideFile &&
+      previous.path === outsideFile.path
+    ) {
       void refetchOutsideFile();
     }
-  }, [outsideFile, refetchOutsideFile]);
+  }, [outsideFile, outsideFilesSupport, refetchOutsideFile]);
   const {
     data: fileContentData,
     isLoading: queryIsLoading,
@@ -215,6 +221,11 @@ export const View = memo(function View({
           : 'Failed to load file content'
       : null);
   const loadError = source.isReadOnly ? error : null;
+  if (loadError) {
+    // The error replaces Content, so the next mount must re-trigger the jump effect.
+    editorRef.current = null;
+    if (mountedEditorPath !== null) setMountedEditorPath(null);
+  }
 
   const language = selectedFile ? detectLanguage(selectedFile.path) : 'javascript';
   const displayHasUnsavedChanges = hasLoadedSelectedFile && hasUnsavedChanges;

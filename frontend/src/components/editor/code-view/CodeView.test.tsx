@@ -76,7 +76,7 @@ describe('CodeView outside-workspace files', () => {
   it('claims an outside target before the file tree has loaded', async () => {
     render(<CodeView {...codeViewProps({ files: [], selectedFile: null })} />);
     await claim(OUTSIDE);
-    expect(h.view?.outsideFile).toEqual({ path: OUTSIDE.path });
+    expect(h.view?.readOnlyFile).toEqual(OUTSIDE);
     expect(useUIStore.getState().pendingFileOpen).toBeNull();
   });
 
@@ -84,11 +84,9 @@ describe('CodeView outside-workspace files', () => {
     render(<CodeView {...codeViewProps()} />);
     await claim(OUTSIDE);
     await claim(FOREIGN);
-    expect(h.view?.outsideFile).toBeNull();
-    expect(h.view?.foreignFile).toEqual(FOREIGN);
+    expect(h.view?.readOnlyFile).toEqual(FOREIGN);
     await claim(OUTSIDE);
-    expect(h.view?.outsideFile).toEqual({ path: OUTSIDE.path });
-    expect(h.view?.foreignFile).toBeNull();
+    expect(h.view?.readOnlyFile).toEqual(OUTSIDE);
   });
 
   it('clears the tree selection and leaves when the previously selected file is clicked', async () => {
@@ -99,7 +97,7 @@ describe('CodeView outside-workspace files', () => {
     await act(async () => {
       h.sidebar?.onFileSelect(README);
     });
-    expect(h.view?.outsideFile).toBeNull();
+    expect(h.view?.readOnlyFile).toBeNull();
     expect(onFileSelect).toHaveBeenCalledWith(README);
   });
 
@@ -110,7 +108,7 @@ describe('CodeView outside-workspace files', () => {
     await act(async () => {
       h.sidebar?.readOnlyWorkspace?.onExit();
     });
-    expect(h.view?.outsideFile).toBeNull();
+    expect(h.view?.readOnlyFile).toBeNull();
     expect(h.sidebar?.readOnlyWorkspace).toBeUndefined();
   });
 });

@@ -31,10 +31,14 @@ export interface ForeignFileTarget {
   sandboxId: string;
 }
 
-export type FileOpenTarget =
-  | { kind: 'local'; path: string }
-  | ForeignFileTarget
-  | { kind: 'outside'; path: string };
+export interface OutsideFileTarget {
+  kind: 'outside';
+  path: string;
+}
+
+export type ReadOnlyFileTarget = ForeignFileTarget | OutsideFileTarget;
+
+export type FileOpenTarget = { kind: 'local'; path: string } | ReadOnlyFileTarget;
 
 interface PendingFileOpen {
   target: FileOpenTarget;

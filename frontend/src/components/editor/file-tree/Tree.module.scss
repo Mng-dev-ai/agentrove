@@ -5,10 +5,16 @@
   height: 100%;
 }
 
+.tree-empty-wrap {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
 .tree-empty {
   @include type.type-noselect;
   display: flex;
-  height: 100%;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;

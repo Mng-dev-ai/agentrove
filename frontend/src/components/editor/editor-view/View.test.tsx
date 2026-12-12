@@ -281,18 +281,18 @@ describe('View jump-to-line reveal', () => {
 describe('View outside-workspace file', () => {
   const NOTES = '/tmp/scratchpad/notes.md';
 
-  function outsideProps(outsideFile: { path: string }): ViewProps {
+  function outsideProps(): ViewProps {
     return {
       ...viewProps({ path: 'src/a.ts', type: 'file', content: '' }, null),
       chatId: 'chat-1',
-      outsideFile,
+      readOnlyFile: { kind: 'outside', path: NOTES },
     };
   }
 
-  async function renderOutside(outsideFile = { path: NOTES }) {
+  async function renderOutside() {
     let result!: ReturnType<typeof render>;
     await act(async () => {
-      result = render(<View {...outsideProps(outsideFile)} />);
+      result = render(<View {...outsideProps()} />);
     });
     return result;
   }
@@ -335,9 +335,13 @@ describe('View outside-workspace file', () => {
     async (support, message) => {
       h.outsideSupport = support;
       h.outsideQuery.data = { path: NOTES, content: '# Notes', is_binary: false };
-      await renderOutside();
+      const { rerender } = await renderOutside();
+      await act(async () => {
+        rerender(<View {...outsideProps()} />);
+      });
       expect(screen.getByText(message)).toBeTruthy();
       expect(h.outsideQuery.enabledCalls.every((enabled) => !enabled)).toBe(true);
+      expect(h.outsideQuery.refetch).not.toHaveBeenCalled();
       expectNoContent();
     },
   );
@@ -347,7 +351,7 @@ describe('View outside-workspace file', () => {
     const { rerender } = await renderOutside();
     expect(h.outsideQuery.refetch).not.toHaveBeenCalled();
     await act(async () => {
-      rerender(<View {...outsideProps({ path: NOTES })} />);
+      rerender(<View {...outsideProps()} />);
     });
     expect(h.outsideQuery.refetch).toHaveBeenCalledTimes(1);
   });
