@@ -9,6 +9,7 @@ import {
   usePinChannelMutation,
   useRenameChannelMutation,
 } from '@/hooks/queries/useChannelQueries';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useUIStore } from '@/store/uiStore';
 import type { Channel } from '@/types/channel.types';
@@ -17,10 +18,9 @@ import { SidebarMenu, SidebarMenuItem } from './SidebarMenu';
 
 interface SidebarChannelMenuProps {
   selectedChannelId: string | null;
-  isMobile: boolean;
 }
 
-export function SidebarChannelMenu({ selectedChannelId, isMobile }: SidebarChannelMenuProps) {
+export function SidebarChannelMenu({ selectedChannelId }: SidebarChannelMenuProps) {
   const navigate = useNavigate();
   const menu = useUIStore((state) => state.channelMenu);
   const setMenu = useUIStore((state) => state.setChannelMenu);
@@ -60,7 +60,7 @@ export function SidebarChannelMenu({ selectedChannelId, isMobile }: SidebarChann
       );
       if (id === selectedChannelId) {
         navigate('/');
-        if (isMobile) useUIStore.getState().setSidebarOpen(false);
+        if (isMobileViewport()) useUIStore.getState().setSidebarOpen(false);
       }
     } catch {
       // toast already shown by mutateWithToast

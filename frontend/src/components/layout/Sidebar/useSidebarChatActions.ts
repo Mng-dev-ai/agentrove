@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type RefObject } from 'react';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import type { NavigateFunction } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -182,7 +183,7 @@ export function useSidebarChatActions({
       }
       if (chatToDelete === selectedChatId || chatToDelete === selectedChatParentId) {
         navigate('/');
-        if (isMobile) uiState.setSidebarOpen(false);
+        if (isMobileViewport()) uiState.setSidebarOpen(false);
       }
       // Release any pending File blobs held for this chat.
       useChatStore.getState().clearAttachedFilesForChat(chatToDelete);
@@ -191,7 +192,7 @@ export function useSidebarChatActions({
     } finally {
       setChatToDelete(null);
     }
-  }, [chatToDelete, deleteChat, selectedChatId, selectedChatParentId, navigate, isMobile]);
+  }, [chatToDelete, deleteChat, selectedChatId, selectedChatParentId, navigate]);
 
   const handleDropdownClick = useCallback((e: React.MouseEvent<HTMLButtonElement>, chat: Chat) => {
     e.stopPropagation();
@@ -274,12 +275,12 @@ export function useSidebarChatActions({
       try {
         const fork = await forkChat.mutateAsync(chat.id);
         navigate(`/chat/${fork.id}`);
-        if (isMobile) useUIStore.getState().setSidebarOpen(false);
+        if (isMobileViewport()) useUIStore.getState().setSidebarOpen(false);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Failed to fork chat');
       }
     },
-    [forkChat, navigate, setDropdown, isMobile],
+    [forkChat, navigate, setDropdown],
   );
 
   const handleConvertToThread = useCallback(

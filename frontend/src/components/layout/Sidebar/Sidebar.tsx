@@ -508,7 +508,7 @@ export function Sidebar({
         workspaces={workspaces}
         machineWorkspaces={machineWorkspaces}
       />
-      <SidebarChannelMenu selectedChannelId={selectedChannelId} isMobile={isMobile} />
+      <SidebarChannelMenu selectedChannelId={selectedChannelId} />
     </>
   );
 }
