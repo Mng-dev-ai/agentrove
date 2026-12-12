@@ -5,7 +5,8 @@ Usage: sync_opencode_catalog.py [SNAPSHOT.json]
 
 Without a snapshot path the catalog is fetched from models.dev. Every
 hand-maintained exception lives in opencode_catalog_overrides.toml; the previous
-opencode.py is never read. Needs `ruff` on PATH (CI pins 0.15.0).
+opencode.py is never read. Needs `ruff` on PATH at the
+version pinned in backend/requirements-lint.txt.
 """
 
 import json
