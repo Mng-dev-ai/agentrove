@@ -65,6 +65,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          // Otherwise Rollup puts these helpers in a manual chunk it picks, and the entry preloads that chunk and its CSS.
+          'vite-helpers': ['\0vite/preload-helper.js', '\0commonjsHelpers.js'],
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'query-vendor': ['@tanstack/react-query'],
           monaco: ['monaco-editor', '@monaco-editor/react'],
