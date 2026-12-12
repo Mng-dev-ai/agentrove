@@ -383,7 +383,7 @@ async def test_workspace_resources_serve_the_visible_captured_commands(
 
     served = response.json()["builtin_slash_commands"]
     assert {kind: [c["value"] for c in served[kind.value]] for kind in AgentKind} == {
-        AgentKind.ANTIGRAVITY: ["/plan", "/usage"],
+        AgentKind.ANTIGRAVITY: ["/usage"],
         AgentKind.CLAUDE: [
             "/claude-api",
             "/auto-mode-setup",

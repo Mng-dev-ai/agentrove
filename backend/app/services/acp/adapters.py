@@ -744,12 +744,39 @@ class GrokAgentAdapter(AgentAdapter):
 
 
 class AntigravityAgentAdapter(AgentAdapter):
-    binary = "agy-acp-server"
+    # Full bypass is launch-baked; changes respawn via fingerprint.
+    binary = "antigravity"
+    cli_args = ("acp", "--process-per-session")
     model_id_namespace = "antigravity:"
-    session_modes = frozenset({"default", "auto_edit", "yolo"})
+    # UI labels; wire_mode_id maps them to the CLI's `default`, `accept-edits`,
+    # `auto` and `plan`. `yolo` has no wire mode (1.5.29 rejects it) and uses
+    # --dangerously-skip-permissions instead.
+    session_modes = frozenset({"default", "auto_edit", "auto", "plan", "yolo"})
     fallback_session_mode = "yolo"
+    WIRE_MODE_IDS = {"auto_edit": "accept-edits", "yolo": "default"}
+    # resume_session_id preserves context across the respawn.
+    respawns_on_mode_change = True
     default_thinking_mode = "high"
     image_read_path_key = "file_path"
+
+    def wire_mode_id(self, session_mode: str) -> str:
+        return self.WIRE_MODE_IDS.get(session_mode, session_mode)
+
+    def build_launch_config(
+        self,
+        *,
+        system_prompt: str | None,
+        system_prompt_is_full_replace: bool,
+        instructions_file_path: str | None = None,
+        permission_mode: str | None = None,
+    ) -> LaunchConfig:
+        cli_args = list(self.cli_args)
+        if (
+            permission_mode is not None
+            and self.map_session_mode(permission_mode) == "yolo"
+        ):
+            cli_args.append("--dangerously-skip-permissions")
+        return LaunchConfig(binary=self.binary, cli_args=cli_args)
 
     def normalize_tool_call(self, tc: Any) -> tuple[str, dict[str, Any] | None] | None:
         # MCP calls: field_meta.mcp {tool, server?}, raw_input {arguments, **arguments}.

@@ -1,5 +1,5 @@
 {
-  "antigravity": ["auto_edit", "default", "yolo"],
+  "antigravity": ["auto", "auto_edit", "default", "plan", "yolo"],
   "claude": ["acceptEdits", "bypassPermissions", "default", "plan"],
   "codex": ["auto", "full-access", "read-only"],
   "copilot": ["agent", "autopilot", "plan"],

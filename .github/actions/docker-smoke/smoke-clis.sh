@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for cli in claude claude-agent-acp codex-acp codex copilot opencode grok agy-acp-server; do
+for cli in claude claude-agent-acp codex-acp codex copilot opencode grok antigravity; do
   echo "== $cli ($(command -v "$cli"))"
   timeout 60 "$cli" --version </dev/null
 done

@@ -121,7 +121,7 @@ def last_tool(message: dict[str, Any], tool_id: str) -> dict[str, Any]:
         ("sonnet", "sonnet"),
         ("gpt-5.4", "gpt-5.4"),
         # Antigravity encodes the (default) effort tier in the model id.
-        ("antigravity:gemini-4-argon", "gemini-4-argon-high"),
+        ("antigravity:gemini-4-carbon", "gemini-4-carbon-high"),
         ("copilot:gpt-6-luna", "gpt-6-luna"),
         ("grok:grok-4.5", "grok-4.5"),
         ("opencode:opencode/gpt-5-nano", "opencode/gpt-5-nano"),
@@ -397,7 +397,7 @@ async def test_antigravity_mcp_tool_call_is_unwrapped(
     fake_agent: FakeAgentHandle,
 ) -> None:
     headers, workspace = auth_workspace
-    model_id = "antigravity:gemini-4-argon"
+    model_id = "antigravity:gemini-4-carbon"
     chat = await create_chat(client, headers, workspace, model_id=model_id)
 
     send_response = await send_message(
@@ -1007,11 +1007,26 @@ async def test_grok_auto_mode_requests_auto_review(
 
 
 @pytest.mark.parametrize(
-    "model_id,first_mode,second_mode,respawns",
+    "model_id,first_mode,second_mode,argv",
     [
-        # Grok bakes approval into its launch flags, so a mode change respawns.
-        ("grok:grok-4.5", "auto", "always-approve", True),
-        ("sonnet", "default", "acceptEdits", False),
+        # Grok and Antigravity bake approval into their launch flags, so a
+        # mode change respawns.
+        (
+            "grok:grok-4.5",
+            "auto",
+            "always-approve",
+            (["agent", "stdio"], ["agent", "--always-approve", "stdio"]),
+        ),
+        (
+            "antigravity:gemini-4-neon",
+            "auto_edit",
+            "yolo",
+            (
+                ["acp", "--process-per-session"],
+                ["acp", "--process-per-session", "--dangerously-skip-permissions"],
+            ),
+        ),
+        ("sonnet", "default", "acceptEdits", None),
     ],
 )
 async def test_permission_mode_change_respawns_only_launch_baked_agents(
@@ -1021,7 +1036,7 @@ async def test_permission_mode_change_respawns_only_launch_baked_agents(
     model_id: str,
     first_mode: str,
     second_mode: str,
-    respawns: bool,
+    argv: tuple[list[str], list[str]] | None,
 ) -> None:
     headers, workspace = auth_workspace
     chat = await create_chat(client, headers, workspace, model_id=model_id)
@@ -1045,14 +1060,13 @@ async def test_permission_mode_change_respawns_only_launch_baked_agents(
 
     first, second = fake_agent.main_turn_prompts()
     assert second["session_id"] == first["session_id"]
-    if not respawns:
+    if argv is None:
         assert second["pid"] == first["pid"]
         assert fake_agent.events_of("set_session_mode")[-1]["mode_id"] == second_mode
         return
     assert second["pid"] != first["pid"]
-    argv = {e["pid"]: e["argv"] for e in fake_agent.events_of("initialize")}
-    assert argv[first["pid"]] == ["agent", "stdio"]
-    assert argv[second["pid"]] == ["agent", "--always-approve", "stdio"]
+    argv_by_pid = {e["pid"]: e["argv"] for e in fake_agent.events_of("initialize")}
+    assert (argv_by_pid[first["pid"]], argv_by_pid[second["pid"]]) == argv
 
 
 @pytest.mark.parametrize(

@@ -43,14 +43,11 @@ case "$provider" in
     ;;
   antigravity)
     [ -n "$dest" ] || usage
-    arch=$(arch_name x86_64 arm64)
-    mkdir -p /opt/antigravity "$(dirname "$dest")"
-    curl -fsSL "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-${ANTIGRAVITY_VERSION:?}-linux-${arch}.zip" \
-      -o /tmp/antigravity.zip
-    unzip /tmp/antigravity.zip -d /opt/antigravity
-    rm /tmp/antigravity.zip
-    chmod +x /opt/antigravity/agy_acp_server.par /opt/antigravity/localharness_external
-    printf '#!/bin/sh\nexec /opt/antigravity/agy_acp_server.par --uid= "$@"\n' > "$dest"
+    # The archive path is <version>-<build>/<dir>/<file>; arm64 lives under linux-arm.
+    asset=$(arch_name linux-x64/cli_linux_x64 linux-arm/cli_linux_arm64)
+    mkdir -p "$(dirname "$dest")"
+    curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/${ANTIGRAVITY_VERSION:?}/${asset}.tar.gz" \
+      | tar -xzO antigravity > "$dest"
     chmod +x "$dest"
     ;;
   *)

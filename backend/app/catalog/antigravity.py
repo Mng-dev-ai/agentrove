@@ -20,16 +20,4 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high"),
     ),
-    "antigravity:gemini-4-argon": ModelInfo(
-        "Gemini 4 Argon",
-        AgentKind.ANTIGRAVITY,
-        1_000_000,
-        effort_levels=("low", "medium", "high"),
-    ),
-    "antigravity:gemini-3.8-flash": ModelInfo(
-        "Gemini 3.8 Flash",
-        AgentKind.ANTIGRAVITY,
-        1_000_000,
-        effort_levels=("low", "medium", "high"),
-    ),
 }

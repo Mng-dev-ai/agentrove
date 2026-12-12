@@ -76,8 +76,18 @@ export const ANTIGRAVITY_PERMISSION_MODES: PermissionModeOption[] = [
   },
   {
     value: 'auto_edit',
-    label: 'Auto Edit',
+    label: 'Accept Edits',
     description: 'Auto-approve file edits and ask for other tools',
+  },
+  {
+    value: 'auto',
+    label: 'Auto',
+    description: 'Antigravity decides which tools need approval',
+  },
+  {
+    value: 'plan',
+    label: 'Plan',
+    description: 'Plan the approach before making changes',
   },
   {
     value: 'yolo',

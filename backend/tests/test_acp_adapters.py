@@ -232,6 +232,11 @@ def test_adapter_lifecycle_hooks_per_agent() -> None:
         "always-approve",
         "plan",
     ]
+    antigravity_modes = ("default", "auto_edit", "auto", "plan", "yolo")
+    assert [
+        AGENT_ADAPTERS[AgentKind.ANTIGRAVITY].wire_mode_id(mode)
+        for mode in antigravity_modes
+    ] == ["default", "accept-edits", "auto", "plan", "default"]
 
 
 def test_adapter_image_read_path_uses_the_agents_input_key() -> None:

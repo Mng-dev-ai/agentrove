@@ -107,8 +107,8 @@ RUN export HOME=/root && \
 COPY scripts/acp-providers.env /opt/acp-providers.env
 COPY scripts/install-acp-provider.sh /opt/install-acp-provider.sh
 
-RUN /opt/install-acp-provider.sh antigravity /home/user/.local/bin/agy-acp-server && \
-    chown -R user:user /opt/antigravity /home/user/.local
+RUN /opt/install-acp-provider.sh antigravity /home/user/.local/bin/antigravity && \
+    chown -R user:user /home/user/.local
 
 EXPOSE 3000 3001 5000 8000 8080 5173 4200 8888 4321 3030 5500 1234 4000
 

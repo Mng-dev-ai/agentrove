@@ -27,7 +27,7 @@ PIN_PREFIXES = {
     "CODEX_VERSION": "@openai/codex@",
     "COPILOT_VERSION": "@github/copilot@",
     "OPENCODE_VERSION": "opencode.ai/v2/install | bash -s -- --version ",
-    "ANTIGRAVITY_VERSION": "agy-acp-server-",
+    "ANTIGRAVITY_VERSION": "antigravity-cli/",
     "GROK_VERSION": "x.ai/cli/grok-",
 }
 DESKTOP_KEYS = ("CLAUDE_CODE_VERSION", "CLAUDE_AGENT_ACP_VERSION", "CODEX_ACP_VERSION")

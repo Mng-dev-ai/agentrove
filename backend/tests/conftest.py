@@ -47,7 +47,7 @@ TEST_DIR = tests.bootstrap.TEST_DIR
 FAKE_BROWSER_SCRIPT = Path(__file__).resolve().parent / "fake_browser_worker.py"
 FAKE_AGENT_SCRIPT = Path(__file__).resolve().parent / "fake_acp_agent.py"
 BINARY_NAMES = [
-    "agy-acp-server",
+    "antigravity",
     "claude-agent-acp",
     "codex-acp",
     "copilot",
