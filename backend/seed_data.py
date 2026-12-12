@@ -7,13 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash
 from app.db.session import SessionLocal, engine
-from app.models.db_models import (  # noqa: F401
-    automation,
-    channel,
-    chat,
-    refresh_token,
-    workspace,
-)
 from app.models.db_models.user import User, UserSettings
 
 
