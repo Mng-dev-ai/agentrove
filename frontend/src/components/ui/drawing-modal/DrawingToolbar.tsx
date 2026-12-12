@@ -54,6 +54,7 @@ export function DrawingToolbar({
             className={styles['brush-range']}
             variant="unstyled"
             aria-label="Brush size"
+            data-no-swipe
           />
         </div>
       </div>
