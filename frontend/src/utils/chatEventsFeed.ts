@@ -2,7 +2,6 @@ import { AuthEventSource } from '@/services/authEventSource';
 import { logger } from '@/utils/logger';
 
 const REOPEN_DELAY_MS = 15_000;
-const STALL_TIMEOUT_MS = 45_000;
 
 // Chat lifecycle SSE: AuthEventSource retries transients but treats HTTP errors
 // as fatal CLOSED — reopen via createSource.
@@ -41,6 +40,10 @@ export function subscribeChatEventsFeed(options: {
         source = eventSource;
         // Custom event names hit the generic EventTarget overload, which takes Event.
         source.addEventListener('chat_event', (event: Event) => onChatEvent(event as MessageEvent));
+        source.addEventListener('stall', () => {
+          if (source !== eventSource) return;
+          needsResync = true;
+        });
         source.onopen = () => {
           if (needsResync) {
             needsResync = false;
@@ -71,7 +74,7 @@ export function subscribeChatEventsFeed(options: {
       openFeed();
       return;
     }
-    if (!source || Date.now() - source.lastActivityAt <= STALL_TIMEOUT_MS) return;
+    if (!source?.stalled) return;
     source.close();
     source = undefined;
     needsResync = true;
