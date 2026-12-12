@@ -46,6 +46,22 @@ const NEGATIVES = [
   '$$/tmp/a.md$$',
 ];
 
+const GLUED = [
+  '/repo/__tests__/auth.test.ts',
+  'src/__tests__/a.test.ts',
+  '~/b/__tests__/c.ts',
+  '`src`/a.md',
+  '**repo**/src/a.ts',
+  '[repo](https://example.com)/src/a.ts',
+];
+
+const JOINED = [
+  '-v /host/a.conf:/app/a.conf',
+  '/a/b.ts:/c/d.ts',
+  '(/tmp/a.md,/tmp/b.md)',
+  '/tmp/a.md;/tmp/b.md',
+];
+
 let openFileInEditor: Mock<UIStoreState['openFileInEditor']>;
 
 function withChat(children: ReactNode) {
@@ -158,5 +174,32 @@ describe('MarkDown filePaths', () => {
     rerender(withChat(<MarkDown content="see `/tmp/x/spec.md`" filePaths />));
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(dispatchOf('/tmp/x/spec.md').path).toBe('/tmp/x/spec.md');
+  });
+
+  it.each(GLUED)('links no suffix of %j split by Markdown', (content) => {
+    renderMarkdown(content);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('links a backticked path that Markdown would otherwise split', () => {
+    renderMarkdown('`/repo/__tests__/auth.test.ts`');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(dispatchOf('/repo/__tests__/auth.test.ts').path).toBe('/repo/__tests__/auth.test.ts');
+  });
+
+  it('links paths at either side of a hard line break', () => {
+    renderMarkdown('first line  \n/tmp/a.md  \n/tmp/b.md  \nlast line');
+    expect(dispatchOf('/tmp/a.md').path).toBe('/tmp/a.md');
+    expect(dispatchOf('/tmp/b.md').path).toBe('/tmp/b.md');
+  });
+
+  it.each(JOINED)('links nothing in joined paths %j', (content) => {
+    renderMarkdown(content);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('links each path in a spaced list', () => {
+    renderMarkdown('/tmp/a.md, /tmp/b.md');
+    expect(screen.getAllByRole('button')).toHaveLength(2);
   });
 });

@@ -1,4 +1,4 @@
-import type { Element as HastElement, ElementContent, Root as HastRoot } from 'hast';
+import type { Element as HastElement, ElementContent, Root as HastRoot, RootContent } from 'hast';
 import type { MessageAttachment } from '@/types/chat.types';
 import {
   buildHighlightSegments,
@@ -27,6 +27,7 @@ const FILE_PATH_CLOSERS: Record<string, string> = { ')': '(', ']': '[', '}': '{'
 const FILE_PATH_LINE_SUFFIX_RE = /(?::(\d+)(?::\d+|-\d+)?|#L(\d+)(?:-L?\d+)?)$/;
 const FILE_PATH_SHAPE_RE = /^\/(?:[^\s/<>"'`?#]+\/)*[^\s/<>"'`?#]+$/;
 const FILE_EXTENSION_RE = /^[A-Za-z][A-Za-z0-9]{0,9}$/;
+const JOINED_PATHS_RE = /[,;:]\//;
 
 export const createImageAttachment = (url: string, alt?: string): MessageAttachment => {
   return {
@@ -172,6 +173,7 @@ export const rehypeMentionPills = (handles?: ReadonlySet<string>) => {
 };
 
 function fileLinkElement(text: string): HastElement | null {
+  if (JOINED_PATHS_RE.test(text)) return null;
   const suffix = FILE_PATH_LINE_SUFFIX_RE.exec(text);
   const path = suffix ? text.slice(0, suffix.index) : text;
   if (!FILE_PATH_SHAPE_RE.test(path)) return null;
@@ -207,19 +209,23 @@ function stripFilePathTrailing(candidate: string): string {
   return candidate.slice(0, end);
 }
 
-function buildFilePathNodes(value: string): ElementContent[] | null {
+function buildFilePathNodes(
+  value: string,
+  gluedBefore: boolean,
+  gluedAfter: boolean,
+): ElementContent[] | null {
   const nodes: ElementContent[] = [];
   let textStart = 0;
   let start = value.indexOf('/');
   while (start !== -1) {
-    if (start > 0 && !FILE_PATH_PREFIX_RE.test(value[start - 1])) {
+    if (start > 0 ? !FILE_PATH_PREFIX_RE.test(value[start - 1]) : gluedBefore) {
       start = value.indexOf('/', start + 1);
       continue;
     }
     let end = start;
     while (end < value.length && !WHITESPACE_RE.test(value[end])) end++;
     const text = stripFilePathTrailing(value.slice(start, end));
-    const link = fileLinkElement(text);
+    const link = end === value.length && gluedAfter ? null : fileLinkElement(text);
     if (link) {
       if (start > textStart) nodes.push({ type: 'text', value: value.slice(textStart, start) });
       nodes.push(link);
@@ -240,28 +246,42 @@ function inlineCodeFileLink(code: HastElement): HastElement | null {
   return fileLinkElement(text.value.trim());
 }
 
-function walkFilePathLinks(node: HastRoot | HastElement): void {
-  const children = node.children;
+// Markdown can split one written path across siblings (`__init__` turns bold).
+function isGluedSibling(sibling: RootContent | undefined): boolean {
+  return sibling?.type === 'element' && sibling.tagName !== 'br';
+}
+
+function linkFilePaths<T extends RootContent>(children: T[]): (T | ElementContent)[] | null {
+  let result: (T | ElementContent)[] | null = null;
   for (let i = 0; i < children.length; i++) {
-    const child = children[i];
+    const child: RootContent = children[i];
+    let replacement: ElementContent[] | null = null;
     if (child.type === 'text') {
-      if (!child.value.includes('/')) continue;
-      const replacement = buildFilePathNodes(child.value);
-      if (replacement) {
-        children.splice(i, 1, ...replacement);
-        i += replacement.length - 1;
+      if (child.value.includes('/')) {
+        replacement = buildFilePathNodes(
+          child.value,
+          isGluedSibling(children[i - 1]),
+          isGluedSibling(children[i + 1]),
+        );
       }
     } else if (child.type === 'element' && child.tagName === 'code') {
       const link = inlineCodeFileLink(child);
-      if (link) children[i] = link;
+      if (link) replacement = [link];
     } else if (child.type === 'element' && child.tagName !== 'pre' && child.tagName !== 'a') {
-      walkFilePathLinks(child);
+      const linked = linkFilePaths(child.children);
+      if (linked) child.children = linked;
     }
+    if (replacement && !result) result = children.slice(0, i);
+    if (!result) continue;
+    if (!replacement) result.push(children[i]);
+    else for (const node of replacement) result.push(node);
   }
+  return result;
 }
 
 export const rehypeFilePathLinks = () => {
   return (tree: HastRoot) => {
-    walkFilePathLinks(tree);
+    const linked = linkFilePaths(tree.children);
+    if (linked) tree.children = linked;
   };
 };

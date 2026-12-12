@@ -4,6 +4,7 @@ import { rehypeFilePathLinks, rehypeMentionPills, splitMarkdownBlocks } from './
 
 const HANDLES: ReadonlySet<string> = new Set(['rev', 'reviewer', 'all', 'model']);
 const PATHOLOGICAL_LENGTH = 50_000;
+const PATHOLOGICAL_LINKS = 20_000;
 
 function pillTexts(node: HastRoot | HastElement): string[] {
   return node.children.flatMap((child) => {
@@ -102,6 +103,32 @@ describe('splitMarkdownBlocks fences', () => {
   });
 });
 
+function fastestLinkingRun(links: number): number {
+  let fastest = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const children: HastElement['children'] = [];
+    for (let i = 0; i < links; i++) {
+      children.push(
+        {
+          type: 'element',
+          tagName: 'strong',
+          properties: {},
+          children: [{ type: 'text', value: 'c' }],
+        },
+        { type: 'text', value: ' /r/a.ts ' },
+      );
+    }
+    const tree: HastRoot = {
+      type: 'root',
+      children: [{ type: 'element', tagName: 'p', properties: {}, children }],
+    };
+    const started = performance.now();
+    rehypeFilePathLinks()(tree);
+    fastest = Math.min(fastest, performance.now() - started);
+  }
+  return fastest;
+}
+
 describe('rehypeFilePathLinks', () => {
   it.each(['/a.a', '/a/a'])('scans a 50k-character %j… line in linear time', (start) => {
     const value = start.padEnd(PATHOLOGICAL_LENGTH, start.slice(2));
@@ -114,5 +141,11 @@ describe('rehypeFilePathLinks', () => {
     const started = performance.now();
     rehypeFilePathLinks()(tree);
     expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it('links 20k paths in one paragraph in linear time', () => {
+    const small = fastestLinkingRun(PATHOLOGICAL_LINKS / 10);
+    const large = fastestLinkingRun(PATHOLOGICAL_LINKS);
+    expect(large / small).toBeLessThan(30);
   });
 });
