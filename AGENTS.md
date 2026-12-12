@@ -6,7 +6,7 @@ Facts and rules for changing this repo. Search with `.worktrees/`, `node_modules
 
 - `backend/`: FastAPI app (`app/api/endpoints`, `app/services`, `app/models`, `app/core`, `app/db`), Alembic `migrations/`, `tests/`, `entrypoint.sh`, `Dockerfile`.
 - `backend/app/services/acp/`: ACP agent sessions (`adapters.py` has one adapter per agent CLI: Claude, Codex, Copilot, Grok, OpenCode, Antigravity).
-- `mcp-server/`: the Agentrove MCP server (`server.py`) and its HTTP client for the backend (`client.py`). It sits beside `backend/`, not inside it; the API image copies it to `/app/mcp-server/` and tests add it to `sys.path` (`backend/tests/bootstrap.py`).
+- `mcp-server/`: the Agentrove MCP server and its HTTP client for the backend (`client.py`). `server.py` is the entrypoint (stdio `__main__`, and `HttpEndpoint` for the backend); `agentrove_mcp/core.py` holds the `FastMCP` instance, session helpers and `HttpEndpoint`, and the other `agentrove_mcp/` modules hold the tools, one per domain. It sits beside `backend/`, not inside it; the API image copies it to `/app/mcp-server/` and tests add it to `sys.path` (`backend/tests/bootstrap.py`).
 - `frontend/`: React + Vite + TypeScript app, also the Tauri desktop shell (`frontend/src-tauri`, Rust).
 - `desktop/run_build.mjs`: builds the desktop backend sidecar (`frontend/backend-sidecar`) that Tauri bundles; `desktop/stage_source.mjs` copies the backend and MCP sources into it and into the core-boot smoke's temp dir.
 - `backend/app/catalog/opencode.py` is generated: change it only by editing `scripts/opencode_catalog_overrides.toml` (provider allow-list, display-name overrides, keep-list, legacy flags) and running `python3 scripts/sync_opencode_catalog.py [models.dev snapshot.json]` with ruff 0.15.0 on `PATH`. The daily bump workflow runs it too.
@@ -25,8 +25,9 @@ Facts and rules for changing this repo. Search with `.worktrees/`, `node_modules
 
 ## MCP server
 
+- `tools/list` returns tools in registration order, which is the order `server.py` imports the `agentrove_mcp` tool modules. Modules under `mcp-server/` must not import `server`: run as `__main__` over stdio, that would load it a second time with an empty `FastMCP`.
 - MCP tokens are agent tokens. `_enforce_agent_routes` in `backend/app/core/user_manager.py` returns 403 for any `(method, path)` not in `AGENT_ROUTES`.
-- Every backend route that `mcp-server/client.py` calls must be added to `AGENT_ROUTES`. `test_agent_route_allowlist_is_exactly_what_the_mcp_client_calls` in `backend/tests/test_auth.py` asserts the two sets are equal. Passing endpoint-level dependencies (e.g. chat membership) does not make a route reachable from MCP.
+- Every backend route that `mcp-server/` calls (`client.py`, and `_SandboxClient` in `agentrove_mcp/core.py`) must be added to `AGENT_ROUTES`. `test_agent_route_allowlist_is_exactly_what_the_mcp_client_calls` in `backend/tests/test_auth.py` asserts the two sets are equal. Passing endpoint-level dependencies (e.g. chat membership) does not make a route reachable from MCP.
 
 ## Frontend
 

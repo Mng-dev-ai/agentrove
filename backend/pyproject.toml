@@ -105,6 +105,10 @@ DEP001 = [
     "pytest_asyncio",
     # mcp-server/server.py, put on sys.path by app/main.py.
     "server",
+    # mcp-server/agentrove_mcp/, put on sys.path by tests/bootstrap.py.
+    "agentrove_mcp",
+    # mcp-server/client.py, put on sys.path by tests/bootstrap.py.
+    "client",
     # scripts/sync_opencode_catalog.py, put on sys.path by tests/bootstrap.py.
     "sync_opencode_catalog",
 ]

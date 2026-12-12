@@ -32,7 +32,8 @@ from app.services.agent import AgentService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.session_registry import SessionRegistry
-from server import AgentroveError, _SandboxClient, mcp
+from agentrove_mcp.core import _SandboxClient, mcp
+from client import AgentroveError
 from tests.conftest import (
     FakeAgentHandle,
     FakeBrowserWorker,
