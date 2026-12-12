@@ -369,6 +369,51 @@ def test_codex_terminal_output_survives_a_completion_swept_by_finish() -> None:
     assert completed["result"] == {"stdout": "hi\n"}
 
 
+def test_finish_sweeps_a_completed_tool_like_a_terminal_update() -> None:
+    handler = AcpClientHandler(AgentKind.OPENCODE)
+    handler.observe_stream(
+        _session_update(
+            "call-1",
+            {"sessionUpdate": "tool_call", "title": "ls", "name": "bash"},
+        )
+    )
+    handler._resolved_permissions["call-1"] = "acceptEdits"
+
+    handler.finish(prompt_completed=True)
+
+    [completed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_completed"
+    ]
+    assert completed["permission_mode"] == "acceptEdits"
+    assert "call-1" not in handler._wire_tool_names
+
+
+def test_finish_sweeps_an_interrupted_tool_like_a_terminal_update() -> None:
+    handler = AcpClientHandler(AgentKind.OPENCODE)
+    handler.observe_stream(
+        _session_update(
+            "call-1",
+            {"sessionUpdate": "tool_call", "title": "ls", "name": "bash"},
+        )
+    )
+    handler._resolved_permissions["call-1"] = "acceptEdits"
+    handler._terminal_output["call-1"] = "partial\n"
+
+    handler.finish(prompt_completed=False)
+
+    [failed] = [
+        event["tool"]
+        for event in handler.take_unread_events()
+        if event["type"] == "tool_failed"
+    ]
+    assert failed["permission_mode"] == "acceptEdits"
+    assert failed["error"] == "Tool ended before a terminal ACP update arrived"
+    assert "stdout" not in (failed.get("result") or {})
+    assert "call-1" not in handler._wire_tool_names
+
+
 def test_codex_terminal_output_keeps_only_the_head_past_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -183,29 +183,18 @@ class AcpClientHandler:
                 events.append(cast(StreamEvent, item))
 
     def finish(self, *, prompt_completed: bool) -> None:
-        if self._active_tools:
-            for tool_id, payload in self._active_tools.items():
-                completed = prompt_completed or tool_id in self._completed_on_start
-                payload["status"] = (
-                    ToolStatus.COMPLETED.value if completed else ToolStatus.FAILED.value
+        for payload in list(self._active_tools.values()):
+            completed = prompt_completed or payload["id"] in self._completed_on_start
+            if not completed and "error" not in payload:
+                # Codex occasionally ends the turn without a terminal tool
+                # progress update. Mark the tool as interrupted so the UI
+                # does not leave it stuck in a perpetual loading state.
+                payload["error"] = "Tool ended before a terminal ACP update arrived"
+            self.event_queue.put_nowait(
+                self._finalize_tool(
+                    payload, completed=completed, result=payload.get("result")
                 )
-                if completed:
-                    result = self._with_terminal_output(tool_id, payload.get("result"))
-                    if result is not None:
-                        payload["result"] = result
-                if not completed and "error" not in payload:
-                    # Codex occasionally ends the turn without a terminal tool
-                    # progress update. Mark the tool as interrupted so the UI
-                    # does not leave it stuck in a perpetual loading state.
-                    payload["error"] = "Tool ended before a terminal ACP update arrived"
-                self.event_queue.put_nowait(
-                    StreamEvent(
-                        type="tool_completed" if completed else "tool_failed",
-                        tool=payload,
-                    )
-                )
-            self._active_tools.clear()
-            self._completed_on_start.clear()
+            )
         self._terminal_output.clear()
         self._resolved_permissions.clear()
         self._permission_option_modes.clear()
@@ -703,35 +692,22 @@ class AcpClientHandler:
             existing["path"] = tc.locations[0].path
             changed = True
 
-        if status in ("completed", "failed"):
-            self._active_tools.pop(tc.tool_call_id, None)
-            self._completed_on_start.discard(tc.tool_call_id)
-            self._wire_tool_names.pop(tc.tool_call_id, None)
         if status == "completed":
-            existing["status"] = ToolStatus.COMPLETED.value
-            result = self._with_terminal_output(
-                tc.tool_call_id, self._adapter.extract_tool_result(tc)
-            )
             # Codex edit diffs were captured from earlier tool_call events —
             # don't wipe them when the terminal update carries no result.
-            if result is not None or "result" not in existing:
-                existing["result"] = result
+            existing.setdefault("result", None)
             if self._adapter.tool_images_in_content and (
                 images := self._extract_content_images(tc)
             ):
                 existing["images"] = images
-            selected_mode = self._resolved_permissions.pop(tc.tool_call_id, None)
-            if selected_mode is not None:
-                existing["permission_mode"] = selected_mode
-            return StreamEvent(type="tool_completed", tool=existing)
+            return self._finalize_tool(
+                existing,
+                completed=True,
+                result=self._adapter.extract_tool_result(tc),
+            )
         if status == "failed":
-            self._terminal_output.pop(tc.tool_call_id, None)
-            existing["status"] = ToolStatus.FAILED.value
             existing["error"] = self._adapter.extract_tool_error(tc)
-            selected_mode = self._resolved_permissions.pop(tc.tool_call_id, None)
-            if selected_mode is not None:
-                existing["permission_mode"] = selected_mode
-            return StreamEvent(type="tool_failed", tool=existing)
+            return self._finalize_tool(existing, completed=False)
 
         self._active_tools[tc.tool_call_id] = existing
         # Emit tool_started for a newly materialized card (first appearance),
@@ -740,6 +716,28 @@ class AcpClientHandler:
         if materialized or changed:
             return StreamEvent(type="tool_started", tool=existing)
         return None
+
+    def _finalize_tool(
+        self, payload: ToolPayload, *, completed: bool, result: Any = None
+    ) -> StreamEvent:
+        tool_id = payload["id"]
+        self._active_tools.pop(tool_id, None)
+        self._completed_on_start.discard(tool_id)
+        self._wire_tool_names.pop(tool_id, None)
+        if completed:
+            payload["status"] = ToolStatus.COMPLETED.value
+            result = self._with_terminal_output(tool_id, result)
+            if result is not None:
+                payload["result"] = result
+        else:
+            payload["status"] = ToolStatus.FAILED.value
+            self._terminal_output.pop(tool_id, None)
+        selected_mode = self._resolved_permissions.pop(tool_id, None)
+        if selected_mode is not None:
+            payload["permission_mode"] = selected_mode
+        return StreamEvent(
+            type="tool_completed" if completed else "tool_failed", tool=payload
+        )
 
     def _with_terminal_output(self, tool_call_id: str, result: Any) -> Any:
         output = self._terminal_output.pop(tool_call_id, "")
