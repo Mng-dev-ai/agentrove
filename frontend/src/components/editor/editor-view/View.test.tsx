@@ -308,7 +308,8 @@ describe('View outside-workspace file', () => {
   it('shows the file read-only with no diff toggle', async () => {
     h.outsideQuery.data = { path: NOTES, content: '# Notes', is_binary: false };
     await renderOutside();
-    expect(screen.getByText('Outside workspace · read-only')).toBeTruthy();
+    expect(screen.getByText('Read-only')).toBeTruthy();
+    expect(screen.queryByText(/Outside workspace/)).toBeNull();
     expect(screen.getByTestId('file-preview')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Changes/ })).toBeNull();
   });

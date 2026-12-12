@@ -34,8 +34,6 @@ import styles from './View.module.scss';
 // Single union so illegal combos (e.g. preview+diff) can't be represented.
 type ViewMode = 'code' | 'preview' | 'diff';
 
-const OUTSIDE_WORKSPACE_NAME = 'Outside workspace';
-
 const OUTSIDE_FILE_STATUS_MESSAGES: Record<number, string> = {
   404: 'File not found.',
   403: 'Permission denied.',
@@ -474,7 +472,8 @@ export const View = memo(function View({
         <>
           <Header
             filePath={source.path}
-            workspaceName={outsideFile ? OUTSIDE_WORKSPACE_NAME : foreignFile?.workspaceName}
+            workspaceName={foreignFile?.workspaceName}
+            isReadOnly={source.isReadOnly}
             error={source.isReadOnly ? null : error}
             selectedFile={selectedFile}
             previewFile={fileForPreview}

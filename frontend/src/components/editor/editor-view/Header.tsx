@@ -22,6 +22,7 @@ import styles from './Header.module.scss';
 export interface HeaderProps {
   filePath?: string;
   workspaceName?: string;
+  isReadOnly?: boolean;
   error: string | null;
   selectedFile?: FileStructure | null;
   previewFile?: FileStructure | null;
@@ -42,6 +43,7 @@ export interface HeaderProps {
 export const Header = memo(function Header({
   filePath,
   workspaceName,
+  isReadOnly = false,
   error,
   selectedFile,
   previewFile,
@@ -76,9 +78,8 @@ export const Header = memo(function Header({
           </Button>
         )}
         <FileIcon name={getFileName(filePath)} className={styles['header-file-icon']} />
-        {workspaceName && (
-          <span className={styles['header-workspace']}>{workspaceName} · read-only</span>
-        )}
+        {workspaceName && <span className={styles['header-workspace']}>{workspaceName}</span>}
+        {isReadOnly && <span className={styles['header-read-only']}>Read-only</span>}
         <span className={styles['header-path']}>{filePath}</span>
       </div>
 
