@@ -17,6 +17,9 @@ const SCREENCAST_QUALITY = 60;
 const FRAME_INTERVAL_MS = 1000 / 15;
 // A user gesture gets every frame for a second; an untouched animating page keeps the cap.
 const INPUT_BOOST_MS = 1000;
+const GESTURE_SCALE = 0.5;
+const GESTURE_GAP_MS = 150;
+const GESTURE_QUIET_MS = 200;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
@@ -171,11 +174,11 @@ function flushFrame() {
   const frame = pendingFrame;
   pendingFrame = null;
   lastFrameAt = performance.now();
-  writeLine({ event: 'frame', data: frame.toString('base64') });
+  writeLine({ event: 'frame', data: frame.data.toString('base64'), ...(frame.scaled ? { scaled: true } : {}) });
 }
 
-function sendFrame(frame) {
-  pendingFrame = frame;
+function sendFrame(data, scaled) {
+  pendingFrame = { data, scaled };
   flushFrame();
 }
 
@@ -207,7 +210,8 @@ class Browser {
     this.active = null;
     this.selected = new Map();
     this.viewport = { width: 1280, height: 800 };
-    this.screencast = { on: false, page: null };
+    this.screencast = { on: false, page: null, scale: 1, run: null };
+    this.gesture = { mode: null, lastAt: -Infinity, timer: null };
     this.screencastQueue = Promise.resolve();
     this.controllers = new Map();
     this.stateQueued = false;
@@ -448,21 +452,58 @@ class Browser {
 
   async syncScreencast(resized) {
     const current = this.screencast.page;
-    if (current && (!this.screencast.on || current !== this.tabs.get(this.active) || resized.includes(current))) {
+    if (
+      current &&
+      (!this.screencast.on || current !== this.tabs.get(this.active) || resized.includes(current) || this.screencast.scale !== this.wantedScale())
+    ) {
       this.screencast.page = null;
+      this.screencast.run = null;
       pendingFrame = null;
       await current.screencast.stop().catch(() => {});
     }
     const page = this.tabs.get(this.active);
     if (!this.screencast.on || !page || this.screencast.page === page) return;
+    const scale = this.wantedScale();
     this.screencast.page = page;
+    this.screencast.scale = scale;
+    // Two runs can share a page, so a late frame from the old scale is dropped by its run, not its page.
+    const run = (this.screencast.run = {});
     await page.screencast.start({
       onFrame: ({ data }) => {
-        if (this.screencast.page === page) sendFrame(data);
+        if (this.screencast.run === run) sendFrame(data, scale < 1);
       },
-      size: this.viewport,
+      size: { width: Math.round(this.viewport.width * scale), height: Math.round(this.viewport.height * scale) },
       quality: SCREENCAST_QUALITY,
     });
+  }
+
+  wantedScale() {
+    return this.gesture.mode === 'compact' ? GESTURE_SCALE : 1;
+  }
+
+  continueGesture(request) {
+    const gesture = this.gesture;
+    if (isContinuous(request)) {
+      const now = performance.now();
+      if (gesture.mode === null && now - gesture.lastAt <= GESTURE_GAP_MS) {
+        gesture.mode = request.compact === true ? 'compact' : 'full';
+        if (gesture.mode === 'compact') this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
+      }
+      gesture.lastAt = now;
+    }
+    if (gesture.mode === null) return;
+    clearTimeout(gesture.timer);
+    gesture.timer = setTimeout(() => this.endGesture(), GESTURE_QUIET_MS);
+  }
+
+  endGesture() {
+    const compact = this.gesture.mode === 'compact';
+    this.gesture.mode = null;
+    this.gesture.timer = null;
+    // A dialog-blocked page never settles a restart; dialog() restores full size once it is answered.
+    if (compact && !this.tabs.get(this.active)?.agentrove.dialog) {
+      this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
+    }
   }
 
   // A page blocked by a dialog never settles a resize or a screencast restart, so it is
@@ -513,7 +554,10 @@ class Browser {
       case 'input':
         // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
         if (this.page().agentrove.dialog) return {};
-        if (!isHover(request)) boostFrames();
+        if (!isHover(request)) {
+          boostFrames();
+          this.continueGesture(request);
+        }
         return untilDialog(this.page(), () => this.input(request));
       case 'tab':
         return this.tab(request, signal);
@@ -764,6 +808,10 @@ function clampViewport({ width, height }) {
 
 function isHover({ kind, action, button }) {
   return kind === 'mouse' && action === 'move' && (!button || button === 'none');
+}
+
+function isContinuous({ kind, action, button }) {
+  return kind === 'wheel' || (kind === 'mouse' && action === 'move' && Boolean(button) && button !== 'none');
 }
 
 function throwIfAborted(signal) {

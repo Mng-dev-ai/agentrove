@@ -88,6 +88,7 @@ WAIT_LOAD_TIMEOUT_MS = 15000
 MUTATION_TIMEOUT_SECONDS = 35.0
 SCREENCAST_TIMEOUT_SECONDS = 5.0
 CANCEL_TIMEOUT_SECONDS = 2.0
+COMPACT_CYCLE_SECONDS = 0.08
 DEFAULT_VIEWPORT = BrowserViewport(width=1280, height=800)
 EMPTY_PAGE = BrowserPage(
     tabs=[], url="", loading=False, viewport=DEFAULT_VIEWPORT, dialog=None
@@ -104,7 +105,10 @@ class BrowserViewer:
         self.websocket = websocket
         self.visible = False
         self.waiting: bytes | None = None
+        self.waiting_scaled = False
         self.sent_at: float | None = None
+        self.sent_scaled = False
+        self.cycle: float | None = None
         self.close_code: int | None = None
         self._texts: deque[str] = deque()
         self._state: str | None = None
@@ -119,12 +123,14 @@ class BrowserViewer:
         self._state = json.dumps(message.model_dump())
         self._wake.set()
 
-    def offer_frame(self, data: bytes) -> None:
+    def offer_frame(self, data: bytes, scaled: bool = False) -> None:
         if self.visible:
-            self.waiting = data
+            self.waiting, self.waiting_scaled = data, scaled
             self._wake.set()
 
     def ack(self) -> None:
+        if self.sent_at is not None and not self.sent_scaled:
+            self.cycle = time.monotonic() - self.sent_at
         self.sent_at = None
         self._wake.set()
 
@@ -144,6 +150,7 @@ class BrowserViewer:
                 if self.sent_at is None and self.waiting is not None:
                     frame, self.waiting = self.waiting, None
                     self.sent_at = time.monotonic()
+                    self.sent_scaled = self.waiting_scaled
                     await self.websocket.send_bytes(frame)
                 await self._wait()
         except (RuntimeError, OSError):
@@ -181,6 +188,7 @@ class BrowserSandbox:
         self.held = False
         self.viewers: set[BrowserViewer] = set()
         self.latest_frame: bytes | None = None
+        self.latest_frame_scaled = False
         self.page = EMPTY_PAGE
         self.wanted_viewport = DEFAULT_VIEWPORT
         self.last_activity = time.monotonic()
@@ -262,7 +270,7 @@ class BrowserSandbox:
             )
         if shown:
             if self.latest_frame is not None:
-                viewer.offer_frame(self.latest_frame)
+                viewer.offer_frame(self.latest_frame, self.latest_frame_scaled)
             else:
                 self._spawn(self._attach_screenshot(viewer))
         await self._sync_screencast()
@@ -285,9 +293,10 @@ class BrowserSandbox:
                 viewer.ack()
             case MouseMessage() | WheelMessage() | KeyMessage() | TextMessage():
                 fields = message.model_dump(exclude={"type"})
-                await self.user_input(
-                    viewer, {"op": "input", "kind": message.type, **fields}
-                )
+                op = {"op": "input", "kind": message.type, **fields}
+                if viewer.cycle is not None and viewer.cycle > COMPACT_CYCLE_SECONDS:
+                    op["compact"] = True
+                await self.user_input(viewer, op)
             case NavigateMessage(url=url):
                 await self.user_input(
                     viewer, {"op": "navigate", "url": validate_url(url)}
@@ -513,8 +522,9 @@ class BrowserSandbox:
         match event.get("event"):
             case "frame":
                 self.latest_frame = base64.b64decode(event["data"])
+                self.latest_frame_scaled = event.get("scaled", False)
                 for viewer in self.viewers:
-                    viewer.offer_frame(self.latest_frame)
+                    viewer.offer_frame(self.latest_frame, self.latest_frame_scaled)
                 return
             case "state":
                 self.page = BrowserPage.model_validate(event)
@@ -531,6 +541,7 @@ class BrowserSandbox:
     def _reset_page_state(self) -> None:
         self._screencast = False
         self.latest_frame = None
+        self.latest_frame_scaled = False
         self.page = EMPTY_PAGE.model_copy(update={"viewport": self.page.viewport})
 
     async def _sync_screencast(self) -> None:

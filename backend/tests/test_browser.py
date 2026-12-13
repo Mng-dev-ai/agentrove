@@ -1361,6 +1361,51 @@ async def test_stalled_viewer_is_closed_without_more_frames(
     assert browser_socket.binary == [b"frame-1"]
 
 
+async def test_only_a_slow_viewer_asks_for_compact_frames(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "1")
+    slow, slow_task = await open_viewer(setup, visible=True)
+    fast, fast_task = await open_viewer(setup, visible=True)
+    await wait_until(lambda: slow.binary and fast.binary)
+
+    fast.push({"type": "frame_ack"})
+    await asyncio.sleep(0.15)
+    slow.push({"type": "frame_ack"})
+    slow.push({"type": "wheel", "x": 1, "y": 10, "dy": 100})
+    await wait_until(lambda: fake_browser.ops("input"))
+    fast.push({"type": "wheel", "x": 2, "y": 10, "dy": 100})
+    await wait_until(lambda: len(fake_browser.ops("input")) == 2)
+    await close_viewer(slow, slow_task)
+    await close_viewer(fast, fast_task)
+
+    assert [(op["x"], op.get("compact")) for op in fake_browser.ops("input")] == [
+        (1, True),
+        (2, None),
+    ]
+
+
+async def test_a_late_ack_of_a_scaled_frame_keeps_full_frames(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "1")
+    monkeypatch.setenv("FAKE_BROWSER_SCALED", "1")
+    browser_socket, task = await open_viewer(setup, visible=True)
+    await wait_until(lambda: browser_socket.binary)
+
+    await asyncio.sleep(0.15)
+    browser_socket.push({"type": "frame_ack"})
+    browser_socket.push({"type": "wheel", "x": 1, "y": 10, "dy": 100})
+    await wait_until(lambda: fake_browser.ops("input"))
+    await close_viewer(browser_socket, task)
+
+    assert "compact" not in fake_browser.ops("input")[0]
+
+
 def view_visible(browser_socket: FakeBrowserSocket) -> None:
     browser_socket.push({"type": "view", "width": 1280, "height": 800, "visible": True})
 
