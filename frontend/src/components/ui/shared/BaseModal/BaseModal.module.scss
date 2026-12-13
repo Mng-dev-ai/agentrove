@@ -8,7 +8,8 @@
   @include z.z('modal');
   @include anim.fade-in;
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
+  height: var(--app-height, 100%);
   display: flex;
   // Top-aligned + auto margins on the container: centred when it fits, scrollable
   // from its top edge when it is taller than the viewport.
@@ -88,7 +89,7 @@
   &--sheet {
     position: relative;
     display: flex;
-    max-height: 85dvh;
+    max-height: calc(var(--app-height, 100dvh) * 0.85);
     max-width: none;
     flex-direction: column;
     margin: 0;
