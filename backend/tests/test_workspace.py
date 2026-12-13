@@ -22,7 +22,9 @@ from app.models.types import AgentKind
 from app.services.chat import ChatService
 from app.services.git import GitService
 from app.services.sandbox import SandboxService
+from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
+from app.services.sandbox_providers.types import SandboxProviderType
 from app.services.session_registry import session_registry
 from app.services.slash_commands import slash_command_store
 from app.services.user import UserService
@@ -98,6 +100,13 @@ CAPTURED_DESCRIPTIONS = {
         "SKIP only when another provider is being worked on."
     ),
 }
+ASKPASS_PROMPT_URLS = (
+    "https://github.com",
+    "https://www.github.com",
+    "https://gitlab.com",
+    "http://github.com",
+    "https://a@b@github.com",
+)
 
 
 class FakeGitProcess:
@@ -129,7 +138,7 @@ class FakeGitClone:
         self.stderr = stderr
         self.hang = hang
         self.calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
-        self.askpass_answers: dict[str, str] = {}
+        self.askpass_answers: dict[tuple[str, str], str] = {}
 
     async def __call__(
         self,
@@ -141,14 +150,15 @@ class FakeGitClone:
         self.calls.append((args, env))
         if env and "GIT_ASKPASS" in env:
             # Ask the helper exactly as git would while the clone is running.
-            for prompt in ("Username", "Password"):
-                self.askpass_answers[prompt] = subprocess.run(
-                    [env["GIT_ASKPASS"], f"{prompt} for 'https://github.com': "],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout.strip()
+            for url in ASKPASS_PROMPT_URLS:
+                for prompt in ("Username", "Password"):
+                    self.askpass_answers[(url, prompt)] = subprocess.run(
+                        [env["GIT_ASKPASS"], f"{prompt} for '{url}': "],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    ).stdout.strip()
         # Real `git clone` creates the target dir before it can fail or stall.
         Path(args[-1]).mkdir(parents=True, exist_ok=True)
         return FakeGitProcess(self.returncode, b"", self.stderr, hang=self.hang)
@@ -738,15 +748,64 @@ async def test_create_workspace_clones_github_https_repo_with_askpass_token(
     assert env is not None
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert fake_clone.askpass_answers == {
-        "Username": "x-access-token",
-        "Password": "super-secret-token",
+        ("https://github.com", "Username"): "x-access-token",
+        ("https://github.com", "Password"): "super-secret-token",
+        ("https://www.github.com", "Username"): "x-access-token",
+        ("https://www.github.com", "Password"): "super-secret-token",
+        ("https://gitlab.com", "Username"): "",
+        ("https://gitlab.com", "Password"): "",
+        ("http://github.com", "Username"): "",
+        ("http://github.com", "Password"): "",
+        ("https://a@b@github.com", "Username"): "",
+        ("https://a@b@github.com", "Password"): "",
     }
-    assert not Path(env["GIT_ASKPASS"]).exists()
+    assert "GIT_PASSWORD" not in env
+    assert env["GIT_ASKPASS"] == SandboxProvider.git_askpass_path(
+        SandboxProviderType.HOST
+    )
+    assert Path(env["GIT_ASKPASS"]).exists()
 
 
 @pytest.mark.parametrize(
     "git_url",
-    ["git@github.com:agentrove/app.git", "https://gitlab.com/agentrove/app.git"],
+    [
+        "https://GitHub.com/agentrove/app.git",
+        "https://github.com:443/agentrove/app.git",
+        "HTTPS://github.com/agentrove/app.git",
+    ],
+)
+async def test_create_workspace_normalizes_github_https_url_before_clone(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+    git_url: str,
+) -> None:
+    monkeypatch.setattr(get_settings(), "DESKTOP_MODE", False)
+    headers = await login_headers(create_user, login, "git-case@example.com", "gitc")
+    await set_github_token(db_session, "git-case@example.com", "super-secret-token")
+    fake_clone = FakeGitClone()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_clone)
+
+    response = await create_workspace(
+        client, headers, source_type="git", git_url=git_url
+    )
+
+    assert response.status_code == 201
+    [(args, env)] = fake_clone.calls
+    assert args[-2] == "https://github.com/agentrove/app.git"
+    assert env is not None
+    assert "GIT_ASKPASS" in env
+
+
+@pytest.mark.parametrize(
+    "git_url",
+    [
+        "git@github.com:agentrove/app.git",
+        "https://gitlab.com/agentrove/app.git",
+        "https://git.example.org/app.git;",
+    ],
 )
 async def test_create_workspace_never_sends_github_token_to_other_transports(
     client: AsyncClient,
@@ -769,7 +828,8 @@ async def test_create_workspace_never_sends_github_token_to_other_transports(
     assert response.status_code == 201
     assert response.json()["source_url"] == git_url
     assert Path(response.json()["workspace_path"]).name.startswith("app-")
-    [(_args, env)] = fake_clone.calls
+    [(args, env)] = fake_clone.calls
+    assert args[-2] == git_url
     assert env is None
 
 

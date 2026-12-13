@@ -1,13 +1,11 @@
 import asyncio
-import contextlib
 import logging
 import math
 import os
 import shutil
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, update
@@ -31,7 +29,9 @@ from app.services.chat import ChatService
 from app.services.db import BaseDbService, SessionFactoryType
 from app.services.exceptions import ErrorCode, WorkspaceException
 from app.services.sandbox import SandboxService
+from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.registry import sandbox_provider_registry
+from app.services.sandbox_providers.types import SandboxProviderType
 from app.services.slash_commands import slash_command_store
 from app.services.terminal import teardown_workspace_sandbox
 from app.services.user import UserService
@@ -321,32 +321,22 @@ class WorkspaceService(BaseDbService[Workspace]):
         git_url: str,
         github_token: str | None = None,
     ) -> str:
-        # Tokens go through a temporary GIT_ASKPASS script rather than the URL
+        # Tokens go through the shared GIT_ASKPASS script rather than the URL
         # or CLI args to keep them out of process listings and git's own logs.
         repo_name = self._extract_repo_name(git_url)
         workspace_dir = user_workspace_dir / f"{repo_name}-{uuid4().hex[:8]}"
 
         env = None
-        askpass_path = None
         if github_token and git_url.startswith("https://"):
             parsed = urlparse(git_url)
             if parsed.hostname in ("github.com", "www.github.com"):
-                fd, askpass_path = tempfile.mkstemp(prefix="git-askpass-", suffix=".sh")
-                script = (
-                    "#!/bin/sh\n"
-                    'case "$1" in\n'
-                    '*Username*) echo "x-access-token" ;;\n'
-                    '*Password*) echo "$GIT_PASSWORD" ;;\n'
-                    "esac\n"
-                )
-                os.write(fd, script.encode())
-                os.close(fd)
-                os.chmod(askpass_path, 0o700)
                 env = {
                     **os.environ,
-                    "GIT_ASKPASS": askpass_path,
+                    "GIT_ASKPASS": SandboxProvider.git_askpass_path(
+                        SandboxProviderType.HOST
+                    ),
                     "GIT_TERMINAL_PROMPT": "0",
-                    "GIT_PASSWORD": github_token,
+                    "GITHUB_TOKEN": github_token,
                 }
 
         process = await asyncio.create_subprocess_exec(
@@ -378,10 +368,6 @@ class WorkspaceService(BaseDbService[Workspace]):
                 error_code=ErrorCode.VALIDATION_ERROR,
                 status_code=400,
             ) from exc
-        finally:
-            if askpass_path:
-                with contextlib.suppress(OSError):
-                    os.unlink(askpass_path)
 
         if process.returncode != 0:
             await asyncio.to_thread(shutil.rmtree, workspace_dir, True)
@@ -415,7 +401,7 @@ class WorkspaceService(BaseDbService[Workspace]):
         if candidate.startswith("git@"):
             return candidate
 
-        parsed = urlparse(candidate)
+        parsed = urlsplit(candidate)
         if parsed.scheme != "https":
             raise WorkspaceException(
                 "git_url must be an HTTPS or git@... SSH URL",
@@ -428,7 +414,10 @@ class WorkspaceService(BaseDbService[Workspace]):
                 error_code=ErrorCode.VALIDATION_ERROR,
                 status_code=400,
             )
-        return candidate
+        # git-askpass.sh matches the prompt's host literally, and git prompts
+        # with the URL's host as written.
+        netloc = parsed.netloc.lower().removesuffix(":443")
+        return parsed._replace(netloc=netloc).geturl()
 
     @staticmethod
     def _extract_repo_name(git_url: str) -> str:

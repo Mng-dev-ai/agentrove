@@ -15,13 +15,10 @@ import pytest
 from aiodocker.exceptions import DockerError
 from aiodocker.utils import mktar_from_dockerfile
 
-from app.constants import SANDBOX_HOME_DIR
+from app.constants import SANDBOX_GIT_ASKPASS_PATH, SANDBOX_HOME_DIR
 from app.core.config import get_settings
 from app.services.exceptions import SandboxException
-from app.services.sandbox_providers.base import (
-    HOST_GIT_ASKPASS_SCRIPT,
-    SandboxProvider,
-)
+from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.docker_provider import (
     DOCKER_SANDBOX_CONTAINER_PREFIX,
     DockerConfig,
@@ -33,9 +30,8 @@ from app.services.sandbox_providers.types import SandboxProviderType
 
 pytestmark = pytest.mark.anyio
 
-ASKPASS_SCRIPT_PATH = (
-    Path(__file__).resolve().parents[2] / "sandbox/docker/git-askpass.sh"
-)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ASKPASS_SCRIPT = "backend/app/services/sandbox_providers/git-askpass.sh"
 TEST_DOCKERFILE = b"""\
 FROM debian:bookworm-slim
 RUN apt-get update \\
@@ -150,8 +146,12 @@ def test_registry_shares_docker_provider_and_splits_host_by_path(
     ) is not sandbox_provider_registry.get(SandboxProviderType.HOST, second)
 
 
-def test_host_askpass_script_matches_sandbox_image_script() -> None:
-    assert HOST_GIT_ASKPASS_SCRIPT == ASKPASS_SCRIPT_PATH.read_text()
+def test_sandbox_image_and_host_share_the_canonical_askpass_script() -> None:
+    dockerfile = (REPO_ROOT / "sandbox/docker/Dockerfile").read_text()
+    assert f" {ASKPASS_SCRIPT} {SANDBOX_GIT_ASKPASS_PATH}\n" in dockerfile
+    assert not (REPO_ROOT / "sandbox/docker/git-askpass.sh").exists()
+    host_script = SandboxProvider.git_askpass_path(SandboxProviderType.HOST)
+    assert Path(host_script).read_text() == (REPO_ROOT / ASKPASS_SCRIPT).read_text()
 
 
 async def test_write_then_read_round_trips_text_and_binary(sandbox: Sandbox) -> None:
