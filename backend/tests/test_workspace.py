@@ -768,6 +768,39 @@ async def test_create_workspace_clones_github_https_repo_with_askpass_token(
 
 @pytest.mark.parametrize(
     "git_url",
+    [
+        "https://GitHub.com/agentrove/app.git",
+        "https://github.com:443/agentrove/app.git",
+        "HTTPS://github.com/agentrove/app.git",
+    ],
+)
+async def test_create_workspace_normalizes_github_https_url_before_clone(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+    git_url: str,
+) -> None:
+    monkeypatch.setattr(get_settings(), "DESKTOP_MODE", False)
+    headers = await login_headers(create_user, login, "git-case@example.com", "gitc")
+    await set_github_token(db_session, "git-case@example.com", "super-secret-token")
+    fake_clone = FakeGitClone()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_clone)
+
+    response = await create_workspace(
+        client, headers, source_type="git", git_url=git_url
+    )
+
+    assert response.status_code == 201
+    [(args, env)] = fake_clone.calls
+    assert args[-2] == "https://github.com/agentrove/app.git"
+    assert env is not None
+    assert "GIT_ASKPASS" in env
+
+
+@pytest.mark.parametrize(
+    "git_url",
     ["git@github.com:agentrove/app.git", "https://gitlab.com/agentrove/app.git"],
 )
 async def test_create_workspace_never_sends_github_token_to_other_transports(

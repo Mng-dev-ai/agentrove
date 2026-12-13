@@ -414,7 +414,10 @@ class WorkspaceService(BaseDbService[Workspace]):
                 error_code=ErrorCode.VALIDATION_ERROR,
                 status_code=400,
             )
-        return candidate
+        # git-askpass.sh matches the prompt's host literally, and git prompts
+        # with the URL's host as written.
+        netloc = parsed.netloc.lower().removesuffix(":443")
+        return parsed._replace(netloc=netloc).geturl()
 
     @staticmethod
     def _extract_repo_name(git_url: str) -> str:
