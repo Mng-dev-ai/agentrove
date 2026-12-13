@@ -64,6 +64,7 @@ class MessageService(BaseDbService[Message]):
         role: MessageRole,
         attachments: list[MessageAttachmentDict] | None = None,
         model_id: str | None = None,
+        agent_kind: str | None = None,
         stream_status: MessageStreamStatus | None = None,
         app_notice: str | None = None,
         message_id: UUID | None = None,
@@ -91,6 +92,7 @@ class MessageService(BaseDbService[Message]):
                 "active_stream_id": None,
                 "role": role,
                 "model_id": model_id,
+                "agent_kind": agent_kind,
             }
             if message_id is not None:
                 message_kwargs["id"] = message_id

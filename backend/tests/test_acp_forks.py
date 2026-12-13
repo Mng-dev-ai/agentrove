@@ -1,6 +1,7 @@
 import asyncio
 import subprocess
 from contextlib import AsyncExitStack
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -12,10 +13,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.catalog import MODELS
+from app.db.session import SessionLocal
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.workspace import Workspace
+from app.models.types import AgentKind
 from app.services.chat_events import ChatEventPublisher
 from app.services.agent import AgentService
 from app.services.fork import ForkService
@@ -42,6 +46,9 @@ from tests.helpers import (
 
 pytestmark = pytest.mark.anyio
 
+TURN_EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
+REMOVED_CLAUDE_MODEL = "claude-fable-5-1"
+
 
 def init_git_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
@@ -55,6 +62,64 @@ def init_git_repo(tmp_path: Path) -> Path:
     ):
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
     return repo
+
+
+async def add_turn_message(
+    db_session: AsyncSession,
+    chat_id: UUID,
+    minute: int,
+    *,
+    model_id: str | None = None,
+    agent_kind: str | None = None,
+    session_id: str | None = None,
+    text: str = "",
+) -> Message:
+    role = MessageRole.ASSISTANT if model_id else MessageRole.USER
+    event_type = "assistant_text" if model_id else "user_text"
+    message = Message(
+        chat_id=chat_id,
+        role=role,
+        model_id=model_id,
+        agent_kind=agent_kind,
+        session_id=session_id,
+        content_text=text,
+        content_render={"events": [{"type": event_type, "text": text}]},
+        stream_status=MessageStreamStatus.COMPLETED,
+        created_at=TURN_EPOCH + timedelta(minutes=minute),
+    )
+    db_session.add(message)
+    await db_session.commit()
+    return message
+
+
+async def chat_with_turns(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    assistant_turns: list[tuple[str, str | None, str | None, str]],
+) -> tuple[UUID, Message]:
+    _headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    minute = 0
+    for model_id, agent_kind, session_id, text in assistant_turns:
+        await add_turn_message(db_session, chat.id, minute, text="prompt")
+        await add_turn_message(
+            db_session,
+            chat.id,
+            minute + 1,
+            model_id=model_id,
+            agent_kind=agent_kind,
+            session_id=session_id,
+            text=text,
+        )
+        minute += 2
+    await add_turn_message(db_session, chat.id, minute, text="current prompt")
+    current = await add_turn_message(
+        db_session, chat.id, minute + 1, model_id="sonnet", agent_kind="claude"
+    )
+    return chat.id, current
 
 
 async def settle_worktree_removals() -> None:
@@ -297,6 +362,89 @@ async def test_fork_of_a_removed_agent_kind_fails_without_a_prompt(
     assert failed["stream_status"] == "failed"
     assert "Cursor is no longer available" in failed["content_text"]
     assert len(fake_agent.main_turn_prompts()) == 1
+
+
+async def test_handoff_anchor_survives_removing_its_model(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat_id, current = await chat_with_turns(
+        db_session,
+        create_user,
+        login,
+        [
+            (REMOVED_CLAUDE_MODEL, "claude", "claude-session", "claude reply"),
+            ("gpt-5.4", "codex", "codex-session", "codex reply"),
+        ],
+    )
+    monkeypatch.delitem(MODELS, REMOVED_CLAUDE_MODEL)
+
+    anchor = await HandoffService.latest_settled_turn(
+        db_session, chat_id, AgentKind.CLAUDE
+    )
+    handoff = await HandoffService(SessionLocal).build(
+        chat_id=chat_id, model_id="sonnet", assistant_message_id=current.id
+    )
+
+    assert anchor is not None
+    assert anchor.model_id == REMOVED_CLAUDE_MODEL
+    assert handoff.resume_session_id == "claude-session"
+
+
+async def test_handoff_classifies_removed_model_turns_by_persisted_kind(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat_id, current = await chat_with_turns(
+        db_session,
+        create_user,
+        login,
+        [
+            ("sonnet", "claude", "claude-session", "anchor reply"),
+            (REMOVED_CLAUDE_MODEL, "claude", None, "removed claude reply"),
+            ("gpt-5.4", "codex", "codex-session", "codex reply"),
+        ],
+    )
+    monkeypatch.delitem(MODELS, REMOVED_CLAUDE_MODEL)
+
+    handoff = await HandoffService(SessionLocal).build(
+        chat_id=chat_id, model_id="sonnet", assistant_message_id=current.id
+    )
+
+    assert handoff.resume_session_id == "claude-session"
+    assert handoff.transcript is not None
+    assert "codex reply" in handoff.transcript
+    assert "removed claude reply" not in handoff.transcript
+
+
+async def test_handoff_resolves_messages_without_agent_kind_through_the_catalog(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    chat_id, current = await chat_with_turns(
+        db_session,
+        create_user,
+        login,
+        [
+            ("sonnet", None, "claude-session", "anchor reply"),
+            ("sonnet", None, None, "unsettled claude reply"),
+            ("gpt-5.4", None, "codex-session", "codex reply"),
+        ],
+    )
+
+    handoff = await HandoffService(SessionLocal).build(
+        chat_id=chat_id, model_id="sonnet", assistant_message_id=current.id
+    )
+
+    assert handoff.resume_session_id == "claude-session"
+    assert handoff.transcript is not None
+    assert "codex reply" in handoff.transcript
+    assert "unsettled claude reply" not in handoff.transcript
 
 
 async def test_fork_never_outlives_the_worktree_of_a_source_deleted_meanwhile(

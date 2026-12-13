@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.catalog import MODELS
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.types import MessageAttachmentDict
@@ -102,6 +103,7 @@ class TurnScaffold:
                 "",
                 MessageRole.ASSISTANT,
                 model_id=model_id,
+                agent_kind=MODELS[model_id].agent_kind.value,
                 stream_status=MessageStreamStatus.IN_PROGRESS,
             )
             checkpoint_id = None

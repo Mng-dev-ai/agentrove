@@ -19,6 +19,7 @@ from app.db.base_class import Base
 BASE_REVISION = "e3bdc269cf4a"
 BEFORE_ONE_TIME_AUTOMATIONS = "d4f8a2c6e1b9"
 BEFORE_ANTIGRAVITY_MODE_RENAME = "d1f3a5c7e9b2"
+BEFORE_MESSAGE_AGENT_KIND = "a9b8c7d6e5f4"
 ORPHANING_MIGRATION = """
 import sqlalchemy as sa
 from alembic import op
@@ -415,6 +416,46 @@ def test_antigravity_mode_rename_round_trips(migration_engine: sa.Engine) -> Non
         ],
     }
     assert modes() == before
+
+
+def test_message_agent_kind_backfill(migration_engine: sa.Engine) -> None:
+    config = _alembic_config()
+    command.upgrade(config, BEFORE_MESSAGE_AGENT_KIND)
+    _seed_empty_tables(migration_engine)
+    rows = {
+        "removed_opencode": ("assistant", "opencode:retired-provider/old-model"),
+        "bare": ("assistant", "gpt-5.1-codex-max"),
+        "unknown": ("assistant", "never-shipped"),
+        "prefix_case": ("assistant", "OpenCode:x"),
+        "copilot": ("assistant", "copilot:auto"),
+        "user": ("user", "sonnet"),
+    }
+    ids = {name: uuid4().hex for name in rows}
+    with migration_engine.begin() as conn:
+        messages = sa.Table("messages", sa.MetaData(), autoload_with=conn)
+        message = conn.execute(sa.select(messages)).mappings().one()
+        conn.execute(messages.delete())
+        for name, (role, model_id) in rows.items():
+            conn.execute(
+                messages.insert().values(
+                    {**message, "id": ids[name], "role": role, "model_id": model_id}
+                )
+            )
+
+    command.upgrade(config, "head")
+    with migration_engine.connect() as conn:
+        kinds = dict(
+            conn.execute(sa.text("SELECT id, agent_kind FROM messages")).tuples().all()
+        )
+
+    assert {name: kinds[ids[name]] for name in rows} == {
+        "removed_opencode": "opencode",
+        "bare": "codex",
+        "unknown": None,
+        "prefix_case": None,
+        "copilot": "copilot",
+        "user": None,
+    }
 
 
 @pytest.mark.parametrize(
