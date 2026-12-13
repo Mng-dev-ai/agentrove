@@ -52,6 +52,14 @@ export function forgetChat(chatId: string): void {
   forgetChats((id) => id === chatId);
 }
 
+export function forgetChannel(channel: ChannelChats | string): void {
+  const channelId = typeof channel === 'string' ? channel : channel.id;
+  const forgottenIds = new Set(typeof channel === 'string' ? [channel] : channelChatIds(channel));
+  forgetChats((id) => forgottenIds.has(id));
+  useChannelQueueStore.getState().cleanupChats((id) => id === channelId);
+  forgetChannelOrigin(channelId);
+}
+
 // A machine wipe keeps channels and their member chats.
 export function forgetChatsForMachine(machineId: string, survivingChannels: ChannelChats[]): void {
   const survivingIds = new Set(survivingChannels.flatMap(channelChatIds));
