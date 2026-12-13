@@ -49,11 +49,19 @@ start_tailscale() {
         || echo "Tailscale failed to start; see /var/log/tailscaled.log"
 }
 
+as_api_user() {
+    if [ -S /var/run/docker.sock ]; then
+        "$@"
+    else
+        gosu appuser "$@"
+    fi
+}
+
 echo "Running database migrations..."
-cd /app && python migrate.py || exit 1
+cd /app && as_api_user python migrate.py || exit 1
 
 if [ -n "${ADMIN_EMAIL:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ]; then
-    python seed_data.py || exit 1
+    as_api_user python seed_data.py || exit 1
 fi
 
 ensure_docker_network
