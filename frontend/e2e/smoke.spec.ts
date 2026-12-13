@@ -50,6 +50,10 @@ test('production desktop bundle loads chat, editor and diff view', async ({ page
   await page.waitForURL(/\/chat\/[0-9a-f-]+$/);
   await expect(page.getByText(CHAT_TITLE).first()).toBeAttached();
   await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message input' })).toHaveCSS(
+    'font-size',
+    '13.2px',
+  );
 
   const viewsMenu = page.getByRole('button', { name: 'Views' }).first();
   await viewsMenu.click();

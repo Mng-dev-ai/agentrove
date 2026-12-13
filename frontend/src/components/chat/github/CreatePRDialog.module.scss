@@ -35,7 +35,6 @@
 
 .title-input {
   @include type.type-default;
-  @include type.type-touch-field;
   background-color: var(--theme-surface-secondary);
   padding: var(--space-1-5) var(--space-3);
 }
@@ -93,7 +92,6 @@
 
 .description-textarea {
   @include type.type-default;
-  @include type.type-touch-field;
   resize: none;
   background-color: var(--theme-surface-secondary);
   padding: var(--space-2) var(--space-3);

@@ -2,6 +2,7 @@
 // This replaces Tailwind's preflight once Tailwind is removed — safe to coexist with it
 // during the migration (both zero out the same things).
 
+@use 'responsive';
 @use 'typography' as type;
 
 @mixin global-rules {
@@ -93,6 +94,26 @@
     font: inherit;
     letter-spacing: inherit;
     color: inherit;
+  }
+
+  // iOS Safari zooms into a focused text field under 16px: floor every text-entry control
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(
+      [type='color']
+    ):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not(
+      [type='image']
+    ),
+  textarea,
+  select {
+    @include type.type-touch-field;
+  }
+
+  input,
+  textarea,
+  select {
+    @include responsive.media('touch') {
+      font-size: max(1em, var(--type-min-size, 0px));
+      line-height: var(--type-min-lh, inherit);
+    }
   }
 
   button,

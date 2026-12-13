@@ -49,7 +49,6 @@
 
 .popover-input {
   @include type.type-meta;
-  @include type.type-touch-field;
   height: var(--space-7);
   padding: 0 var(--space-2);
   border-radius: var(--radius-md);

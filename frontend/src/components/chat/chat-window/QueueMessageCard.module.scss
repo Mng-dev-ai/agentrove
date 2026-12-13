@@ -133,7 +133,6 @@
 
 .edit-textarea {
   @include type.type-default;
-  @include type.type-touch-field;
   display: block;
   min-width: 0;
   flex: 1;
