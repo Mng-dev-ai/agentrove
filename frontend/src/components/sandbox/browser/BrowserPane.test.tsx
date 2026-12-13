@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instanceService } from '@/services/instanceService';
+import { useUIStore } from '@/store/uiStore';
 import type { InstanceInfo } from '@/types/machine.types';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
@@ -152,6 +153,27 @@ describe('BrowserPane', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("navigates once to a pending URL for its own sandbox and leaves another sandbox's", async () => {
+    useUIStore.setState({
+      pendingBrowserUrl: { sandboxId: 'sandbox-2', url: 'https://other.example/' },
+    });
+    const ws = await connect({ status: 'stopped' });
+    expect(useUIStore.getState().pendingBrowserUrl?.sandboxId).toBe('sandbox-2');
+
+    act(() => {
+      useUIStore.setState({
+        pendingBrowserUrl: { sandboxId: 'sandbox-1', url: 'https://example.com/' },
+      });
+    });
+    act(() => ws.message({ type: 'state', ...SERVER_STATE }));
+
+    const navigates = ws
+      .sentMessages()
+      .filter((sent) => (sent as { type: string }).type === 'navigate');
+    expect(navigates).toEqual([{ type: 'navigate', url: 'https://example.com/' }]);
+    expect(useUIStore.getState().pendingBrowserUrl).toBeNull();
   });
 
   it('takes control from the agent and releases it once the state says user', async () => {

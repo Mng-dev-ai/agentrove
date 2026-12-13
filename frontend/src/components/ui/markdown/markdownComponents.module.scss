@@ -261,6 +261,26 @@
   }
 }
 
+.web-link {
+  color: var(--theme-info-text);
+  text-decoration-style: dotted;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 0.1em;
+}
+
+.favicon {
+  display: inline-block;
+  margin-right: 0.3em;
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.15em;
+  border-radius: var(--radius-sm);
+}
+
+.favicon-head {
+  white-space: nowrap;
+}
+
 .file-link {
   @include type.type-mono;
   border-radius: var(--radius-md);

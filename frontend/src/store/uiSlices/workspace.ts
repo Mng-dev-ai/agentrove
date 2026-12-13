@@ -70,6 +70,9 @@ export type WorkspaceSlice = SplitViewState &
     ) => void;
     // Diff tab to select when that chat's diff view next renders.
     pendingDiffMode: { chatId: string; mode: DiffMode } | null;
+    // Page that sandbox's browser view navigates to once its socket is live.
+    pendingBrowserUrl: { sandboxId: string; url: string } | null;
+    openUrlInBrowser: (chatId: string, sandboxId: string, url: string) => void;
   };
 
 const isDesktop = (): boolean =>
@@ -259,6 +262,7 @@ export const createWorkspaceSlice: StateCreator<
   pendingFileOpen: null,
   fileOpenNonce: 0,
   pendingDiffMode: null,
+  pendingBrowserUrl: null,
   openFileInEditor: (target, chatId, line, split = false) => {
     const state = get();
     const splitIndex = chatId ? state.splitChatIds.indexOf(chatId) : -1;
@@ -323,6 +327,27 @@ export const createWorkspaceSlice: StateCreator<
       openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
       visibleLayout: insertBeside(state.visibleLayout, anchor, tileId),
       handledPaneRequests: [...state.handledPaneRequests, owner],
+    });
+  },
+
+  openUrlInBrowser: (chatId, sandboxId, url) => {
+    const state = get();
+    const splitIndex = state.splitChatIds.indexOf(chatId);
+    const slot = splitIndex >= 0 ? splitSlotAt(splitIndex) : null;
+    const anchor = slot ? splitAgentTile(slot) : 'agent:primary';
+    set({ pendingBrowserUrl: { sandboxId, url } });
+    if (!isDesktop()) {
+      get().toggleView('browser', false, anchor);
+      return;
+    }
+    const tileId = viewTypeToTileId('browser', slot);
+    set({
+      openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
+      visibleLayout: state.visibleLayout.flat().includes(tileId)
+        ? state.visibleLayout
+        : insertBeside(state.visibleLayout, anchor, tileId),
+      focusedTile: tileId,
+      activeAgentTile: anchor,
     });
   },
 

@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { AttachmentViewer } from '../attachment-viewer/AttachmentViewer';
 import { Link } from '../primitives/Link/Link';
 import { FloatingTooltip } from '../FloatingTooltip/FloatingTooltip';
+import { WebLink } from '../WebLink/WebLink';
 import { isImageUrl } from '@/utils/fileTypes';
 import { parseFileHref, resolveFileLinkTarget } from '@/utils/file';
 import type { Workspace } from '@/types/workspace.types';
@@ -21,6 +22,7 @@ import { useUIStore } from '@/store/uiStore';
 import { createImageAttachment } from './markdownParsing';
 import { CodeBlock } from './CodeBlock';
 import { ChatLink, CHAT_LINK_RE } from './ChatLink';
+import { FaviconLabel } from './FaviconLabel';
 import { MentionChip } from './MentionChip';
 import styles from './markdownComponents.module.scss';
 
@@ -76,6 +78,15 @@ function handleFileLinkKeyDown(
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
   openWorkspaceFile(href, chat, event.shiftKey);
+}
+
+function webLinkHost(href: string | undefined): string | null {
+  if (!href || !/^https?:/i.test(href)) return null;
+  try {
+    return new URL(href).hostname;
+  } catch {
+    return null;
+  }
 }
 
 // Module-level so every MarkdownBlock sees the same components identity forever
@@ -257,6 +268,15 @@ export const MARKDOWN_COMPONENTS: Components = {
 
     if (href && isImageUrl(href)) {
       return <AttachmentViewer attachments={[createImageAttachment(href)]} chatId={chat?.chatId} />;
+    }
+
+    const host = webLinkHost(href);
+    if (href && host) {
+      return (
+        <WebLink {...props} href={href} className={clsx(styles.link, styles['web-link'])}>
+          <FaviconLabel host={host}>{children}</FaviconLabel>
+        </WebLink>
+      );
     }
 
     return (

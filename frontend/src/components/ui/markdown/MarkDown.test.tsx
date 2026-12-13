@@ -2,8 +2,10 @@
 
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
+import { instanceService } from '@/services/instanceService';
 import { useUIStore, type UIStoreState } from '@/store/uiStore';
 import { MarkDown } from './MarkDown';
 
@@ -87,6 +89,50 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+});
+
+function renderWebLink(
+  content: string,
+  chat: Omit<typeof CHAT, 'sandboxId'> & { sandboxId: string | undefined } = CHAT,
+) {
+  vi.spyOn(instanceService, 'getInstance').mockResolvedValue({ instance_id: 'instance-1' });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatContext value={chat}>
+        <MarkDown content={content} />
+      </ChatContext>
+    </QueryClientProvider>,
+  );
+}
+
+const menuItems = () => screen.queryAllByRole('menuitem').map((item) => item.textContent);
+
+describe('MarkDown web links', () => {
+  it('opens the link menu on click instead of navigating', () => {
+    renderWebLink('[Amazon](https://www.amazon.com/)');
+
+    expect(fireEvent.click(screen.getByRole('link', { name: /Amazon/ }))).toBe(false);
+    expect(menuItems()).toEqual([
+      'Open in integrated browser',
+      'Open in system browser',
+      'Copy Link',
+    ]);
+  });
+
+  it('leaves out the integrated browser without a sandbox', () => {
+    renderWebLink('[Amazon](https://www.amazon.com/)', { ...CHAT, sandboxId: undefined });
+
+    fireEvent.click(screen.getByRole('link', { name: /Amazon/ }));
+    expect(menuItems()).toEqual(['Open in system browser', 'Copy Link']);
+  });
+
+  it('opens no menu from a file link', () => {
+    renderWebLink('[spec](file:///tmp/x/spec.md)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'spec' }));
+    expect(menuItems()).toEqual([]);
+  });
 });
 
 describe('MarkDown filePaths', () => {

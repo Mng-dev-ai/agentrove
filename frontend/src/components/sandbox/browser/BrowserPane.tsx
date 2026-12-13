@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog/ConfirmDialog';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { sandboxMachineId } from '@/store/machineOrigin';
+import { useUIStore } from '@/store/uiStore';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
 import {
   isPasteChord,
@@ -257,6 +258,16 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   useEffect(() => {
     if (isLive) sendView(true);
   }, [isLive, sendView]);
+
+  // A navigate starts a stopped browser server-side, so it needs only the socket, not `ready`.
+  const pendingUrl = useUIStore((s) =>
+    s.pendingBrowserUrl?.sandboxId === sandboxId ? s.pendingBrowserUrl.url : null,
+  );
+  useEffect(() => {
+    if (!isLive || pendingUrl === null) return;
+    useUIStore.setState({ pendingBrowserUrl: null });
+    send({ type: 'navigate', url: pendingUrl });
+  }, [isLive, pendingUrl, send]);
 
   const viewportWidth = server?.viewport.width;
   const viewportHeight = server?.viewport.height;

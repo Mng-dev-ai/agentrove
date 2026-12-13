@@ -756,6 +756,25 @@ describe('revealBrowserForAgent', () => {
   });
 });
 
+describe('openUrlInBrowser', () => {
+  it("puts a split chat's browser beside its pane and records the URL for its sandbox", () => {
+    state().setMountedSurface('A');
+    state().openChatInSplit('B');
+    state().focusTile('agent:primary');
+    useUIStore.setState({ pendingBrowserUrl: null });
+
+    state().openUrlInBrowser('B', 'sandbox-b', 'https://example.com/');
+
+    expect(state().visibleLayout).toEqual([['agent:primary', 'agent:split-1', 'browser:split-1']]);
+    expect(state().focusedTile).toBe('browser:split-1');
+    expect(state().activeAgentTile).toBe('agent:split-1');
+    expect(state().pendingBrowserUrl).toEqual({
+      sandboxId: 'sandbox-b',
+      url: 'https://example.com/',
+    });
+  });
+});
+
 describe('persistence', () => {
   it('writes version 1 with exactly the partialized keys in order', () => {
     state().setDiffStyle('split');
