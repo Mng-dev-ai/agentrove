@@ -5,7 +5,7 @@ import json
 import logging
 import mimetypes
 import posixpath
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import (
@@ -43,6 +43,7 @@ from app.db.session import get_db
 from app.models.db_models.chat import Chat, MessageAttachment
 from app.models.db_models.user import User
 from app.models.types import PermissionMode, RateLimits
+from app.models.schemas.ai_model import IncomingModelId
 from app.models.schemas.chat import (
     ActiveStreamStatus,
     AskCodeRequest,
@@ -129,7 +130,7 @@ OUTSIDE_FILE_ERRORS: dict[OutsideFileKind, tuple[int, str]] = {
 class TurnSettingsForm:
     def __init__(
         self,
-        model_id: str = Form(...),
+        model_id: Annotated[IncomingModelId, Form()],
         permission_mode: PermissionMode = Form("bypassPermissions"),
         thinking_mode: str | None = Form(None),
         worktree: bool = Form(False),
@@ -250,8 +251,8 @@ async def send_message(
 
 @router.post("/enhance-prompt", response_model=EnhancePromptResponse)
 async def enhance_prompt(
-    prompt: str = Form(...),
-    model_id: str = Form(...),
+    prompt: Annotated[str, Form()],
+    model_id: Annotated[IncomingModelId, Form()],
     ai_service: AgentService = Depends(get_agent_service),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, str]:

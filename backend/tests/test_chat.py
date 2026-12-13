@@ -307,6 +307,34 @@ async def test_create_list_and_get_chat(
     assert detail_response.json()["id"] == created["id"]
 
 
+async def test_create_chat_rejects_unknown_model_id(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+
+    response = await client.post(
+        "/api/v1/chat/chats",
+        json={
+            "title": "New Chat",
+            "model_id": "not-a-real-model",
+            "workspace_id": str(workspace.id),
+        },
+        headers=headers,
+    )
+    chat_count = await db_session.scalar(
+        select(func.count()).select_from(Chat).where(Chat.user_id == user.id)
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "model_id"]
+    assert chat_count == 0
+
+
 async def test_chats_reject_missing_token(client: AsyncClient) -> None:
     chat_id = UUID("00000000-0000-0000-0000-000000000001")
 
@@ -500,6 +528,46 @@ async def test_send_message_rejects_malformed_chat_id(
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("path", "data", "files"),
+    [
+        ("/api/v1/chat/chat", {"prompt": "Ship this"}, None),
+        ("/api/v1/chat/chats/{chat_id}/queue", {"content": "Queued"}, None),
+        (
+            "/api/v1/chat/chats/{chat_id}/queue",
+            {"content": "Queued"},
+            {"attached_files": ("notes.txt", b"notes", "text/plain")},
+        ),
+        ("/api/v1/chat/enhance-prompt", {"prompt": "Improve this"}, None),
+    ],
+)
+async def test_form_routes_reject_unknown_model_id(
+    endpoint_cache: EndpointCache,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    path: str,
+    data: dict[str, str],
+    files: dict[str, tuple[str, bytes, str]] | None,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+
+    response = await client.post(
+        path.format(chat_id=chat.id),
+        data={**data, "chat_id": str(chat.id), "model_id": "not-a-real-model"},
+        files=files,
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "model_id"]
+    assert await QueueService(endpoint_cache.store).get_queue(str(chat.id)) == []
+
+
 async def test_send_message_to_another_users_chat_is_rejected(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -569,6 +637,33 @@ async def test_ask_code_endpoint_answers_and_enforces_chat_access(
     assert other_response.status_code == 404
     assert failure_response.status_code == 503
     assert failure_response.json()["detail"] == "Ask failed"
+
+
+async def test_ask_code_rejects_unknown_model_id(
+    app: FastAPI,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    app.dependency_overrides[get_agent_service] = AgentServiceOverride()
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+
+    response = await client.post(
+        f"/api/v1/chat/chats/{chat.id}/ask-code",
+        json={
+            "question": "What does this do?",
+            "code": "pass",
+            "model_id": "not-a-real-model",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "model_id"]
 
 
 async def test_generate_chat_title_uses_first_user_message(
@@ -2022,6 +2117,39 @@ async def test_queued_message_never_expires(
     assert [item.content for item in await queue.get_queue(str(chat.id))] == [
         "Edited prompt"
     ]
+
+
+async def test_queued_message_with_retired_model_still_loads_and_edits(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    queue_url = f"/api/v1/chat/chats/{chat.id}/queue"
+    response = await client.post(
+        queue_url,
+        data={"content": "Queued prompt", "model_id": TEST_MODEL_ID},
+        headers=headers,
+    )
+    assert response.status_code == 201
+    monkeypatch.delitem(MODELS, TEST_MODEL_ID)
+
+    list_response = await client.get(queue_url, headers=headers)
+    update_response = await client.patch(
+        f"{queue_url}/{response.json()['id']}",
+        json={"content": "Edited prompt"},
+        headers=headers,
+    )
+
+    assert list_response.status_code == 200
+    assert list_response.json()[0]["model_id"] == TEST_MODEL_ID
+    assert update_response.status_code == 200
+    assert update_response.json()["content"] == "Edited prompt"
 
 
 async def test_queue_message_endpoint_validates_base_branch_before_queueing(

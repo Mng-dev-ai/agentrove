@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.models.schemas.ai_model import IncomingModelId
+
 
 class GitHubRepo(BaseModel):
     name: str
@@ -60,7 +62,7 @@ class GitHubCollaborator(BaseModel):
 class GeneratePRDescriptionRequest(BaseModel):
     title: str = Field(max_length=256)
     diff: str = Field(min_length=1, max_length=200_000)
-    model_id: str = Field(max_length=128)
+    model_id: IncomingModelId = Field(max_length=128)
 
 
 class GeneratePRDescriptionResponse(BaseModel):
@@ -69,7 +71,7 @@ class GeneratePRDescriptionResponse(BaseModel):
 
 class GenerateCommitMessageRequest(BaseModel):
     diff: str = Field(min_length=1, max_length=200_000)
-    model_id: str = Field(max_length=128)
+    model_id: IncomingModelId = Field(max_length=128)
 
 
 class GenerateCommitMessageResponse(BaseModel):
