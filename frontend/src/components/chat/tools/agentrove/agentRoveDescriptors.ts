@@ -132,17 +132,19 @@ export const buildInputSummary = (
   return summary(input);
 };
 
-export const collectLongInputFields = (
+export const collectInputFields = (
   toolName: string,
   input: ToolInput | null | undefined,
 ): { key: string; text: string }[] => {
-  const { longFields } = getDescriptor(toolName);
-  if (!longFields || !input) return [];
-  return longFields.flatMap((key) => {
-    // Trim only to detect blanks — keep the raw string, whitespace matters in prompts.
+  if (!input) return [];
+  const { longFields = [] } = getDescriptor(toolName);
+  const keys = [...longFields, ...Object.keys(input).filter((key) => !longFields.includes(key))];
+  return keys.flatMap((key) => {
     const raw = input[key];
-    if (typeof raw !== 'string' || !raw.trim()) return [];
-    return [{ key, text: raw }];
+    if (raw === null || raw === undefined) return [];
+    // Trim only to detect blanks — keep the raw string, whitespace matters in prompts.
+    if (typeof raw === 'string') return raw.trim() ? [{ key, text: raw }] : [];
+    return [{ key, text: formatResult(raw) }];
   });
 };
 
