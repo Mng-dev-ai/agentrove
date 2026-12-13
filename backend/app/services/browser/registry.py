@@ -110,7 +110,6 @@ class InFlightFrame:
     sampled: bool
     sampled_depth: int
     delivered_at_send: int
-    delivered_time_at_send: float
 
 
 class BrowserViewer:
@@ -121,7 +120,6 @@ class BrowserViewer:
         self.frames: deque[InFlightFrame] = deque()
         self.max_in_flight = 1
         self.delivered = 0
-        self._delivered_at = 0.0
         self.rate: float | None = None
         self.rtts: deque[float] = deque(maxlen=256)
         self.cycle: float | None = None
@@ -164,12 +162,9 @@ class BrowserViewer:
         if frame.sampled:
             now = time.monotonic()
             self.delivered += frame.size
-            self._delivered_at = now
             rtt = now - frame.sent_at
             self.rtts.append(rtt)
-            sample = (self.delivered - frame.delivered_at_send) / max(
-                rtt, now - frame.delivered_time_at_send, 0.001
-            )
+            sample = (self.delivered - frame.delivered_at_send) / max(rtt, 0.001)
             if self.rate is None or sample > self.rate:
                 self.rate = sample
             elif frame.sampled_depth >= 2:
@@ -195,8 +190,6 @@ class BrowserViewer:
     def _track(self, data: bytes, scaled: bool) -> None:
         now = time.monotonic()
         sampled_depth = 1 + sum(frame.sampled for frame in self.frames)
-        if sampled_depth == 1:
-            self._delivered_at = now
         self.frames.append(
             InFlightFrame(
                 sent_at=now,
@@ -206,7 +199,6 @@ class BrowserViewer:
                 sampled=True,
                 sampled_depth=sampled_depth,
                 delivered_at_send=self.delivered,
-                delivered_time_at_send=self._delivered_at,
             )
         )
 

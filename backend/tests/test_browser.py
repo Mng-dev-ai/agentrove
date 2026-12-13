@@ -1679,19 +1679,18 @@ async def test_frames_in_flight_across_hide_and_show_retire_unsampled(
         c_waited = c not in socket.frames()
         delivered = viewer.delivered
         clock.now += 0.1
-        c_sent_at = clock.now
         await ack(viewer)
         c_sent_after_a = socket.frames()[-1] == c
         clock.now += 0.1
         await ack(viewer)
-        delivered_after_b = (viewer.delivered, viewer._delivered_at)
+        delivered_after_b = viewer.delivered
         clock.now += 0.1
         await ack(viewer)
 
         assert (closed_while_hidden, closed_on_show) == (None, None)
         assert shown_sent_at == sent_at
         assert (c_waited, c_sent_after_a) == (True, True)
-        assert delivered_after_b == (delivered, c_sent_at)
+        assert delivered_after_b == delivered
         assert len(viewer.frames) == 0
         assert warmed_rate is not None and warmed_rate < 200_000 / 0.2
         assert viewer.rate == pytest.approx(200_000 / 0.2)
@@ -1765,26 +1764,6 @@ async def test_only_a_lone_frame_sets_the_compact_cycle(
 
     assert viewer.cycle is not None and viewer.cycle < COMPACT_CYCLE_SECONDS
     assert "compact" not in fake_browser.ops("input")[0]
-
-
-async def test_a_rate_sample_spans_the_deliveries_since_its_send(
-    clock: FakeClock,
-) -> None:
-    async with running_viewer(6) as (viewer, socket):
-        start = clock.now
-        await offer(viewer, 100_000, b"a")
-        clock.now = start + 0.01
-        await offer(viewer, 100_000, b"b")
-        clock.now = start + 0.21
-        await ack(viewer)
-        clock.now = start + 0.25
-        await offer(viewer, 100_000, b"c")
-        clock.now = start + 0.29
-        await ack(viewer)
-        clock.now = start + 0.37
-        await ack(viewer)
-
-        assert viewer.rate == pytest.approx(1_250_000)
 
 
 def statuses(browser_socket: FakeBrowserSocket) -> list[tuple[str, int | None]]:
