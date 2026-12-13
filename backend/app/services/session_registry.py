@@ -287,19 +287,28 @@ class SessionRegistry:
     async def _close_session(self, session: ChatSession) -> None:
         self._mcp_sessions.pop(session.mcp_session_id, None)
         task = session.active_generation_task
-        if task is not None and not task.done():
-            task.cancel()
-            try:
-                await asyncio.wait_for(task, timeout=TASK_CANCEL_TIMEOUT_SECONDS)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                pass
-
         try:
-            await session.acp_session.close()
-        except (OSError, ConnectionError) as exc:
-            logger.debug(
-                "Error closing ACP session for chat %s: %s", session.chat_id, exc
-            )
+            if task is not None and not task.done():
+                if not task.cancelling():
+                    task.cancel()
+                # Not wait_for: at the deadline it cancels the turn again, which
+                # aborts the recovery write its CancelledError handler runs.
+                _, pending = await asyncio.wait(
+                    {task}, timeout=TASK_CANCEL_TIMEOUT_SECONDS
+                )
+                if pending:
+                    logger.warning(
+                        "Turn for chat %s still running %.1fs after cancel",
+                        session.chat_id,
+                        TASK_CANCEL_TIMEOUT_SECONDS,
+                    )
+        finally:
+            try:
+                await session.acp_session.close()
+            except (OSError, ConnectionError) as exc:
+                logger.debug(
+                    "Error closing ACP session for chat %s: %s", session.chat_id, exc
+                )
 
 
 session_registry = SessionRegistry()
