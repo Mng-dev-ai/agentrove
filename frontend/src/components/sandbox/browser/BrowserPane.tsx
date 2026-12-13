@@ -221,8 +221,12 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
   }, []);
 
   const handleFrame = useCallback(
-    async (blob: Blob) => {
+    async (blob: Blob, isCurrent: () => boolean) => {
       const bitmap = await createImageBitmap(blob);
+      if (!isCurrent()) {
+        bitmap.close();
+        return;
+      }
       frameRef.current?.close();
       frameRef.current = bitmap;
       draw();
@@ -246,7 +250,15 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
 
   const sendView = useCallback(
     (auto: boolean) => {
-      if (size) send({ type: 'view', ...size, visible: isVisible && pageVisible, auto });
+      if (size) {
+        send({
+          type: 'view',
+          ...size,
+          visible: isVisible && pageVisible,
+          auto,
+          max_in_flight: 6,
+        });
+      }
     },
     [send, size, isVisible, pageVisible],
   );

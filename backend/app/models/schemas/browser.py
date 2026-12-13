@@ -139,6 +139,7 @@ class ViewMessage(BaseModel):
     height: Annotated[int, Field(ge=1, le=10000)]
     visible: bool
     auto: bool = False
+    max_in_flight: Annotated[int, Field(ge=1, le=6)] = 1
 
 
 class FrameAckMessage(BaseModel):

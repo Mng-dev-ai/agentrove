@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instanceService } from '@/services/instanceService';
 import { useUIStore } from '@/store/uiStore';
 import type { InstanceInfo } from '@/types/machine.types';
+import { logger } from '@/utils/logger';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
 
@@ -25,6 +26,13 @@ const SERVER_STATE: BrowserServerState = {
 const UPDATE_MESSAGE = 'Browser not available on this machine. Update Agentrove there.';
 
 const LATER = Math.floor(Date.now() / 1000) + 86_400;
+
+interface PendingDecode {
+  blob: Blob;
+  bitmap: { close: ReturnType<typeof vi.fn> };
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
 
 const mocks = vi.hoisted(() => ({
   getValidToken: vi.fn().mockResolvedValue('browser-token'),
@@ -83,6 +91,10 @@ class FakeWebSocket {
     this.dispatch('message', new MessageEvent('message', { data: JSON.stringify(data) }));
   }
 
+  frame(data: Blob): void {
+    this.dispatch('message', new MessageEvent('message', { data }));
+  }
+
   serverClose(code: number): void {
     this.readyState = 3;
     this.dispatch('close', new CloseEvent('close', { code }));
@@ -115,6 +127,32 @@ async function connect(state: Partial<BrowserServerState> = {}): Promise<FakeWeb
     ws.message({ type: 'state', ...SERVER_STATE, ...state });
   });
   return ws;
+}
+
+function stubDecodes(): PendingDecode[] {
+  const decodes: PendingDecode[] = [];
+  vi.stubGlobal(
+    'createImageBitmap',
+    (blob: Blob) =>
+      new Promise((resolve, reject) => {
+        const bitmap = { close: vi.fn() };
+        decodes.push({ blob, bitmap, resolve: () => resolve(bitmap), reject });
+      }),
+  );
+  return decodes;
+}
+
+function stubCanvas(): ReturnType<typeof vi.fn> {
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    clearRect: vi.fn(),
+    drawImage,
+  } as never);
+  return drawImage;
+}
+
+function frameAcks(ws: FakeWebSocket): number {
+  return ws.sentMessages().filter((sent) => (sent as { type: string }).type === 'frame_ack').length;
 }
 
 function pasteCookies(...domains: [string, string][]) {
@@ -212,6 +250,72 @@ describe('BrowserPane', () => {
     expect(ws.sentMessages()).toContainEqual({ type: 'dialog', accept: true });
   });
 
+  it('decodes frames one at a time, skips superseded ones and acks each in order', async () => {
+    const decodes = stubDecodes();
+    const drawImage = stubCanvas();
+    const ws = await connect();
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => new Blob([name]));
+
+    act(() => [a, b, c].forEach((blob) => ws.frame(blob!)));
+    expect(decodes.map((decode) => decode.blob)).toEqual([a]);
+    expect(frameAcks(ws)).toBe(0);
+
+    await act(async () => decodes[0]!.resolve());
+    await waitFor(() => expect(decodes).toHaveLength(2));
+    expect(decodes[1]!.blob).toBe(c);
+    expect(frameAcks(ws)).toBe(2);
+
+    await act(async () => decodes[1]!.resolve());
+    await waitFor(() => expect(frameAcks(ws)).toBe(3));
+    expect(drawImage.mock.calls.at(-1)?.[0]).toBe(decodes[1]!.bitmap);
+  });
+
+  it('keeps decoding after a failed decode', async () => {
+    const decodes = stubDecodes();
+    const drawImage = stubCanvas();
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const ws = await connect();
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => new Blob([name]));
+
+    act(() => [a, b, c].forEach((blob) => ws.frame(blob!)));
+    await act(async () => decodes[0]!.reject(new Error('bad jpeg')));
+    await waitFor(() => expect(decodes).toHaveLength(2));
+    expect(frameAcks(ws)).toBe(2);
+    await act(async () => decodes[1]!.resolve());
+    await waitFor(() => expect(frameAcks(ws)).toBe(3));
+
+    expect(decodes.map((decode) => decode.blob)).toEqual([a, c]);
+    expect(drawImage.mock.calls.at(-1)?.[0]).toBe(decodes[1]!.bitmap);
+    expect(logError).toHaveBeenCalledOnce();
+  });
+
+  it('drops the frames of a closed socket without drawing or acking them', async () => {
+    const decodes = stubDecodes();
+    const drawImage = stubCanvas();
+    const first = await connect();
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => new Blob([name]));
+    act(() => [a, b].forEach((blob) => first.frame(blob!)));
+
+    act(() => first.serverClose(1006));
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    const second = FakeWebSocket.instances[1]!;
+    act(() => {
+      second.open();
+      second.message({ type: 'state', ...SERVER_STATE });
+    });
+    act(() => second.frame(c!));
+    await waitFor(() => expect(decodes).toHaveLength(2));
+    await act(async () => decodes[1]!.resolve());
+    await waitFor(() => expect(frameAcks(second)).toBe(1));
+    await act(async () => decodes[0]!.resolve());
+
+    expect(decodes.map((decode) => decode.blob)).toEqual([a, c]);
+    expect(decodes[0]!.bitmap.close).toHaveBeenCalledOnce();
+    expect(drawImage.mock.calls.at(-1)?.[0]).toBe(decodes[1]!.bitmap);
+    expect(frameAcks(first)).toBe(0);
+  });
+
   it('reopens the socket from the disconnected overlay', async () => {
     const ws = await connect();
     act(() => ws.serverClose(1006));
@@ -267,8 +371,8 @@ describe('BrowserPane', () => {
     await waitFor(() => expect(views()).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(views()).toEqual([
-      { type: 'view', width: 800, height: 600, visible: true, auto: true },
-      { type: 'view', width: 800, height: 600, visible: true, auto: false },
+      { type: 'view', width: 800, height: 600, visible: true, auto: true, max_in_flight: 6 },
+      { type: 'view', width: 800, height: 600, visible: true, auto: false, max_in_flight: 6 },
     ]);
   });
 
@@ -326,8 +430,8 @@ describe('BrowserPane', () => {
     }
 
     expect(views().slice(1)).toEqual([
-      { type: 'view', width: 800, height: 600, visible: false, auto: true },
-      { type: 'view', width: 800, height: 600, visible: true, auto: true },
+      { type: 'view', width: 800, height: 600, visible: false, auto: true, max_in_flight: 6 },
+      { type: 'view', width: 800, height: 600, visible: true, auto: true, max_in_flight: 6 },
     ]);
   });
 

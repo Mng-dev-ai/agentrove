@@ -1,6 +1,13 @@
 {
   "client": [
-    { "type": "view", "width": 1280, "height": 800, "visible": true, "auto": true },
+    {
+      "type": "view",
+      "width": 1280,
+      "height": 800,
+      "visible": true,
+      "auto": true,
+      "max_in_flight": 6
+    },
     { "type": "frame_ack" },
     {
       "type": "mouse",
