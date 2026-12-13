@@ -33,13 +33,24 @@ from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
-from app.models.schemas.browser import BROWSER_CONTROL_ACTIONS, BrowserActionRequest
+from app.models.schemas.browser import (
+    BROWSER_CONTROL_ACTIONS,
+    BrowserActionRequest,
+    BrowserErrorMessage,
+    BrowserStateMessage,
+)
 from app.services import chat_events
 from app.services.browser import launch
 from app.services.browser import registry as registry_module
 from app.services.browser.control import BrowserError, Mutation
 from app.services.browser.process import BrowserWorker
-from app.services.browser.registry import BrowserSandbox, browser_registry
+from app.services.browser.registry import (
+    COMPACT_CYCLE_SECONDS,
+    DEFAULT_VIEWPORT,
+    BrowserSandbox,
+    BrowserViewer,
+    browser_registry,
+)
 from app.services.exceptions import SandboxException
 from app.services.sandbox_providers import SandboxProvider, SandboxProviderType
 from app.services.sandbox_providers.docker_provider import (
@@ -95,6 +106,20 @@ BROWSER_ACTION_ARGS: dict[str, dict[str, Any]] = {
     "tab_close": {"tab": "t1"},
     "dialog": {"accept": True},
 }
+READY_STATE = BrowserStateMessage(
+    status="ready",
+    install_progress=None,
+    tabs=[],
+    url="",
+    loading=False,
+    viewport=DEFAULT_VIEWPORT,
+    control="idle",
+    agent_chat=None,
+    dialog=None,
+    error=None,
+    held=False,
+)
+VIEWER_ERROR = BrowserErrorMessage(code="input_failed", message="Input failed.")
 CHROME_FOR_TESTING_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
@@ -183,12 +208,107 @@ class FakeBrowserSocket:
         return [message for _, message in self.texts if message["type"] == kind]
 
 
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+class RecordingViewerSocket:
+    def __init__(self) -> None:
+        self.sent: list[bytes | str] = []
+        self.state_gate: asyncio.Event | None = None
+
+    async def send_text(self, payload: str) -> None:
+        kind = json.loads(payload)["type"]
+        if kind == "state" and self.state_gate is not None:
+            await self.state_gate.wait()
+        self.sent.append(kind)
+
+    async def send_bytes(self, data: bytes) -> None:
+        self.sent.append(data)
+
+    def frames(self) -> list[bytes]:
+        return [item for item in self.sent if isinstance(item, bytes)]
+
+
+class SimulatedLink:
+    # Serializes frames at `bandwidth` bytes/s, then acks them `base_rtt` later.
+    def __init__(self, bandwidth: float, base_rtt: float) -> None:
+        self.bandwidth = bandwidth
+        self.base_rtt = base_rtt
+        self.free_at = 0.0
+        self.ack_times: list[float] = []
+        self.seen = 0
+
+    async def step(
+        self, viewer: BrowserViewer, socket: RecordingViewerSocket, clock: FakeClock
+    ) -> int:
+        while viewer.waiting is None:
+            await offer(viewer, 50_000)
+            self.track(socket, clock)
+        clock.now = self.ack_times.pop(0)
+        await ack(viewer)
+        self.track(socket, clock)
+        return len(viewer.frames)
+
+    def track(self, socket: RecordingViewerSocket, clock: FakeClock) -> None:
+        for frame in socket.frames()[self.seen :]:
+            self.free_at = max(self.free_at, clock.now) + len(frame) / self.bandwidth
+            self.ack_times.append(self.free_at + self.base_rtt)
+        self.seen = len(socket.frames())
+
+
 async def wait_until(predicate: Callable[[], object], timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:
             raise TimeoutError("condition not met before timeout")
         await asyncio.sleep(0.01)
+
+
+async def settle() -> None:
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+async def offer(viewer: BrowserViewer, size: int, label: bytes = b"f") -> bytes:
+    data = label.ljust(size, b".")
+    viewer.offer_frame(data)
+    await settle()
+    return data
+
+
+async def ack(viewer: BrowserViewer) -> None:
+    viewer.ack()
+    await settle()
+
+
+@asynccontextmanager
+async def running_viewer(
+    max_in_flight: int = 1,
+) -> AsyncIterator[tuple[BrowserViewer, RecordingViewerSocket]]:
+    socket = RecordingViewerSocket()
+    viewer = BrowserViewer(cast(WebSocket, socket))
+    viewer.max_in_flight = max_in_flight
+    viewer.set_visible(True)
+    task = asyncio.create_task(viewer.run())
+    try:
+        yield viewer, socket
+    finally:
+        viewer.close(1000)
+        await asyncio.wait_for(task, 1.0)
+
+
+async def warm(
+    viewer: BrowserViewer, clock: FakeClock, size: int, cycle: float, count: int = 3
+) -> None:
+    for _ in range(count):
+        await offer(viewer, size)
+        clock.now += cycle
+        await ack(viewer)
 
 
 def serve_browser(
@@ -298,6 +418,15 @@ async def live(setup: BrowserChat, endpoint_cache: EndpointCache) -> CachePubSub
     pubsub = endpoint_cache.store.pubsub()
     await pubsub.subscribe(REDIS_KEY_USER_CHATS_LIVE.format(user_id=setup.user.id))
     return pubsub
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    fake = FakeClock()
+    monkeypatch.setattr(
+        registry_module, "time", SimpleNamespace(monotonic=fake.monotonic)
+    )
+    return fake
 
 
 @pytest.mark.parametrize("action", sorted(BROWSER_ACTIONS))
@@ -1465,6 +1594,176 @@ async def test_a_hidden_viewer_gets_a_full_ack_timeout_once_shown(
 
 def view_visible(browser_socket: FakeBrowserSocket) -> None:
     browser_socket.push({"type": "view", "width": 1280, "height": 800, "visible": True})
+
+
+async def test_a_viewer_without_max_in_flight_keeps_one_frame_in_flight(
+    clock: FakeClock,
+) -> None:
+    async with running_viewer() as (viewer, socket):
+        await warm(viewer, clock, 100_000, 0.01)
+        first = await offer(viewer, 10_000, b"a")
+        await offer(viewer, 10_000, b"b")
+        before_ack = socket.frames()[3:]
+        await ack(viewer)
+
+        assert viewer.rate == pytest.approx(10_000_000)
+        assert before_ack == [first]
+        assert len(socket.frames()) == 5
+
+
+async def test_two_frames_go_out_and_more_only_within_the_budget(
+    clock: FakeClock,
+) -> None:
+    async with running_viewer(6) as (viewer, socket):
+        await warm(viewer, clock, 25_000, 0.13 + 25_000 / 1_250_000)
+        await offer(viewer, 100_000, b"a")
+        clock.now += 0.01
+        await offer(viewer, 100_000, b"b")
+        await offer(viewer, 100_000, b"c")
+
+        assert len(viewer.frames) == 2
+        assert viewer.waiting is not None
+
+    async with running_viewer(6) as (viewer, socket):
+        viewer.rate = 1_250_000
+        viewer.rtts.append(0.08)
+        await offer(viewer, 50_000, b"a")
+        await offer(viewer, 50_000, b"b")
+        await offer(viewer, 50_000, b"c")
+
+        assert len(viewer.frames) == 3
+
+
+async def test_queued_slow_acks_lower_the_rate_and_a_lone_one_does_not(
+    clock: FakeClock,
+) -> None:
+    async with running_viewer(6) as (viewer, socket):
+        link = SimulatedLink(5_000_000, 0.05)
+        warm_depths = [await link.step(viewer, socket, clock) for _ in range(40)]
+        link.bandwidth /= 4
+        slow_depths = [await link.step(viewer, socket, clock) for _ in range(40)]
+
+        assert max(warm_depths) == 6
+        assert max(slow_depths[-10:]) <= 3
+
+    async with running_viewer(6) as (viewer, socket):
+        await warm(viewer, clock, 50_000, 0.05)
+        warmed = viewer.rate
+        await offer(viewer, 50_000)
+        clock.now += 0.2
+        await ack(viewer)
+
+        assert viewer.rate == warmed
+
+
+async def test_frames_in_flight_across_hide_and_show_retire_unsampled(
+    clock: FakeClock,
+) -> None:
+    async with running_viewer(6) as (viewer, socket):
+        await warm(viewer, clock, 50_000, 0.06)
+        warmed_rate, warmed_cycle = viewer.rate, viewer.cycle
+        await offer(viewer, 50_000, b"a")
+        await offer(viewer, 50_000, b"b")
+        sent_at = [frame.sent_at for frame in viewer.frames]
+
+        viewer.set_visible(False)
+        clock.now += 40
+        viewer.send(VIEWER_ERROR)
+        await settle()
+        closed_while_hidden = viewer.close_code
+        viewer.set_visible(True)
+        await settle()
+        closed_on_show = viewer.close_code
+        shown_sent_at = [frame.sent_at for frame in viewer.frames]
+        c = await offer(viewer, 200_000, b"c")
+        c_waited = c not in socket.frames()
+        delivered = viewer.delivered
+        clock.now += 0.1
+        await ack(viewer)
+        c_sent_after_a = socket.frames()[-1] == c
+        clock.now += 0.1
+        await ack(viewer)
+        delivered_after_b = viewer.delivered
+        clock.now += 0.1
+        await ack(viewer)
+
+        assert (closed_while_hidden, closed_on_show) == (None, None)
+        assert shown_sent_at == sent_at
+        assert (c_waited, c_sent_after_a) == (True, True)
+        assert delivered_after_b == delivered
+        assert len(viewer.frames) == 0
+        assert warmed_rate is not None and warmed_rate < 200_000 / 0.2
+        assert viewer.rate == pytest.approx(200_000 / 0.2)
+        assert viewer.cycle == warmed_cycle
+
+
+async def test_the_oldest_frame_in_flight_times_the_viewer_out(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(registry_module, "VIEWER_ACK_TIMEOUT_SECONDS", 0.3)
+    async with running_viewer(6) as (viewer, socket):
+        start = clock.now
+        await offer(viewer, 10_000, b"a")
+        clock.now = start + 0.2
+        await offer(viewer, 10_000, b"b")
+        clock.now = start + 0.3
+        viewer.send(VIEWER_ERROR)
+        await settle()
+
+        assert viewer.close_code == WS_CLOSE_SLOW_VIEWER
+
+
+async def test_text_queued_during_a_state_send_goes_before_the_next_frame(
+    clock: FakeClock,
+) -> None:
+    async with running_viewer(6) as (viewer, socket):
+        socket.state_gate = asyncio.Event()
+        viewer.send_state(READY_STATE)
+        await settle()
+        frame = await offer(viewer, 10_000)
+        viewer.send(VIEWER_ERROR)
+        await settle()
+        socket.state_gate.set()
+        await settle()
+
+        assert socket.sent == ["state", "error", frame]
+
+
+async def test_only_a_lone_frame_sets_the_compact_cycle(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "1")
+    browser_socket, task = await open_viewer(setup)
+    browser_socket.push(
+        {
+            "type": "view",
+            "width": 1280,
+            "height": 800,
+            "visible": True,
+            "max_in_flight": 6,
+        }
+    )
+    await wait_until(lambda: browser_socket.binary)
+    [viewer] = setup.sandbox.viewers
+    browser_socket.push({"type": "frame_ack"})
+    await wait_until(lambda: viewer.cycle is not None)
+
+    viewer.offer_frame(b"a")
+    await wait_until(lambda: len(browser_socket.binary) == 2)
+    viewer.offer_frame(b"b")
+    await wait_until(lambda: len(browser_socket.binary) == 3)
+    browser_socket.push({"type": "frame_ack"})
+    await wait_until(lambda: len(viewer.frames) == 1)
+    await asyncio.sleep(0.2)
+    browser_socket.push({"type": "frame_ack"})
+    browser_socket.push({"type": "wheel", "x": 1, "y": 10, "dy": 100})
+    await wait_until(lambda: fake_browser.ops("input"))
+    await close_viewer(browser_socket, task)
+
+    assert viewer.cycle is not None and viewer.cycle < COMPACT_CYCLE_SECONDS
+    assert "compact" not in fake_browser.ops("input")[0]
 
 
 def statuses(browser_socket: FakeBrowserSocket) -> list[tuple[str, int | None]]:

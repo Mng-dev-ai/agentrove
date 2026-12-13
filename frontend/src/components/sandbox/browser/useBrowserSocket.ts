@@ -18,7 +18,7 @@ interface PendingCookies {
 
 export function useBrowserSocket(
   sandboxId: string,
-  onFrame: (frame: Blob) => Promise<void>,
+  onFrame: (frame: Blob, isCurrent: () => boolean) => Promise<void>,
   enabled: boolean,
 ) {
   const [state, dispatch] = useReducer(browserReducer, INITIAL_BROWSER_STATE);
@@ -52,6 +52,31 @@ export function useBrowserSocket(
     const connect = (token: string) => {
       const ws = new WebSocket(`${baseUrl}/${sandboxId}/browser`);
       wsRef.current = ws;
+      const frames: Blob[] = [];
+      let decoding = false;
+      const isCurrent = () => ws.readyState === WebSocket.OPEN;
+
+      // Serial so acks leave in arrival order; a frame with a newer one queued is acked undrawn.
+      const pumpFrames = async () => {
+        decoding = true;
+        try {
+          while (isCurrent() && frames.length > 0) {
+            const frame = frames.shift()!;
+            if (frames.length === 0) {
+              try {
+                await onFrameRef.current(frame, isCurrent);
+              } catch (error) {
+                logger.error('Browser frame decode failed', 'useBrowserSocket', error);
+              }
+            }
+            if (isCurrent()) {
+              ws.send(JSON.stringify({ type: 'frame_ack' } satisfies BrowserClientMessage));
+            }
+          }
+        } finally {
+          decoding = false;
+        }
+      };
 
       const handleOpen = () => {
         ws.send(JSON.stringify({ type: 'auth', token } satisfies BrowserClientMessage));
@@ -59,11 +84,8 @@ export function useBrowserSocket(
 
       const handleMessage = (event: MessageEvent) => {
         if (event.data instanceof Blob) {
-          void onFrameRef.current(event.data).finally(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'frame_ack' } satisfies BrowserClientMessage));
-            }
-          });
+          frames.push(event.data);
+          if (!decoding) void pumpFrames();
           return;
         }
         let message: BrowserServerMessage;

@@ -68,7 +68,14 @@ export type CookiesRequest =
 export type BrowserClientMessage =
   | BrowserInputMessage
   | { type: 'auth'; token: string }
-  | { type: 'view'; width: number; height: number; visible: boolean; auto: boolean }
+  | {
+      type: 'view';
+      width: number;
+      height: number;
+      visible: boolean;
+      auto: boolean;
+      max_in_flight: number;
+    }
   | { type: 'frame_ack' }
   | { type: 'navigate'; url: string }
   | { type: 'back' }

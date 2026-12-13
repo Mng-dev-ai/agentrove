@@ -7,6 +7,7 @@ import time
 from collections import deque
 from collections.abc import Coroutine
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
@@ -100,14 +101,27 @@ INTERRUPTED_ERROR = BrowserErrorBody(
 )
 
 
+@dataclass
+class InFlightFrame:
+    sent_at: float
+    deadline: float
+    size: int
+    lone_full: bool
+    sampled: bool
+    sampled_depth: int
+    delivered_at_send: int
+
+
 class BrowserViewer:
     def __init__(self, websocket: WebSocket) -> None:
         self.websocket = websocket
         self.visible = False
-        self.waiting: bytes | None = None
-        self.waiting_scaled = False
-        self.sent_at: float | None = None
-        self.sampled = False
+        self.waiting: tuple[bytes, bool] | None = None
+        self.frames: deque[InFlightFrame] = deque()
+        self.max_in_flight = 1
+        self.delivered = 0
+        self.rate: float | None = None
+        self.rtts: deque[float] = deque(maxlen=256)
         self.cycle: float | None = None
         self.close_code: int | None = None
         self._texts: deque[str] = deque()
@@ -125,41 +139,85 @@ class BrowserViewer:
 
     def offer_frame(self, data: bytes, scaled: bool = False) -> None:
         if self.visible:
-            self.waiting, self.waiting_scaled = data, scaled
+            self.waiting = (data, scaled)
             self._wake.set()
 
     def set_visible(self, visible: bool) -> None:
-        if visible and not self.visible and self.sent_at is not None:
-            self.sent_at = time.monotonic()
+        if visible and not self.visible:
+            deadline = time.monotonic() + VIEWER_ACK_TIMEOUT_SECONDS
+            for frame in self.frames:
+                frame.deadline = deadline
             self._wake.set()
         if not visible:
-            self.waiting, self.sampled = None, False
+            self.waiting = None
+            for frame in self.frames:
+                frame.sampled = False
         self.visible = visible
 
     def ack(self) -> None:
-        if self.sent_at is not None and self.sampled:
-            self.cycle = time.monotonic() - self.sent_at
-        self.sent_at = None
+        if not self.frames:
+            return
+        frame = self.frames.popleft()
+        # A frame in flight across a hide waited on the hidden window, not the link.
+        if frame.sampled:
+            now = time.monotonic()
+            self.delivered += frame.size
+            rtt = now - frame.sent_at
+            self.rtts.append(rtt)
+            sample = (self.delivered - frame.delivered_at_send) / max(rtt, 0.001)
+            if self.rate is None or sample > self.rate:
+                self.rate = sample
+            elif frame.sampled_depth >= 2:
+                # A lone frame leaves the link idle, so only a queued one shows its rate.
+                self.rate = 0.5 * self.rate + 0.5 * sample
+            if frame.lone_full:
+                self.cycle = rtt
         self._wake.set()
 
     def close(self, code: int) -> None:
         self.close_code = code
         self._wake.set()
 
+    def _admitted(self) -> bool:
+        depth = len(self.frames)
+        if depth < min(2, self.max_in_flight):
+            return True
+        if depth >= self.max_in_flight or self.rate is None:
+            return False
+        budget = 1.25 * self.rate * min(self.rtts)
+        return sum(frame.size for frame in self.frames) < budget
+
+    def _track(self, data: bytes, scaled: bool) -> None:
+        now = time.monotonic()
+        sampled_depth = 1 + sum(frame.sampled for frame in self.frames)
+        self.frames.append(
+            InFlightFrame(
+                sent_at=now,
+                deadline=now + VIEWER_ACK_TIMEOUT_SECONDS,
+                size=len(data),
+                lone_full=not scaled and not self.frames,
+                sampled=True,
+                sampled_depth=sampled_depth,
+                delivered_at_send=self.delivered,
+            )
+        )
+
     async def run(self) -> int:
         try:
             while self.close_code is None:
                 self._wake.clear()
-                while self._texts:
+                if self._texts:
                     await self.websocket.send_text(self._texts.popleft())
+                    continue
                 if self._state is not None:
                     state, self._state = self._state, None
                     await self.websocket.send_text(state)
-                if self.sent_at is None and self.waiting is not None:
-                    frame, self.waiting = self.waiting, None
-                    self.sent_at = time.monotonic()
-                    self.sampled = not self.waiting_scaled
-                    await self.websocket.send_bytes(frame)
+                    continue
+                if self.waiting is not None and self._admitted():
+                    (data, scaled), self.waiting = self.waiting, None
+                    self._track(data, scaled)
+                    await self.websocket.send_bytes(data)
+                    continue
                 await self._wait()
         except (RuntimeError, OSError):
             return 1000
@@ -167,9 +225,9 @@ class BrowserViewer:
 
     async def _wait(self) -> None:
         timeout = None
-        # A hidden window may never ack the frame in flight; don't time it out.
-        if self.sent_at is not None and self.visible:
-            timeout = self.sent_at + VIEWER_ACK_TIMEOUT_SECONDS - time.monotonic()
+        # A hidden window may never ack the frames in flight; don't time them out.
+        if self.frames and self.visible:
+            timeout = self.frames[0].deadline - time.monotonic()
             if timeout <= 0:
                 self.close_code = WS_CLOSE_SLOW_VIEWER
                 return
@@ -258,9 +316,11 @@ class BrowserSandbox:
         height: int,
         visible: bool,
         auto: bool,
+        max_in_flight: int,
     ) -> None:
         self.touch()
         shown = visible and not viewer.visible
+        viewer.max_in_flight = max_in_flight
         viewer.set_visible(visible)
         if not visible:
             await self._sync_screencast()
@@ -294,8 +354,14 @@ class BrowserSandbox:
         self, viewer: BrowserViewer, message: BrowserClientMessage
     ) -> None:
         match message:
-            case ViewMessage(width=width, height=height, visible=visible, auto=auto):
-                await self.view(viewer, width, height, visible, auto)
+            case ViewMessage(
+                width=width,
+                height=height,
+                visible=visible,
+                auto=auto,
+                max_in_flight=max_in_flight,
+            ):
+                await self.view(viewer, width, height, visible, auto, max_in_flight)
             case FrameAckMessage():
                 viewer.ack()
             case MouseMessage() | WheelMessage() | KeyMessage() | TextMessage():
@@ -415,7 +481,7 @@ class BrowserSandbox:
             shot = await worker.request(
                 {"op": "screenshot"}, ATTACH_SCREENSHOT_TIMEOUT_SECONDS
             )
-            if viewer.waiting is None and viewer.sent_at is None:
+            if viewer.waiting is None and not viewer.frames:
                 viewer.offer_frame(base64.b64decode(shot["jpeg_b64"]))
 
     async def ensure_worker(self, *, unless_held: bool = False) -> BrowserWorker:
