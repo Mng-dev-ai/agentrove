@@ -20,6 +20,7 @@ import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { sandboxMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import {
   isPasteChord,
   keyMessage,
@@ -160,7 +161,7 @@ function DialogBanner({
           aria-label="Dialog response"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (e.key === 'Enter') accept();
           }}
         />
@@ -521,7 +522,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
           onChange={(e) => setUrlDraft(e.target.value)}
           onBlur={() => setUrlDraft(null)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (e.key === 'Enter') {
               navigate(e.currentTarget.value);
               e.currentTarget.blur();

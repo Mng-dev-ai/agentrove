@@ -28,6 +28,7 @@ import { useCreateSubThreadMutation } from '@/hooks/queries/useChatQueries';
 import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
 import { useChatContext } from '@/hooks/useChatContext';
 import { insertToken } from '@/utils/mentionParser';
+import { isImeComposing } from '@/utils/keyboard';
 import { useModelStore } from '@/store/modelStore';
 import {
   useChatSettingsStore,
@@ -253,7 +254,7 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
                   setCursorPosition(e.target.selectionStart);
                 }}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (isImeComposing(e)) return;
                   handleSlashKeyDown(e);
                 }}
                 onKeyUp={handleCursorChange}

@@ -8,6 +8,7 @@ import { DialogError } from '@/components/ui/shared/DialogError/DialogError';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
+import { isImeComposing } from '@/utils/keyboard';
 import styles from './RenameModal.module.scss';
 
 interface RenameModalProps {
@@ -80,7 +81,7 @@ export function RenameModal({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen || e.isComposing || e.keyCode === 229) return;
+      if (!isOpen || isImeComposing(e)) return;
 
       if (e.key === 'Enter' && !isLoading && title.trim() !== '') {
         e.preventDefault();

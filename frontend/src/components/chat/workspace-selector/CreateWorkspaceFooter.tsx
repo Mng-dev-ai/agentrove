@@ -9,6 +9,7 @@ import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { useGitHubReposQuery } from '@/hooks/queries/useGitHubQueries';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { isDesktopApp } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import { open } from '@tauri-apps/plugin-dialog';
 import { CreateWorkspaceProviderToggle } from './CreateWorkspaceProviderToggle';
 import { CreateWorkspaceGitHubRepoItem } from './CreateWorkspaceGitHubRepoItem';
@@ -132,7 +133,7 @@ export function CreateWorkspaceFooter({ onCreated }: { onCreated: (id: string) =
           value={emptyName}
           onChange={(e) => setEmptyName(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (e.key === 'Enter') void handleCreateEmpty();
           }}
           placeholder="Workspace name"
@@ -245,7 +246,7 @@ export function CreateWorkspaceFooter({ onCreated }: { onCreated: (id: string) =
               value={gitUrl}
               onChange={(e) => setGitUrl(e.target.value)}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (isImeComposing(e)) return;
                 if (e.key === 'Enter') void handleCloneGit();
               }}
               placeholder="https://github.com/org/repo.git"

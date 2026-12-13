@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/primitives/Input/Input';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUIStore } from '@/store/uiStore';
+import { isImeComposing } from '@/utils/keyboard';
 import { findTextMatches } from './findTextMatches';
 import styles from './FindInChat.module.scss';
 
@@ -222,7 +223,7 @@ export const FindInChat = memo(function FindInChat({ scrollerRef }: FindInChatPr
 
   const handleInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.shiftKey) {

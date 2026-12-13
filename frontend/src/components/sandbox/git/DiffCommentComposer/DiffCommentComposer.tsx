@@ -3,7 +3,7 @@ import { CornerDownLeft, X } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Textarea } from '@/components/ui/primitives/Textarea/Textarea';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
-import { isTouchOnlyDevice } from '@/utils/platform';
+import { isSubmitEnter } from '@/utils/keyboard';
 import styles from './DiffCommentComposer.module.scss';
 
 interface DiffCommentComposerProps {
@@ -56,12 +56,7 @@ export function DiffCommentComposer({
           value={comment}
           onChange={(event) => setComment(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (
-              event.key === 'Enter' &&
-              !event.shiftKey &&
-              (event.metaKey || event.ctrlKey || !isTouchOnlyDevice())
-            ) {
+            if (isSubmitEnter(event)) {
               event.preventDefault();
               if (trimmed) onSubmit(trimmed);
             }

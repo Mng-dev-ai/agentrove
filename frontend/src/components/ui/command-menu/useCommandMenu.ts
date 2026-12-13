@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUIStore } from '@/store/uiStore';
 import { THEMES, type ThemeMeta } from '@/utils/theme';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import type { ViewType, SplitDirection, Theme } from '@/types/ui.types';
 import { useCommandMenuData } from './useCommandMenuData';
 import { isMainMode, isPanelMode } from './commandMenuModes';
@@ -235,8 +236,7 @@ export function useCommandMenu() {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Keys during IME composition belong to the candidate window
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       const { activeIndex: idx, mode: m } = stateRef.current;
       const len = listLengthRef.current;
 

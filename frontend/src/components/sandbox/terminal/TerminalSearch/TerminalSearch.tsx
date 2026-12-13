@@ -7,6 +7,7 @@ import type { ISearchResultChangeEvent, SearchAddon } from '@xterm/addon-search'
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import { buildSearchDecorations } from '@/utils/terminal';
 import type { Palette } from '@/types/ui.types';
 import styles from './TerminalSearch.module.scss';
@@ -118,7 +119,7 @@ export function TerminalSearch({
 
   const handleInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.shiftKey) {
