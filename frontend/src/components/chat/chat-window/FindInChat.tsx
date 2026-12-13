@@ -5,9 +5,9 @@ import { Input } from '@/components/ui/primitives/Input/Input';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUIStore } from '@/store/uiStore';
+import { isImeComposing } from '@/utils/keyboard';
 import { findTextMatches } from './findTextMatches';
 import styles from './FindInChat.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 // Registry names referenced by the ::highlight() rules in FindInChat.module.scss
 const HIGHLIGHT_ALL = 'find-in-chat';

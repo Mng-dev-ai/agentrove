@@ -8,8 +8,8 @@ import { Label } from '@/components/ui/primitives/Label/Label';
 import { Select } from '@/components/ui/primitives/Select/Select';
 import { useActiveChat } from '@/hooks/useActiveChat';
 import { useGitBranchesQuery, useGitCreateBranchMutation } from '@/hooks/queries/useSandboxQueries';
-import styles from './CreateBranchDialog.module.scss';
 import { isImeComposing } from '@/utils/keyboard';
+import styles from './CreateBranchDialog.module.scss';
 
 interface CreateBranchDialogProps {
   onClose: () => void;

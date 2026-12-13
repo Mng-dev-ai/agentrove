@@ -8,8 +8,8 @@ import { DialogError } from '@/components/ui/shared/DialogError/DialogError';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
-import styles from './RenameModal.module.scss';
 import { isImeComposing } from '@/utils/keyboard';
+import styles from './RenameModal.module.scss';
 
 interface RenameModalProps {
   isOpen: boolean;

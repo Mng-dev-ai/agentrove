@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUIStore } from '@/store/uiStore';
 import { THEMES, type ThemeMeta } from '@/utils/theme';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import type { ViewType, SplitDirection, Theme } from '@/types/ui.types';
 import { useCommandMenuData } from './useCommandMenuData';
 import { isMainMode, isPanelMode } from './commandMenuModes';
@@ -19,7 +20,6 @@ import {
   type MenuListItem,
   type MenuMode,
 } from './commandRegistry';
-import { isImeComposing } from '@/utils/keyboard';
 
 export function useCommandMenu() {
   const [query, setQuery] = useState('');

@@ -28,6 +28,7 @@ import { useCreateSubThreadMutation } from '@/hooks/queries/useChatQueries';
 import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
 import { useChatContext } from '@/hooks/useChatContext';
 import { insertToken } from '@/utils/mentionParser';
+import { isImeComposing } from '@/utils/keyboard';
 import { useModelStore } from '@/store/modelStore';
 import {
   useChatSettingsStore,
@@ -39,7 +40,6 @@ import { useChatMachineId } from '@/store/machineOrigin';
 import type { Chat } from '@/types/chat.types';
 import type { SlashCommand } from '@/types/ui.types';
 import styles from './CreateSubThreadDialog.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 interface CreateSubThreadDialogProps {
   parentChat: Chat;

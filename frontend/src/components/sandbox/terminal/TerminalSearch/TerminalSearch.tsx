@@ -7,10 +7,10 @@ import type { ISearchResultChangeEvent, SearchAddon } from '@xterm/addon-search'
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import { buildSearchDecorations } from '@/utils/terminal';
 import type { Palette } from '@/types/ui.types';
 import styles from './TerminalSearch.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 interface TerminalSearchProps {
   isReady: boolean;

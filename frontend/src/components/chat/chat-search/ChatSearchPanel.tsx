@@ -8,10 +8,10 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useSearchChatsQuery } from '@/hooks/queries/useChatQueries';
 import { useSearchMachineChatsQueries } from '@/hooks/queries/useMachineQueries';
 import { machineName, useOnlineRemoteMachineIds } from '@/store/machineStore';
+import { isImeComposing } from '@/utils/keyboard';
 import { ChatSearchResultGroup } from './ChatSearchResultGroup';
 import { hitKey, type SearchHit } from './searchHit';
 import styles from './ChatSearchPanel.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 const LIST_ID = 'chat-search-results';
 

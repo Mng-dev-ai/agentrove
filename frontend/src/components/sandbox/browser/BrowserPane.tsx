@@ -20,6 +20,7 @@ import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { sandboxMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { IS_MAC_PLATFORM } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import {
   isPasteChord,
   keyMessage,
@@ -40,7 +41,6 @@ import { cookiesOutcome, type CookiesAction, type CookiesOutcome } from './cooki
 import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 const VIEW_DEBOUNCE_MS = 150;
 

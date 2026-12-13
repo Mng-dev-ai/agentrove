@@ -9,12 +9,12 @@ import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { useGitHubReposQuery } from '@/hooks/queries/useGitHubQueries';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { isDesktopApp } from '@/utils/platform';
+import { isImeComposing } from '@/utils/keyboard';
 import { open } from '@tauri-apps/plugin-dialog';
 import { CreateWorkspaceProviderToggle } from './CreateWorkspaceProviderToggle';
 import { CreateWorkspaceGitHubRepoItem } from './CreateWorkspaceGitHubRepoItem';
 import { CreateWorkspaceRepoListSkeleton } from './CreateWorkspaceRepoListSkeleton';
 import styles from './CreateWorkspaceFooter.module.scss';
-import { isImeComposing } from '@/utils/keyboard';
 
 type CreationMode = 'none' | 'menu' | 'empty' | 'git';
 
