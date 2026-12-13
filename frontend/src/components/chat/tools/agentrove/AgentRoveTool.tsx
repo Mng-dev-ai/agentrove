@@ -5,7 +5,7 @@ import type { ToolAggregate } from '@/types/tools.types';
 import { ToolCard } from '../common/ToolCard/ToolCard';
 import {
   buildInputSummary,
-  collectLongInputFields,
+  collectInputFields,
   extractChatId,
   getDescriptor,
   parseAgentRoveResult,
@@ -19,11 +19,11 @@ import styles from './AgentRoveTool.module.scss';
 export const AgentRoveTool = memo(function AgentRoveTool({ tool }: { tool: ToolAggregate }) {
   const { label } = getDescriptor(tool.name);
   const summary = buildInputSummary(tool.name, tool.input);
-  const longFields = collectLongInputFields(tool.name, tool.input);
+  const inputFields = collectInputFields(tool.name, tool.input);
   const result = parseAgentRoveResult(tool.result);
   const resultSummary = summarizeResultData(result.data);
   const chatId = extractChatId(result.data);
-  const hasDetails = longFields.length > 0 || Boolean(result.text);
+  const hasDetails = inputFields.length > 0 || Boolean(result.text);
 
   return (
     <ToolCard
@@ -40,7 +40,7 @@ export const AgentRoveTool = memo(function AgentRoveTool({ tool }: { tool: ToolA
     >
       {hasDetails ? (
         <div className={styles.details}>
-          {longFields.map((field) => (
+          {inputFields.map((field) => (
             <div key={field.key} className={styles.field}>
               <span className={styles['field-label']}>{field.key}</span>
               <p className={styles['field-text']}>{field.text}</p>
