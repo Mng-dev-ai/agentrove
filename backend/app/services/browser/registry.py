@@ -123,7 +123,7 @@ class BrowserViewer:
         self.delivered = 0
         self._delivered_at = 0.0
         self.rate: float | None = None
-        self.rtts: deque[tuple[float, float]] = deque(maxlen=256)
+        self.rtts: deque[float] = deque(maxlen=256)
         self.cycle: float | None = None
         self.close_code: int | None = None
         self._texts: deque[str] = deque()
@@ -166,7 +166,7 @@ class BrowserViewer:
             self.delivered += frame.size
             self._delivered_at = now
             rtt = now - frame.sent_at
-            self.rtts.append((now, rtt))
+            self.rtts.append(rtt)
             sample = (self.delivered - frame.delivered_at_send) / max(
                 rtt, now - frame.delivered_time_at_send, 0.001
             )
@@ -187,14 +187,9 @@ class BrowserViewer:
         depth = len(self.frames)
         if depth < min(2, self.max_in_flight):
             return True
-        if depth >= self.max_in_flight or self.rate is None:
+        if depth >= self.max_in_flight or self.rate is None or not self.rtts:
             return False
-        horizon = time.monotonic() - 10
-        while self.rtts and self.rtts[0][0] < horizon:
-            self.rtts.popleft()
-        if not self.rtts:
-            return False
-        budget = 1.25 * self.rate * min(rtt for _, rtt in self.rtts)
+        budget = 1.25 * self.rate * min(self.rtts)
         return sum(frame.size for frame in self.frames) < budget
 
     def _track(self, data: bytes, scaled: bool) -> None:

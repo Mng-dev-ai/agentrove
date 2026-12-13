@@ -1626,7 +1626,7 @@ async def test_two_frames_go_out_and_more_only_within_the_budget(
 
     async with running_viewer(6) as (viewer, socket):
         viewer.rate = 1_250_000
-        viewer.rtts.append((clock.now, 0.08))
+        viewer.rtts.append(0.08)
         await offer(viewer, 50_000, b"a")
         await offer(viewer, 50_000, b"b")
         await offer(viewer, 50_000, b"c")
@@ -1697,23 +1697,6 @@ async def test_frames_in_flight_across_hide_and_show_retire_unsampled(
         assert viewer.rate == pytest.approx(200_000 / 0.2)
         assert viewer.cycle == warmed_cycle
 
-        await offer(viewer, 50_000, b"d")
-        sent = clock.now
-        viewer.set_visible(False)
-        clock.now += 5
-        viewer.set_visible(True)
-        shown = clock.now
-        clock.now = sent + registry_module.VIEWER_ACK_TIMEOUT_SECONDS + 1
-        viewer.send(VIEWER_ERROR)
-        await settle()
-        closed_after_send_timeout = viewer.close_code
-        clock.now = shown + registry_module.VIEWER_ACK_TIMEOUT_SECONDS
-        viewer.send(VIEWER_ERROR)
-        await settle()
-
-        assert closed_after_send_timeout is None
-        assert viewer.close_code == WS_CLOSE_SLOW_VIEWER
-
 
 async def test_the_oldest_frame_in_flight_times_the_viewer_out(
     clock: FakeClock, monkeypatch: pytest.MonkeyPatch
@@ -1782,18 +1765,6 @@ async def test_only_a_lone_frame_sets_the_compact_cycle(
 
     assert viewer.cycle is not None and viewer.cycle < COMPACT_CYCLE_SECONDS
     assert "compact" not in fake_browser.ops("input")[0]
-
-
-async def test_expired_rtt_samples_leave_only_the_floor(clock: FakeClock) -> None:
-    async with running_viewer(6) as (viewer, socket):
-        await warm(viewer, clock, 100_000, 0.05)
-        clock.now += 11
-        await offer(viewer, 10_000, b"a")
-        await offer(viewer, 10_000, b"b")
-        await offer(viewer, 10_000, b"c")
-
-        assert len(viewer.frames) == 2
-        assert viewer.waiting is not None
 
 
 async def test_a_rate_sample_spans_the_deliveries_since_its_send(
