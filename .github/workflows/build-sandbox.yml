@@ -6,6 +6,7 @@ on:
     paths:
       - 'sandbox/**'
       - 'scripts/**'
+      - 'backend/app/services/sandbox_providers/git-askpass.sh'
       - '.github/workflows/build-sandbox.yml'
   workflow_dispatch:
 
