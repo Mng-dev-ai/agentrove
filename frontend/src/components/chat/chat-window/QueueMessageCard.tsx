@@ -11,7 +11,7 @@ import { detectFileType } from '@/utils/fileTypes';
 import { HighlightedText } from '@/components/ui/shared/HighlightedText/HighlightedText';
 import { fetchAttachmentBlob } from '@/utils/file';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
-import { isTouchOnlyDevice } from '@/utils/platform';
+import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import type {
   LocalQueuedMessage,
   QueueMessageAttachment as QueueAttachment,
@@ -277,8 +277,8 @@ export const QueueMessageCard = memo(function QueueMessageCard({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && !e.shiftKey && (e.metaKey || e.ctrlKey || !isTouchOnlyDevice())) {
+      if (isImeComposing(e)) return;
+      if (isSubmitEnter(e)) {
         e.preventDefault();
         if (rescued) handleMoveToComposer();
         else handleSaveEdit();

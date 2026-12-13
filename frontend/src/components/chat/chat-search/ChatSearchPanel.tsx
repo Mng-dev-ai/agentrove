@@ -11,6 +11,7 @@ import { machineName, useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { ChatSearchResultGroup } from './ChatSearchResultGroup';
 import { hitKey, type SearchHit } from './searchHit';
 import styles from './ChatSearchPanel.module.scss';
+import { isImeComposing } from '@/utils/keyboard';
 
 const LIST_ID = 'chat-search-results';
 
@@ -165,8 +166,7 @@ export const ChatSearchPanel = memo(function ChatSearchPanel({
   }, [activeOption]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Keys during IME composition belong to the candidate window
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (isImeComposing(e)) return;
     const count = optionHits.length;
     if (e.key === 'Escape' && query) {
       e.preventDefault();

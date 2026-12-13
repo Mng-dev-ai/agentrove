@@ -17,7 +17,7 @@ import {
   DEFAULT_FAST_MODE,
 } from '@/store/chatSettingsStore';
 import { resolvePersona } from '@/utils/settings';
-import { isTouchOnlyDevice } from '@/utils/platform';
+import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import { useTokenDeleteKeyDown } from '@/hooks/useComposerTokens';
 import {
   sideQuestionErrorMessage,
@@ -257,8 +257,7 @@ export function useInputSubmit({
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<Element>) => {
-      // WebKit can send the candidate-confirming Enter after compositionend, as keyCode 229
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (isImeComposing(event)) return;
 
       const handledByMentions = handleMentionKeyDown(event);
       if (handledByMentions) return;
@@ -268,11 +267,7 @@ export function useInputSubmit({
 
       if (handleTokenDeleteKeyDown(event)) return;
 
-      if (
-        event.key === 'Enter' &&
-        !event.shiftKey &&
-        (event.metaKey || event.ctrlKey || !isTouchOnlyDevice())
-      ) {
+      if (isSubmitEnter(event)) {
         event.preventDefault();
         submitOrStop();
       }

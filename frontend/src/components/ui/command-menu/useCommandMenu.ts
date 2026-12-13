@@ -19,6 +19,7 @@ import {
   type MenuListItem,
   type MenuMode,
 } from './commandRegistry';
+import { isImeComposing } from '@/utils/keyboard';
 
 export function useCommandMenu() {
   const [query, setQuery] = useState('');
@@ -235,8 +236,7 @@ export function useCommandMenu() {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Keys during IME composition belong to the candidate window
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       const { activeIndex: idx, mode: m } = stateRef.current;
       const len = listLengthRef.current;
 

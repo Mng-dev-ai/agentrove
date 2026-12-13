@@ -10,6 +10,7 @@ import { IS_MAC_PLATFORM } from '@/utils/platform';
 import { buildSearchDecorations } from '@/utils/terminal';
 import type { Palette } from '@/types/ui.types';
 import styles from './TerminalSearch.module.scss';
+import { isImeComposing } from '@/utils/keyboard';
 
 interface TerminalSearchProps {
   isReady: boolean;
@@ -118,7 +119,7 @@ export function TerminalSearch({
 
   const handleInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.shiftKey) {

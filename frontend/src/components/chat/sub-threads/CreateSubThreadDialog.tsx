@@ -39,6 +39,7 @@ import { useChatMachineId } from '@/store/machineOrigin';
 import type { Chat } from '@/types/chat.types';
 import type { SlashCommand } from '@/types/ui.types';
 import styles from './CreateSubThreadDialog.module.scss';
+import { isImeComposing } from '@/utils/keyboard';
 
 interface CreateSubThreadDialogProps {
   parentChat: Chat;
@@ -253,7 +254,7 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
                   setCursorPosition(e.target.selectionStart);
                 }}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (isImeComposing(e)) return;
                   handleSlashKeyDown(e);
                 }}
                 onKeyUp={handleCursorChange}

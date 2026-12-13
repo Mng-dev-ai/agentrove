@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/primitives/Select/Select';
 import { useActiveChat } from '@/hooks/useActiveChat';
 import { useGitBranchesQuery, useGitCreateBranchMutation } from '@/hooks/queries/useSandboxQueries';
 import styles from './CreateBranchDialog.module.scss';
+import { isImeComposing } from '@/utils/keyboard';
 
 interface CreateBranchDialogProps {
   onClose: () => void;
@@ -69,7 +70,7 @@ export function CreateBranchDialog({ onClose }: CreateBranchDialogProps) {
               placeholder="feature/my-branch"
               className={styles.input}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (isImeComposing(e)) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleCreate();

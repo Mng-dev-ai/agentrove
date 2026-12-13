@@ -40,6 +40,7 @@ import { cookiesOutcome, type CookiesAction, type CookiesOutcome } from './cooki
 import { CookieImportDialog } from './CookieImportDialog';
 import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
+import { isImeComposing } from '@/utils/keyboard';
 
 const VIEW_DEBOUNCE_MS = 150;
 
@@ -160,7 +161,7 @@ function DialogBanner({
           aria-label="Dialog response"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (e.key === 'Enter') accept();
           }}
         />
@@ -521,7 +522,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
           onChange={(e) => setUrlDraft(e.target.value)}
           onBlur={() => setUrlDraft(null)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (e.key === 'Enter') {
               navigate(e.currentTarget.value);
               e.currentTarget.blur();
