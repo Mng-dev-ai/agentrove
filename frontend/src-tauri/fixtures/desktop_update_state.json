@@ -1,0 +1,12 @@
+{
+  "event": "update-state",
+  "states": [
+    { "status": "idle" },
+    { "status": "available", "version": "0.2.0" },
+    { "status": "downloading", "downloadedBytes": 1024, "totalBytes": 4096 },
+    { "status": "downloading", "downloadedBytes": 2048, "totalBytes": null },
+    { "status": "ready", "version": "0.2.0" },
+    { "status": "installing" },
+    { "status": "error", "message": "signature mismatch" }
+  ]
+}

@@ -14,6 +14,7 @@ import type {
 } from '@/types/chat.types';
 import type { MachineCapability } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
+import type { DesktopUpdateState } from '@/store/updateStore';
 
 type MessagesData = { pages: PaginatedMessages[]; pageParams: unknown[] };
 type ChannelPayload<K extends ChannelEnvelope['kind']> = Extract<
@@ -46,6 +47,20 @@ export const CHAT_EVENT_KEYS = {
   chat_archived: { kind: true, chat_id: true },
   chat_unarchived: { kind: true, chat_id: true },
 } satisfies { [K in ChatEvent['kind']]: Record<keyof Extract<ChatEvent, { kind: K }>, true> };
+
+export const DESKTOP_UPDATE_STATE_KEYS = {
+  idle: { status: true },
+  available: { status: true, version: true },
+  downloading: { status: true, downloadedBytes: true, totalBytes: true },
+  ready: { status: true, version: true },
+  installing: { status: true },
+  error: { status: true, message: true },
+} satisfies {
+  [K in DesktopUpdateState['status']]: Record<
+    keyof Extract<DesktopUpdateState, { status: K }>,
+    true
+  >;
+};
 
 export const MACHINE_CAPABILITY_KEYS = {
   workspace_browser: true,

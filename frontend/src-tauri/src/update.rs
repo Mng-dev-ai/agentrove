@@ -223,3 +223,45 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    const UPDATE_STATE_FIXTURE: &str = include_str!("../fixtures/desktop_update_state.json");
+
+    #[test]
+    fn update_state_matches_shared_fixture() {
+        let fixture: Value = serde_json::from_str(UPDATE_STATE_FIXTURE).unwrap();
+        assert_eq!(fixture["event"], UPDATE_STATE_EVENT);
+
+        let states = [
+            UpdateState::Idle,
+            UpdateState::Available {
+                version: "0.2.0".to_string(),
+            },
+            UpdateState::Downloading {
+                downloaded_bytes: 1024,
+                total_bytes: Some(4096),
+            },
+            UpdateState::Downloading {
+                downloaded_bytes: 2048,
+                total_bytes: None,
+            },
+            UpdateState::Ready {
+                version: "0.2.0".to_string(),
+            },
+            UpdateState::Installing,
+            UpdateState::Error {
+                message: "signature mismatch".to_string(),
+            },
+        ];
+        let serialized: Vec<Value> = states
+            .iter()
+            .map(|state| serde_json::to_value(state).unwrap())
+            .collect();
+        assert_eq!(Value::Array(serialized), fixture["states"]);
+    }
+}
