@@ -82,9 +82,11 @@ jobs:
           cd backend
           deptry . --requirements-files requirements.txt
 
-      - name: Check desktop requirements.lock is fresh
+      - name: Check requirements locks are fresh
         run: |
           pip install uv==0.13.10
+          uv pip compile backend/requirements.txt -o backend/requirements.lock --python-version 3.12 --quiet
+          git diff --exit-code backend/requirements.lock
           uv pip compile backend/requirements-core.txt -c backend/requirements.lock -o desktop/requirements.lock --python-version 3.12 --python-platform aarch64-apple-darwin --quiet
           git diff --exit-code desktop/requirements.lock
 
