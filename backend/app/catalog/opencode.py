@@ -368,6 +368,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:opencode/gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (OpenCode)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:opencode/grok-4.5": ModelInfo(
         "Grok 4.5 (OpenCode)",
         AgentKind.OPENCODE,
@@ -493,12 +499,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("none", "low", "medium", "xhigh"),
-    ),
-    "opencode:opencode/seaglass-alpha-free": ModelInfo(
-        "Seaglass Alpha Free (OpenCode)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode/subq-savant-1.4-free": ModelInfo(
         "SubQ Savant 1.4 Free (OpenCode)",
@@ -1123,6 +1123,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:amazon-bedrock/global.openai.gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (Global) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:amazon-bedrock/global.xai.grok-4.6": ModelInfo(
         "Grok 4.6 (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1146,7 +1152,7 @@ MODELS: dict[str, ModelInfo] = {
         "GLM-5.4 (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_000_000,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
+        effort_levels=("low", "high", "max"),
     ),
     "opencode:amazon-bedrock/google.gemma-4-26b-a4b": ModelInfo(
         "Gemma 4 26B A4B IT (Amazon Bedrock)",
@@ -1359,6 +1365,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:amazon-bedrock/openai.gpt-6.2-sol": ModelInfo(
         "GPT-6.2 Sol (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:amazon-bedrock/openai.gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -1621,6 +1633,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:amazon-bedrock/us.openai.gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (US) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:amazon-bedrock/us.xai.grok-4.6": ModelInfo(
         "Grok 4.6 (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1644,7 +1662,7 @@ MODELS: dict[str, ModelInfo] = {
         "GLM-5.4 (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_000_000,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
+        effort_levels=("low", "high", "max"),
     ),
     "opencode:amazon-bedrock/writer.palmyra-vision-7b": ModelInfo(
         "Palmyra Vision 7B (Amazon Bedrock)", AgentKind.OPENCODE, 4096
@@ -1822,6 +1840,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:github-copilot/gpt-6.2-sol": ModelInfo(
         "GPT-6.2 Sol (Github Copilot)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:github-copilot/gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (Github Copilot)",
         AgentKind.OPENCODE,
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -2316,6 +2340,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("none", "low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openai/gpt-6-luna-healthcare": ModelInfo(
+        "GPT-6 Luna Healthcare (Openai)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("none", "low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openai/gpt-6-sol": ModelInfo(
         "GPT-6 Sol (Openai)",
         AgentKind.OPENCODE,
@@ -2343,6 +2373,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("none", "low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openai/gpt-6.1-terra-healthcare": ModelInfo(
+        "GPT-6.1 Terra Healthcare (Openai)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("none", "low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openai/gpt-6.2-astra": ModelInfo(
         "GPT-6.2 Astra (Openai)",
         AgentKind.OPENCODE,
@@ -2363,6 +2399,18 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openai/gpt-6.2-sol-healthcare": ModelInfo(
         "GPT-6.2 Sol Healthcare (Openai)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:openai/gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (Openai)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:openai/gpt-6.3-astra-healthcare": ModelInfo(
+        "GPT-6.3 Astra Healthcare (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -2862,10 +2910,7 @@ MODELS: dict[str, ModelInfo] = {
         "Ling 3.2 Air (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/inclusionai/ling-3.2-flash": ModelInfo(
-        "Ling 3.2 Flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
-    ),
-    "opencode:openrouter/inclusionai/lingsante-3.1-air-vl": ModelInfo(
-        "LingSante 3.1 Air VL (Openrouter)", AgentKind.OPENCODE, 131_072
+        "Ling 3.2 Flash (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/inference-net/schematron-v2-small": ModelInfo(
         "Schematron V2 Small (Openrouter)", AgentKind.OPENCODE, 128_000
@@ -3352,6 +3397,12 @@ MODELS: dict[str, ModelInfo] = {
         1_050_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/openai/gpt-6.3-astra": ModelInfo(
+        "GPT-6.3 Astra (Openrouter)",
+        AgentKind.OPENCODE,
+        1_050_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/openai/gpt-audio": ModelInfo(
         "GPT Audio (Openrouter)", AgentKind.OPENCODE, 128_000
     ),
@@ -3673,13 +3724,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/tencent/hy-mt2-7b": ModelInfo(
         "Hy-MT2-7B (Openrouter)", AgentKind.OPENCODE, 8192
     ),
-    "opencode:openrouter/tencent/hy3": ModelInfo(
-        "Hy3 (Openrouter)",
-        AgentKind.OPENCODE,
-        262_144,
-        legacy=True,
-        effort_levels=("none", "low", "high"),
-    ),
     "opencode:openrouter/tencent/hy4": ModelInfo(
         "Hy4 (Openrouter)",
         AgentKind.OPENCODE,
@@ -3808,9 +3852,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/z-ai/glm-4.6v": ModelInfo(
         "GLM-4.6V (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
-    "opencode:openrouter/z-ai/glm-4.7": ModelInfo(
-        "GLM-4.7 (Openrouter)", AgentKind.OPENCODE, 202_752, legacy=True
     ),
     "opencode:openrouter/z-ai/glm-4.7-flash": ModelInfo(
         "GLM-4.7-Flash (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
