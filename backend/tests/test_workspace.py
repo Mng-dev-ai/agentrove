@@ -801,7 +801,11 @@ async def test_create_workspace_normalizes_github_https_url_before_clone(
 
 @pytest.mark.parametrize(
     "git_url",
-    ["git@github.com:agentrove/app.git", "https://gitlab.com/agentrove/app.git"],
+    [
+        "git@github.com:agentrove/app.git",
+        "https://gitlab.com/agentrove/app.git",
+        "https://git.example.org/app.git;",
+    ],
 )
 async def test_create_workspace_never_sends_github_token_to_other_transports(
     client: AsyncClient,
@@ -824,7 +828,8 @@ async def test_create_workspace_never_sends_github_token_to_other_transports(
     assert response.status_code == 201
     assert response.json()["source_url"] == git_url
     assert Path(response.json()["workspace_path"]).name.startswith("app-")
-    [(_args, env)] = fake_clone.calls
+    [(args, env)] = fake_clone.calls
+    assert args[-2] == git_url
     assert env is None
 
 

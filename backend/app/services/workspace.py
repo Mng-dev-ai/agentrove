@@ -5,7 +5,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, update
@@ -401,7 +401,7 @@ class WorkspaceService(BaseDbService[Workspace]):
         if candidate.startswith("git@"):
             return candidate
 
-        parsed = urlparse(candidate)
+        parsed = urlsplit(candidate)
         if parsed.scheme != "https":
             raise WorkspaceException(
                 "git_url must be an HTTPS or git@... SSH URL",
