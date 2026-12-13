@@ -10,6 +10,7 @@ import type { UseMutationOptions, UseQueryOptions, QueryClient } from '@tanstack
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { retryTransientOnce } from '@/hooks/queries/listLoad';
+import { evictChannel } from '@/hooks/queries/useChannelQueries';
 import { useMachineStore } from '@/store/machineStore';
 import { chatMachineId, useChatMachineId } from '@/store/machineOrigin';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -365,6 +366,24 @@ function evictDeletedChat(queryClient: QueryClient, subThreadIds: string[], chat
   // After the last chatMachineId reader: forgetting drops the chat's origin.
   void invalidateMachineChatLists(queryClient, chatMachineId(chatId));
   forgetChat(chatId);
+
+  // The server deletes channels linked to the chat with it.
+  const linkedChannels = new Map<string, Channel>();
+  const cachedChannels = [
+    ...queryClient
+      .getQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll })
+      .flatMap(([, channels]) => channels ?? []),
+    ...queryClient
+      .getQueriesData<Channel>({
+        queryKey: queryKeys.channelAll,
+        predicate: (query) => query.queryKey.length === queryKeys.channel().length,
+      })
+      .flatMap(([, channel]) => (channel ? [channel] : [])),
+  ];
+  for (const channel of cachedChannels) {
+    if (channel.parent_chat_id === chatId) linkedChannels.set(channel.id, channel);
+  }
+  for (const channel of linkedChannels.values()) void evictChannel(queryClient, channel);
 }
 
 export const useDeleteChatMutation = createMutation<string[], Error, string>(

@@ -14,10 +14,9 @@ import { evictThread } from '@/hooks/queries/chatListCache';
 import { createMutation } from '@/hooks/queries/createMutation';
 import { listLoadState, retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useChannelStore } from '@/store/channelStore';
-import { useChannelQueueStore } from '@/store/messageQueueStore';
 import { useMachineStore, useRemoteMachineIds } from '@/store/machineStore';
-import { forgetChat } from '@/store/forgetChat';
-import { channelMachineId, forgetChannelOrigin } from '@/store/machineOrigin';
+import { forgetChannel } from '@/store/forgetChat';
+import { channelMachineId } from '@/store/machineOrigin';
 import { logger } from '@/utils/logger';
 import type {
   Channel,
@@ -157,6 +156,16 @@ export const useRemoveChannelMemberMutation = createMutation<
   { channelId: string; memberId: string }
 >(({ channelId, memberId }) => channelService.removeMember(channelId, memberId), replaceChannel);
 
+// The server deletes every chat of the channel; layout is keyed by the channel id.
+export function evictChannel(queryClient: QueryClient, channel: Channel | string): Promise<void> {
+  const channelId = typeof channel === 'string' ? channel : channel.id;
+  queryClient.removeQueries({ queryKey: queryKeys.channel(channelId) });
+  useChannelStore.getState().releaseChannel(channelId);
+  forgetChannel(channel);
+  evictThread(queryClient, { kind: 'channel', id: channelId });
+  return queryClient.invalidateQueries({ queryKey: queryKeys.channelsAll });
+}
+
 export const useDeleteChannelMutation = createMutation<void, Error, string>(
   (channelId) => channelService.deleteChannel(channelId),
   (queryClient, _data, channelId) => {
@@ -166,22 +175,7 @@ export const useDeleteChannelMutation = createMutation<void, Error, string>(
         .getQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll })
         .flatMap(([, channels]) => channels ?? [])
         .find((cached) => cached.id === channelId);
-    queryClient.removeQueries({ queryKey: queryKeys.channel(channelId) });
-    useChannelStore.getState().releaseChannel(channelId);
-    useChannelQueueStore.getState().cleanupChats((id) => id === channelId);
-    const chatIds = channel
-      ? [
-          channel.anchor_chat_id,
-          ...[...channel.members, ...(channel.former_members ?? [])].map(
-            (member) => member.chat_id,
-          ),
-        ]
-      : [];
-    // The server deletes every chat of the channel; layout is keyed by the channel id.
-    for (const id of [channelId, ...chatIds]) forgetChat(id);
-    forgetChannelOrigin(channelId);
-    evictThread(queryClient, { kind: 'channel', id: channelId });
-    return queryClient.invalidateQueries({ queryKey: queryKeys.channelsAll });
+    return evictChannel(queryClient, channel ?? channelId);
   },
 );
 
