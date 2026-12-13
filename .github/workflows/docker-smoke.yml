@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'backend/Dockerfile'
+      - 'backend/entrypoint.sh'
+      - 'backend/migrate.py'
+      - 'backend/seed_data.py'
+      - 'backend/requirements.lock'
       - 'sandbox/docker/Dockerfile'
       - 'backend/app/services/browser/worker.cjs'
       - 'backend/app/services/sandbox_providers/git-askpass.sh'
