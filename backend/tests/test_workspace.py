@@ -563,7 +563,7 @@ async def test_delete_workspace_takes_a_chat_created_while_it_runs(
             user,
             ChatCreate(
                 title="Late Chat",
-                model_id="test-model",
+                model_id="sonnet",
                 workspace_id=UUID(workspace["id"]),
             ),
         )

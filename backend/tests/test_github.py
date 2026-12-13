@@ -239,6 +239,34 @@ async def test_github_generation_routes_translate_agent_errors(
     assert response.json()["detail"] == "Model unavailable"
 
 
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        (
+            "/api/v1/github/generate-pr-description",
+            {"title": "Add tests", "diff": DIFF, "model_id": "not-a-real-model"},
+        ),
+        (
+            "/api/v1/github/generate-commit-message",
+            {"diff": DIFF, "model_id": "not-a-real-model"},
+        ),
+    ],
+)
+async def test_github_generation_routes_reject_unknown_model_id(
+    app: FastAPI,
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    path: str,
+    payload: dict[str, str],
+) -> None:
+    app.dependency_overrides[get_agent_service] = FakeAgentService()
+
+    response = await client.post(path, json=payload, headers=auth_headers)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "model_id"]
+
+
 async def test_github_routes_reject_missing_token(client: AsyncClient) -> None:
     repos_response = await client.get("/api/v1/github/repositories")
     create_pr_response = await create_pull_request(client, {})

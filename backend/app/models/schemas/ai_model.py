@@ -1,6 +1,18 @@
-from pydantic import BaseModel
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel
+
+from app.catalog import MODELS
 from app.models.types import AgentKind, PermissionMode
+
+
+def _validate_model_id(value: str) -> str:
+    if value not in MODELS:
+        raise ValueError(f"Unknown model_id: {value}")
+    return value
+
+
+IncomingModelId = Annotated[str, AfterValidator(_validate_model_id)]
 
 
 class AIModelResponse(BaseModel):

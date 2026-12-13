@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.schemas.ai_model import IncomingModelId
 from app.models.db_models.enums import AttachmentType, MessageRole, MessageStreamStatus
 from app.models.types import PermissionMode
 from app.prompts.system_prompt import DEFAULT_PERSONA_NAME
@@ -71,7 +72,7 @@ class ChatBase(BaseModel):
 
 
 class ChatCreate(ChatBase):
-    model_id: str = Field(..., min_length=1, max_length=255)
+    model_id: IncomingModelId = Field(..., min_length=1, max_length=255)
     workspace_id: UUID
     parent_chat_id: UUID | None = None
 
@@ -140,7 +141,7 @@ class AskCodeRequest(BaseModel):
     language: str | None = Field(None, min_length=1, max_length=64)
     start_line: int | None = Field(None, ge=1)
     end_line: int | None = Field(None, ge=1)
-    model_id: str = Field(..., min_length=1, max_length=255)
+    model_id: IncomingModelId = Field(..., min_length=1, max_length=255)
 
 
 class AskCodeResponse(BaseModel):
