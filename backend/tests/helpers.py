@@ -4,14 +4,18 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat
 from app.models.db_models.push import PushDelivery
@@ -245,6 +249,22 @@ class CommitGate:
         self.reached.set()
         await self.release.wait()
         await commit()
+
+
+def alembic_config() -> Config:
+    config = Config()
+    config.set_main_option(
+        "script_location", str(Path(__file__).parents[1] / "migrations")
+    )
+    return config
+
+
+def upgrade_to_head(db_path: Path) -> None:
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            get_settings(), "DATABASE_URL", f"sqlite+aiosqlite:///{db_path}"
+        )
+        command.upgrade(alembic_config(), "head")
 
 
 async def create_authenticated_workspace(

@@ -8,13 +8,12 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import create_engine, event as sa_event, func, select
+from sqlalchemy import create_engine, event as sa_event, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.deps import get_agent_service
-from app.db.base_class import Base
 from app.db.session import SessionLocal, engine
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message
@@ -46,6 +45,7 @@ from tests.helpers import (
     create_chat_row,
     register_chat_turn,
     run_chat_turn,
+    upgrade_to_head,
     wait_for_latest_assistant,
 )
 
@@ -2282,8 +2282,10 @@ def explain_query_plan(
 def test_search_statement_plan_reads_role_from_index_only_when_unscoped(
     tmp_path: Path,
 ) -> None:
-    search_engine = create_engine(f"sqlite:///{tmp_path / 'search.db'}")
-    Base.metadata.create_all(search_engine)
+    db_path = tmp_path / "search.db"
+    upgrade_to_head(db_path)
+    search_engine = create_engine(f"sqlite:///{db_path}")
+    assert "alembic_version" in inspect(search_engine).get_table_names()
     sa_event.listen(
         search_engine, "before_cursor_execute", explain_query_plan, retval=True
     )
