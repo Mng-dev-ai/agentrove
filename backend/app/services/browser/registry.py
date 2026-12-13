@@ -182,7 +182,7 @@ class BrowserViewer:
         depth = len(self.frames)
         if depth < min(2, self.max_in_flight):
             return True
-        if depth >= self.max_in_flight or self.rate is None or not self.rtts:
+        if depth >= self.max_in_flight or self.rate is None:
             return False
         budget = 1.25 * self.rate * min(self.rtts)
         return sum(frame.size for frame in self.frames) < budget
