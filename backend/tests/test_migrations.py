@@ -10,11 +10,12 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from app.core.config import get_settings
 from app.db.base_class import Base
+
+from tests.helpers import alembic_config, upgrade_to_head
 
 BASE_REVISION = "e3bdc269cf4a"
 BEFORE_ONE_TIME_AUTOMATIONS = "d4f8a2c6e1b9"
@@ -63,14 +64,6 @@ assert set(Base.metadata.tables) == tables
 """
 COLUMN_VALUES = {("channel_messages", "status"): "completed"}
 CLEARED_TABLES = {"push_devices", "push_deliveries"}
-
-
-def _alembic_config() -> Config:
-    config = Config()
-    config.set_main_option(
-        "script_location", str(Path(__file__).parents[1] / "migrations")
-    )
-    return config
 
 
 def _column_value(table: sa.Table, column: sa.Column[Any]) -> Any:
@@ -163,7 +156,7 @@ def migration_engine(
         get_settings(), "DATABASE_URL", f"sqlite+aiosqlite:///{db_path}"
     )
     engine = sa.create_engine(f"sqlite:///{db_path}")
-    command.upgrade(_alembic_config(), BASE_REVISION)
+    command.upgrade(alembic_config(), BASE_REVISION)
     _seed_empty_tables(engine)
     yield engine
     engine.dispose()
@@ -174,11 +167,7 @@ def head_schema(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> dict[str, set[tuple[Any, ...]]]:
     db_path = tmp_path_factory.mktemp("head") / "head.db"
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(
-            get_settings(), "DATABASE_URL", f"sqlite+aiosqlite:///{db_path}"
-        )
-        command.upgrade(_alembic_config(), "head")
+    upgrade_to_head(db_path)
     engine = sa.create_engine(f"sqlite:///{db_path}")
     schema = _schema(engine)
     engine.dispose()
@@ -197,7 +186,7 @@ def test_head_schema_matches_models(
 def test_upgrade_and_downgrade_keep_every_row(
     migration_engine: sa.Engine, head_schema: dict[str, set[tuple[Any, ...]]]
 ) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     base_counts = _row_counts(migration_engine)
     base_schema = _schema(migration_engine)
     assert all(count == 1 for count in base_counts.values())
@@ -234,7 +223,7 @@ def test_preexisting_orphan_does_not_block_upgrade(migration_engine: sa.Engine) 
         conn.execute(chats.delete().where(chats.c.id == gap_id))
     base_counts = _row_counts(migration_engine)
 
-    command.upgrade(_alembic_config(), "head")
+    command.upgrade(alembic_config(), "head")
 
     assert {
         table: _row_counts(migration_engine)[table] for table in base_counts
@@ -242,7 +231,7 @@ def test_preexisting_orphan_does_not_block_upgrade(migration_engine: sa.Engine) 
 
 
 def test_upgrade_at_head_skips_foreign_key_check(migration_engine: sa.Engine) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     command.upgrade(config, "head")
     statements: list[str] = []
 
@@ -262,7 +251,7 @@ def test_upgrade_at_head_skips_foreign_key_check(migration_engine: sa.Engine) ->
 def test_migration_that_orphans_rows_is_rolled_back(
     migration_engine: sa.Engine, tmp_path: Path
 ) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     command.upgrade(config, "head")
     head = ScriptDirectory.from_config(config).get_current_head()
     versions = tmp_path / "orphaning_versions"
@@ -291,7 +280,7 @@ def test_migration_that_orphans_rows_is_rolled_back(
 def test_automation_downgrade_drops_unrepresentable_rows(
     migration_engine: sa.Engine,
 ) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     command.upgrade(config, "head")
     _seed_empty_tables(migration_engine)
     with migration_engine.begin() as conn:
@@ -333,7 +322,7 @@ def test_automation_downgrade_drops_unrepresentable_rows(
 
 
 def test_antigravity_mode_rename_round_trips(migration_engine: sa.Engine) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     command.upgrade(config, BEFORE_ANTIGRAVITY_MODE_RENAME)
     _seed_empty_tables(migration_engine)
     stream_actions = [
@@ -419,7 +408,7 @@ def test_antigravity_mode_rename_round_trips(migration_engine: sa.Engine) -> Non
 
 
 def test_message_agent_kind_backfill(migration_engine: sa.Engine) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     command.upgrade(config, BEFORE_MESSAGE_AGENT_KIND)
     _seed_empty_tables(migration_engine)
     rows = {
