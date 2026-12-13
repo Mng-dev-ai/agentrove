@@ -52,6 +52,8 @@ const STOP_MESSAGE = 'Stop the workspace browser? Open tabs close; logins are ke
 const UNSUPPORTED_MESSAGE = 'Browser not available on this machine. Update Agentrove there.';
 
 interface BrowserPaneProps {
+  // Chat whose pane this tile belongs to; it claims that chat's pending URL.
+  chatId: string;
   sandboxId: string;
   isVisible: boolean;
 }
@@ -187,7 +189,7 @@ function DialogBanner({
   );
 }
 
-export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
+export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<ImageBitmap | null>(null);
@@ -260,14 +262,14 @@ export function BrowserPane({ sandboxId, isVisible }: BrowserPaneProps) {
   }, [isLive, sendView]);
 
   // A navigate starts a stopped browser server-side, so it needs only the socket, not `ready`.
-  const pendingUrl = useUIStore((s) =>
-    s.pendingBrowserUrl?.sandboxId === sandboxId ? s.pendingBrowserUrl.url : null,
-  );
+  const hasPendingUrl = useUIStore((s) => s.pendingBrowserUrl?.chatId === chatId);
   useEffect(() => {
-    if (!isLive || pendingUrl === null) return;
+    if (!isLive || !hasPendingUrl) return;
+    const pending = useUIStore.getState().pendingBrowserUrl;
+    if (pending?.chatId !== chatId) return;
     useUIStore.setState({ pendingBrowserUrl: null });
-    send({ type: 'navigate', url: pendingUrl });
-  }, [isLive, pendingUrl, send]);
+    send({ type: 'navigate', url: pending.url });
+  }, [isLive, hasPendingUrl, chatId, send]);
 
   const viewportWidth = server?.viewport.width;
   const viewportHeight = server?.viewport.height;

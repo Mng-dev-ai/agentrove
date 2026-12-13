@@ -70,9 +70,9 @@ export type WorkspaceSlice = SplitViewState &
     ) => void;
     // Diff tab to select when that chat's diff view next renders.
     pendingDiffMode: { chatId: string; mode: DiffMode } | null;
-    // Page that sandbox's browser view navigates to once its socket is live.
-    pendingBrowserUrl: { sandboxId: string; url: string } | null;
-    openUrlInBrowser: (chatId: string, sandboxId: string, url: string) => void;
+    // Page the browser tile of that chat's pane navigates to once its socket is live.
+    pendingBrowserUrl: { chatId: string; url: string } | null;
+    openUrlInBrowser: (chatId: string, url: string) => void;
   };
 
 const isDesktop = (): boolean =>
@@ -140,19 +140,33 @@ function ownTabs(openTabs: TileId[], visibleLayout: TileId[][]): WorkspaceLayout
 function clearJumpsForChat(state: UIStoreState, chatId: string | null): Partial<UIStoreState> {
   const cleared: Partial<UIStoreState> = {};
   if (state.pendingFileOpen?.chatId === chatId) cleared.pendingFileOpen = null;
+  if (state.pendingBrowserUrl?.chatId === chatId) cleared.pendingBrowserUrl = null;
   return cleared;
 }
 
-// Only the tile that would claim the jump clears it (split owns its chat; primary owns the rest).
-function clearJumpsForTile(state: UIStoreState, tileId: TileId): Partial<UIStoreState> {
-  if (tileIdToViewType(tileId) !== 'editor') return {};
-  const jump = state.pendingFileOpen;
-  if (!jump) return {};
+// Split tiles own their slot's chat; primary tiles own the rest (and the landing editor).
+function tileOwnsChat(state: UIStoreState, tileId: TileId, chatId: string | undefined): boolean {
   const slot = splitSlotOfTile(tileId);
-  const owns = slot
-    ? jump.chatId === state.splitChatIds[slot - 1]
-    : !jump.chatId || !state.splitChatIds.includes(jump.chatId);
-  return owns ? { pendingFileOpen: null } : {};
+  return slot
+    ? chatId === state.splitChatIds[slot - 1]
+    : !chatId || !state.splitChatIds.includes(chatId);
+}
+
+// Only the tile that would claim the jump clears it.
+function clearJumpsForTile(state: UIStoreState, tileId: TileId): Partial<UIStoreState> {
+  const view = tileIdToViewType(tileId);
+  const { pendingFileOpen, pendingBrowserUrl } = state;
+  if (view === 'editor' && pendingFileOpen && tileOwnsChat(state, tileId, pendingFileOpen.chatId)) {
+    return { pendingFileOpen: null };
+  }
+  if (
+    view === 'browser' &&
+    pendingBrowserUrl &&
+    tileOwnsChat(state, tileId, pendingBrowserUrl.chatId)
+  ) {
+    return { pendingBrowserUrl: null };
+  }
+  return {};
 }
 
 function compactTileAfter(tileId: TileId, closedSlot: SplitSlot): TileId | null {
@@ -301,7 +315,8 @@ export const createWorkspaceSlice: StateCreator<
   mountedSurfaceId: null,
   handledPaneRequests: [],
 
-  setMountedSurface: (id) => set({ mountedSurfaceId: id, handledPaneRequests: [] }),
+  setMountedSurface: (id) =>
+    set({ mountedSurfaceId: id, handledPaneRequests: [], pendingBrowserUrl: null }),
 
   revealBrowserForAgent: (chatId, channelId) => {
     if (!isDesktop()) return;
@@ -330,12 +345,12 @@ export const createWorkspaceSlice: StateCreator<
     });
   },
 
-  openUrlInBrowser: (chatId, sandboxId, url) => {
+  openUrlInBrowser: (chatId, url) => {
     const state = get();
     const splitIndex = state.splitChatIds.indexOf(chatId);
     const slot = splitIndex >= 0 ? splitSlotAt(splitIndex) : null;
     const anchor = slot ? splitAgentTile(slot) : 'agent:primary';
-    set({ pendingBrowserUrl: { sandboxId, url } });
+    set({ pendingBrowserUrl: { chatId, url } });
     if (!isDesktop()) {
       get().toggleView('browser', false, anchor);
       return;
@@ -635,6 +650,9 @@ export const createWorkspaceSlice: StateCreator<
       const clearJump = state.pendingFileOpen?.chatId
         ? state.splitChatIds.includes(state.pendingFileOpen.chatId)
         : false;
+      const clearBrowserJump = state.pendingBrowserUrl
+        ? state.splitChatIds.includes(state.pendingBrowserUrl.chatId)
+        : false;
       set({
         splitChatIds: [],
         splitSessionPanelChatIds: [],
@@ -646,6 +664,7 @@ export const createWorkspaceSlice: StateCreator<
         activeAgentTile: 'agent:primary',
         focusedTile: null,
         ...(clearJump ? { pendingFileOpen: null } : {}),
+        ...(clearBrowserJump ? { pendingBrowserUrl: null } : {}),
       });
       return;
     }

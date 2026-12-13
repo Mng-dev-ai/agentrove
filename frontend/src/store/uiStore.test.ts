@@ -757,21 +757,30 @@ describe('revealBrowserForAgent', () => {
 });
 
 describe('openUrlInBrowser', () => {
-  it("puts a split chat's browser beside its pane and records the URL for its sandbox", () => {
+  it("puts a split chat's browser beside its pane and records the URL for that chat", () => {
     state().setMountedSurface('A');
     state().openChatInSplit('B');
     state().focusTile('agent:primary');
-    useUIStore.setState({ pendingBrowserUrl: null });
 
-    state().openUrlInBrowser('B', 'sandbox-b', 'https://example.com/');
+    state().openUrlInBrowser('B', 'https://example.com/');
 
     expect(state().visibleLayout).toEqual([['agent:primary', 'agent:split-1', 'browser:split-1']]);
     expect(state().focusedTile).toBe('browser:split-1');
     expect(state().activeAgentTile).toBe('agent:split-1');
-    expect(state().pendingBrowserUrl).toEqual({
-      sandboxId: 'sandbox-b',
-      url: 'https://example.com/',
-    });
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'B', url: 'https://example.com/' });
+  });
+
+  it('drops the request when its browser tile closes, not when another one does', () => {
+    state().setMountedSurface('A');
+    state().openChatInSplit('B');
+    state().openUrlInBrowser('A', 'https://example.com/');
+    state().openUrlInBrowser('B', 'https://example.org/');
+
+    state().removeTab('browser');
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'B', url: 'https://example.org/' });
+
+    state().removeTab('browser:split-1');
+    expect(state().pendingBrowserUrl).toBeNull();
   });
 });
 

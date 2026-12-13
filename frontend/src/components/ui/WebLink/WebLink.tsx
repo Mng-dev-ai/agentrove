@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { Link, type LinkProps } from '@/components/ui/primitives/Link/Link';
 import menuStyles from '@/components/ui/FilterMenu/FilterMenu.module.scss';
 import { DROPDOWN_MARGIN } from '@/config/constants';
+import { BrowserLinkTargetContext } from '@/contexts/BrowserLinkTargetContext';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useAnchoredPanel } from '@/hooks/useAnchoredPanel';
 import { sandboxMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { openExternalUrl } from '@/utils/openExternal';
+import { webLinkHost } from '@/utils/webLink';
 import styles from './WebLink.module.scss';
 
 const MENU_GAP = 4;
@@ -54,8 +56,9 @@ interface WebLinkMenuProps {
 
 function WebLinkMenu({ href, panelRef, pos, onDone }: WebLinkMenuProps) {
   const chat = use(ChatContext);
-  const chatId = chat?.chatId;
-  const sandboxId = chat?.sandboxId;
+  const target = use(BrowserLinkTargetContext) ?? chat;
+  const chatId = target?.chatId;
+  const sandboxId = target?.sandboxId;
   const browserSupported = useMachineCapability(sandboxMachineId(sandboxId), 'workspace_browser');
 
   useEffect(() => {
@@ -89,7 +92,7 @@ function WebLinkMenu({ href, panelRef, pos, onDone }: WebLinkMenuProps) {
           variant="unstyled"
           role="menuitem"
           className={styles.item}
-          onClick={() => run(() => useUIStore.getState().openUrlInBrowser(chatId, sandboxId, href))}
+          onClick={() => run(() => useUIStore.getState().openUrlInBrowser(chatId, href))}
         >
           Open in integrated browser
         </Button>
@@ -116,7 +119,8 @@ function WebLinkMenu({ href, panelRef, pos, onDone }: WebLinkMenuProps) {
 
 type WebLinkProps = Omit<LinkProps, 'href' | 'ref' | 'variant'> & { href: string };
 
-// An http(s) link whose click opens a menu; modifier clicks keep the browser's own handling.
+// A link whose click opens a menu; modifier clicks keep the browser's own handling. Only
+// http(s) URLs get the menu: its actions must never hand another scheme to an opener.
 export function WebLink({ href, children, ...props }: WebLinkProps) {
   const menu = useAnchoredPanel<HTMLAnchorElement>(menuPosition);
   const { isOpen, close, triggerRef } = menu;
@@ -130,6 +134,14 @@ export function WebLink({ href, children, ...props }: WebLinkProps) {
     window.addEventListener('scroll', handleScroll, true);
     return () => window.removeEventListener('scroll', handleScroll, true);
   }, [isOpen, close, triggerRef]);
+
+  if (!webLinkHost(href)) {
+    return (
+      <Link {...props} href={href} variant="unstyled" target="_blank" rel="noopener noreferrer">
+        {children}
+      </Link>
+    );
+  }
 
   return (
     <>

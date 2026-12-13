@@ -101,7 +101,7 @@ function renderPane(instance: InstanceInfo = { instance_id: 'instance-1' }) {
   vi.spyOn(instanceService, 'getInstance').mockResolvedValue(instance);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <BrowserPane sandboxId="sandbox-1" isVisible />
+      <BrowserPane chatId="chat-1" sandboxId="sandbox-1" isVisible />
     </QueryClientProvider>,
   );
 }
@@ -155,24 +155,30 @@ describe('BrowserPane', () => {
     vi.restoreAllMocks();
   });
 
-  it("navigates once to a pending URL for its own sandbox and leaves another sandbox's", async () => {
-    useUIStore.setState({
-      pendingBrowserUrl: { sandboxId: 'sandbox-2', url: 'https://other.example/' },
+  it('sends one navigate for one request when two live panes share the sandbox', async () => {
+    vi.spyOn(instanceService, 'getInstance').mockResolvedValue({ instance_id: 'instance-1' });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserPane chatId="chat-1" sandboxId="sandbox-1" isVisible />
+        <BrowserPane chatId="chat-2" sandboxId="sandbox-1" isVisible />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    act(() => {
+      for (const ws of FakeWebSocket.instances) {
+        ws.open();
+        ws.message({ type: 'state', ...SERVER_STATE });
+      }
     });
-    const ws = await connect({ status: 'stopped' });
-    expect(useUIStore.getState().pendingBrowserUrl?.sandboxId).toBe('sandbox-2');
 
     act(() => {
-      useUIStore.setState({
-        pendingBrowserUrl: { sandboxId: 'sandbox-1', url: 'https://example.com/' },
-      });
+      useUIStore.setState({ pendingBrowserUrl: { chatId: 'chat-2', url: 'https://example.com/' } });
     });
-    act(() => ws.message({ type: 'state', ...SERVER_STATE }));
 
-    const navigates = ws
-      .sentMessages()
-      .filter((sent) => (sent as { type: string }).type === 'navigate');
-    expect(navigates).toEqual([{ type: 'navigate', url: 'https://example.com/' }]);
+    const navigates = FakeWebSocket.instances.map((ws) =>
+      ws.sentMessages().filter((sent) => (sent as { type: string }).type === 'navigate'),
+    );
+    expect(navigates).toEqual([[], [{ type: 'navigate', url: 'https://example.com/' }]]);
     expect(useUIStore.getState().pendingBrowserUrl).toBeNull();
   });
 

@@ -1,5 +1,5 @@
 import { Children, useState, type ReactNode } from 'react';
-import { faviconUrl } from '@/utils/favicon';
+import { faviconUrl } from '@/utils/webLink';
 import styles from './markdownComponents.module.scss';
 
 // The icon shares a no-wrap span with the first character, so it never ends a line alone.

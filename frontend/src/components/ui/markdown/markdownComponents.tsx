@@ -15,6 +15,7 @@ import { Link } from '../primitives/Link/Link';
 import { FloatingTooltip } from '../FloatingTooltip/FloatingTooltip';
 import { WebLink } from '../WebLink/WebLink';
 import { isImageUrl } from '@/utils/fileTypes';
+import { webLinkHost } from '@/utils/webLink';
 import { parseFileHref, resolveFileLinkTarget } from '@/utils/file';
 import type { Workspace } from '@/types/workspace.types';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
@@ -78,15 +79,6 @@ function handleFileLinkKeyDown(
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
   openWorkspaceFile(href, chat, event.shiftKey);
-}
-
-function webLinkHost(href: string | undefined): string | null {
-  if (!href || !/^https?:/i.test(href)) return null;
-  try {
-    return new URL(href).hostname;
-  } catch {
-    return null;
-  }
 }
 
 // Module-level so every MarkdownBlock sees the same components identity forever

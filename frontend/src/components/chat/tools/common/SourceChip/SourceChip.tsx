@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { Globe } from 'lucide-react';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { WebLink } from '@/components/ui/WebLink/WebLink';
-import { faviconUrl } from '@/utils/favicon';
+import { faviconUrl } from '@/utils/webLink';
 import styles from './SourceChip.module.scss';
 
 interface SourceChipProps {
