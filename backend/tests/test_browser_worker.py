@@ -76,6 +76,19 @@ class RealWorker:
     def frames(self) -> list[dict[str, Any]]:
         return [event for event in self.events if event["event"] == "frame"]
 
+    async def send(self, inputs: list[dict[str, Any]], gap: float) -> None:
+        for request in inputs:
+            await self.worker.request(request)
+            await asyncio.sleep(gap)
+
+    async def frame_appears(
+        self, since: int, shape: tuple[bool, tuple[int, int]]
+    ) -> None:
+        deadline = time.monotonic() + 5
+        while shape not in map(frame_shape, self.frames()[since:]):
+            assert time.monotonic() < deadline, set(map(frame_shape, self.frames()))
+            await asyncio.sleep(0.05)
+
     async def state(self, predicate: Callable[[dict[str, Any]], bool]) -> None:
         deadline = time.monotonic() + 5
         while not (
@@ -114,6 +127,22 @@ ANIMATED_PAGE = (
     " for (let i = 0; i < pixels.length; i++) pixels[i] = Math.random() * 2 ** 32;"
     " c.putImageData(image, 0, 0); requestAnimationFrame(paint); })();</script>"
 )
+
+LIGHT_ANIMATED_PAGE = (
+    "<div id=dot style='position:absolute;width:20px;height:20px;background:red'>"
+    "</div><script>let x = 0; (function step() { x = (x + 1) % 700;"
+    " dot.style.left = x + 'px'; requestAnimationFrame(step); })();</script>"
+)
+
+TALL_PAGE = "<div style='height:20000px;background:linear-gradient(red,blue)'></div>"
+
+# The alert opens once, after the page has scrolled well into the gesture.
+SCROLL_ALERT_PAGE = TALL_PAGE + (
+    "<script>let alerted = false; addEventListener('scroll', () => {"
+    " if (!alerted && scrollY > 1500) { alerted = true; alert('far'); } });</script>"
+)
+
+WHEEL = {"op": "input", "kind": "wheel", "x": 100, "y": 100, "dx": 0, "dy": 100}
 
 SIGNALS_PAGE = b"""<!doctype html><title>Signals</title>
 <button onclick="window.open('/popup')">Popup</button>
@@ -169,6 +198,10 @@ def jpeg_size(data: bytes) -> tuple[int, int]:
         offset += 2 + int.from_bytes(data[offset + 2 : offset + 4])
     height = int.from_bytes(data[offset + 5 : offset + 7])
     return int.from_bytes(data[offset + 7 : offset + 9]), height
+
+
+def frame_shape(frame: dict[str, Any]) -> tuple[bool, tuple[int, int]]:
+    return frame.get("scaled", False), jpeg_size(base64.b64decode(frame["data"]))
 
 
 def live_processes_using(profile: Path) -> list[int]:
@@ -483,6 +516,150 @@ async def test_the_screencast_is_capped_and_ends_on_the_last_paint(
     while len(real_worker.frames()[-1]["data"]) * 10 > noise:
         assert time.monotonic() < deadline
         await asyncio.sleep(0.05)
+
+
+@pytest.mark.parametrize(
+    "gesture",
+    [
+        {"kind": "wheel", "x": 100, "y": 100, "dx": 0, "dy": 100},
+        {"kind": "mouse", "action": "move", "x": 100, "y": 100, "button": "left"},
+        {"kind": "key", "action": "down", "key": "a", "code": "KeyA", "text": "a"},
+    ],
+)
+async def test_user_input_lifts_the_frame_cap_for_a_second(
+    real_worker: RealWorker, gesture: dict[str, Any]
+) -> None:
+    await real_worker.open(LIGHT_ANIMATED_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+
+    before = len(real_worker.frames())
+    await real_worker.worker.request({"op": "input", **gesture})
+    await asyncio.sleep(0.8)
+    assert len(real_worker.frames()) - before >= 20
+
+    await asyncio.sleep(0.4)
+    before = len(real_worker.frames())
+    await asyncio.sleep(2)
+    assert len(real_worker.frames()) - before <= 2 * 15 + 3
+
+
+async def test_hover_keeps_the_frame_cap(real_worker: RealWorker) -> None:
+    await real_worker.open(LIGHT_ANIMATED_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+
+    before = len(real_worker.frames())
+    deadline = time.monotonic() + 2
+    x = 100
+    while time.monotonic() < deadline:
+        x += 1
+        await real_worker.worker.request(
+            {
+                "op": "input",
+                "kind": "mouse",
+                "action": "move",
+                "x": x,
+                "y": 100,
+                "button": "none",
+            }
+        )
+        await asyncio.sleep(0.1)
+    assert len(real_worker.frames()) - before <= 2 * 15 + 3
+
+
+async def test_a_slow_link_scrolls_on_half_size_frames_then_sharpens(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open(TALL_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+    before = len(real_worker.frames())
+
+    await real_worker.send([{**WHEEL, "compact": True}] * 8, 0.05)
+    await real_worker.frame_appears(before, (True, (400, 300)))
+
+    await asyncio.sleep(0.5)
+    assert frame_shape(real_worker.frames()[-1]) == (False, (800, 600))
+
+
+@pytest.mark.parametrize(
+    ("inputs", "gap"),
+    [
+        ([{**WHEEL, "compact": True}], 0.05),
+        ([WHEEL] * 6, 0.05),
+        (
+            [
+                {**click, "action": action, "compact": True}
+                for click in (
+                    {"kind": "mouse", "x": 100, "y": 100, "button": "left"},
+                    {"kind": "key", "key": "a", "code": "KeyA", "text": "a"},
+                )
+                for action in ("down", "up")
+            ],
+            0.02,
+        ),
+        ([WHEEL] * 2 + [{**WHEEL, "compact": True}] * 4, 0.05),
+    ],
+    ids=["one-wheel", "fast-link", "clicks-and-keys", "latched-full"],
+)
+async def test_input_that_is_not_a_slow_gesture_keeps_full_frames(
+    real_worker: RealWorker, inputs: list[dict[str, Any]], gap: float
+) -> None:
+    await real_worker.open(TALL_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+    before = len(real_worker.frames())
+
+    await real_worker.send([{"op": "input", **request} for request in inputs], gap)
+    await asyncio.sleep(0.5)
+
+    assert {frame_shape(frame) for frame in real_worker.frames()[before:]} <= {
+        (False, (800, 600))
+    }
+
+
+async def test_a_dialog_opened_mid_gesture_sharpens_once_answered(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open(SCROLL_ALERT_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+    before = len(real_worker.frames())
+
+    await real_worker.send([{**WHEEL, "compact": True}] * 4, 0.05)
+    await real_worker.frame_appears(before, (True, (400, 300)))
+    deadline = time.monotonic() + 5
+    while not [e for e in real_worker.events if e["event"] == "state"][-1]["dialog"]:
+        assert time.monotonic() < deadline
+        await real_worker.send([{**WHEEL, "compact": True}], 0.05)
+    await asyncio.sleep(0.5)
+    answered = len(real_worker.frames())
+    await real_worker.worker.request({"op": "dialog", "accept": True})
+
+    await real_worker.frame_appears(answered, (False, (800, 600)))
+    await asyncio.sleep(0.3)
+    assert frame_shape(real_worker.frames()[-1]) == (False, (800, 600))
+
+
+async def test_a_resize_mid_gesture_keeps_the_half_scale(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open(TALL_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+    scrolling = asyncio.create_task(
+        real_worker.send([{**WHEEL, "compact": True}] * 30, 0.05)
+    )
+    await real_worker.frame_appears(0, (True, (400, 300)))
+
+    resized = len(real_worker.frames())
+    await real_worker.worker.request({"op": "viewport", "width": 1000, "height": 700})
+    await real_worker.frame_appears(resized, (True, (500, 350)))
+    await scrolling
+
+    await asyncio.sleep(0.5)
+    assert frame_shape(real_worker.frames()[-1]) == (False, (1000, 700))
 
 
 async def test_another_chats_tab_ops_never_move_a_chats_page(

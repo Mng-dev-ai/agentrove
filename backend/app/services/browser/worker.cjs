@@ -15,6 +15,11 @@ const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
 const SCREENCAST_QUALITY = 60;
 // Playwright's screencast fps option only sizes Chromium's frames-in-flight window; frames come at the page's paint rate.
 const FRAME_INTERVAL_MS = 1000 / 15;
+// A user gesture gets every frame for a second; an untouched animating page keeps the cap.
+const INPUT_BOOST_MS = 1000;
+const GESTURE_SCALE = 0.5;
+const GESTURE_GAP_MS = 150;
+const GESTURE_QUIET_MS = 200;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
@@ -144,6 +149,7 @@ let pendingFrame = null;
 let blocked = false;
 let frameTimer = null;
 let lastFrameAt = -Infinity;
+let boostUntil = -Infinity;
 
 function writeLine(message) {
   if (!process.stdout.write(JSON.stringify(message) + '\n')) blocked = true;
@@ -156,7 +162,8 @@ process.stdout.on('drain', () => {
 
 function flushFrame() {
   if (!pendingFrame || blocked || frameTimer) return;
-  const wait = lastFrameAt + FRAME_INTERVAL_MS - performance.now();
+  const interval = performance.now() < boostUntil ? 0 : FRAME_INTERVAL_MS;
+  const wait = lastFrameAt + interval - performance.now();
   if (wait > 0) {
     frameTimer = setTimeout(() => {
       frameTimer = null;
@@ -167,12 +174,21 @@ function flushFrame() {
   const frame = pendingFrame;
   pendingFrame = null;
   lastFrameAt = performance.now();
-  writeLine(frame);
+  writeLine({ event: 'frame', data: frame.data.toString('base64'), ...(frame.scaled ? { scaled: true } : {}) });
 }
 
-function sendFrame(frame) {
-  pendingFrame = frame;
+function sendFrame(data, scaled) {
+  pendingFrame = { data, scaled };
   flushFrame();
+}
+
+function boostFrames() {
+  boostUntil = performance.now() + INPUT_BOOST_MS;
+  if (frameTimer) {
+    clearTimeout(frameTimer);
+    frameTimer = null;
+    flushFrame();
+  }
 }
 
 class OpError extends Error {
@@ -194,7 +210,8 @@ class Browser {
     this.active = null;
     this.selected = new Map();
     this.viewport = { width: 1280, height: 800 };
-    this.screencast = { on: false, page: null };
+    this.screencast = { on: false, run: null };
+    this.gesture = { mode: null, lastAt: -Infinity, timer: null };
     this.screencastQueue = Promise.resolve();
     this.controllers = new Map();
     this.stateQueued = false;
@@ -434,22 +451,56 @@ class Browser {
   }
 
   async syncScreencast(resized) {
-    const current = this.screencast.page;
-    if (current && (!this.screencast.on || current !== this.tabs.get(this.active) || resized.includes(current))) {
-      this.screencast.page = null;
+    const current = this.screencast.run;
+    if (
+      current &&
+      (!this.screencast.on ||
+        current.page !== this.tabs.get(this.active) ||
+        resized.includes(current.page) ||
+        // A dialog-blocked page never settles a restart; dialog() restores full size once it is answered.
+        (current.scale !== this.wantedScale() && !current.page.agentrove.dialog))
+    ) {
+      this.screencast.run = null;
       pendingFrame = null;
-      await current.screencast.stop().catch(() => {});
+      await current.page.screencast.stop().catch(() => {});
     }
     const page = this.tabs.get(this.active);
-    if (!this.screencast.on || !page || this.screencast.page === page) return;
-    this.screencast.page = page;
+    if (!this.screencast.on || !page || this.screencast.run?.page === page) return;
+    // Two runs can share a page, so a late frame from the old scale is dropped by its run, not its page.
+    const run = (this.screencast.run = { page, scale: this.wantedScale() });
     await page.screencast.start({
       onFrame: ({ data }) => {
-        if (this.screencast.page === page) sendFrame({ event: 'frame', data: data.toString('base64') });
+        if (this.screencast.run === run) sendFrame(data, run.scale < 1);
       },
-      size: this.viewport,
+      size: { width: Math.round(this.viewport.width * run.scale), height: Math.round(this.viewport.height * run.scale) },
       quality: SCREENCAST_QUALITY,
     });
+  }
+
+  wantedScale() {
+    return this.gesture.mode === 'compact' ? GESTURE_SCALE : 1;
+  }
+
+  continueGesture(request) {
+    const gesture = this.gesture;
+    if (isContinuous(request)) {
+      const now = performance.now();
+      if (gesture.mode === null && now - gesture.lastAt <= GESTURE_GAP_MS) {
+        gesture.mode = request.compact === true ? 'compact' : 'full';
+        if (gesture.mode === 'compact') this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
+      }
+      gesture.lastAt = now;
+    }
+    if (gesture.mode === null) return;
+    clearTimeout(gesture.timer);
+    gesture.timer = setTimeout(() => this.endGesture(), GESTURE_QUIET_MS);
+  }
+
+  endGesture() {
+    const compact = this.gesture.mode === 'compact';
+    this.gesture.mode = null;
+    this.gesture.timer = null;
+    if (compact) this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
   }
 
   // A page blocked by a dialog never settles a resize or a screencast restart, so it is
@@ -500,6 +551,10 @@ class Browser {
       case 'input':
         // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
         if (this.page().agentrove.dialog) return {};
+        if (!isHover(request)) {
+          boostFrames();
+          this.continueGesture(request);
+        }
         return untilDialog(this.page(), () => this.input(request));
       case 'tab':
         return this.tab(request, signal);
@@ -746,6 +801,14 @@ function clampViewport({ width, height }) {
     width: Math.round(Math.min(Math.max(width, 320), 3840)),
     height: Math.round(Math.min(Math.max(height, 240), 2160)),
   };
+}
+
+function isHover({ kind, action, button }) {
+  return kind === 'mouse' && action === 'move' && (!button || button === 'none');
+}
+
+function isContinuous({ kind, action, button }) {
+  return kind === 'wheel' || (kind === 'mouse' && action === 'move' && Boolean(button) && button !== 'none');
 }
 
 function throwIfAborted(signal) {

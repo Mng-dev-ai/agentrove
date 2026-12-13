@@ -18,6 +18,7 @@ from typing import Any
 # release reports another chat's tab when FAKE_BROWSER_OTHERS is set, and with
 # FAKE_BROWSER_HOLD_RELEASE set answers once FAKE_BROWSER_GATE exists or it is
 # cancelled, as the real worker ignores a cancel of release.
+# With FAKE_BROWSER_SCALED set, its frames carry "scaled": true.
 LOG_PATH = Path(os.environ["FAKE_BROWSER_LOG"])
 GATE_PATH = Path(os.environ["FAKE_BROWSER_GATE"])
 CHROMIUM_PATH = os.environ.get("FAKE_BROWSER_CHROMIUM")
@@ -25,6 +26,7 @@ FRAME_COUNT = int(os.environ.get("FAKE_BROWSER_FRAMES", "0"))
 CANCEL_DELAY_SECONDS = float(os.environ.get("FAKE_BROWSER_CANCEL_DELAY", "0"))
 HOLD_START = bool(os.environ.get("FAKE_BROWSER_HOLD_START"))
 HOLD_RELEASE = bool(os.environ.get("FAKE_BROWSER_HOLD_RELEASE"))
+SCALED = bool(os.environ.get("FAKE_BROWSER_SCALED"))
 LIVE_REFS = {"e1", "e2", "e3"}
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -85,9 +87,8 @@ class FakeBrowser:
             for index in range(1, FRAME_COUNT + 1):
                 await asyncio.sleep(0.05)
                 data = base64.b64encode(f"frame-{index}".encode()).decode()
-                write(
-                    {"event": "frame", "tab": "t1", "w": 1280, "h": 800, "data": data}
-                )
+                frame = {"event": "frame", "tab": "t1", "w": 1280, "h": 800}
+                write({**frame, "data": data, **({"scaled": True} if SCALED else {})})
         if op == "navigate":
             self.url = request["url"]
             self.state()
