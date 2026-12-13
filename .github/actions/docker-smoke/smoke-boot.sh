@@ -57,6 +57,7 @@ trap cleanup EXIT
 docker network create "$name" >/dev/null
 docker run -d --name "$redis" --network "$name" redis:7 >/dev/null
 docker run -d --name "$backend" --network "$name" \
+  -e ENVIRONMENT=production \
   -e SECRET_KEY=smoke-secret-key-not-for-any-real-deploy \
   -e REDIS_URL="redis://$redis:6379/0" \
   -e ADMIN_EMAIL=admin@smoke.example.com \
