@@ -104,4 +104,56 @@ describe('ChatPage split panes', () => {
     expect(ui.focusedTile).toBe('agent:split-2');
     expect(ui.activeAgentTile).toBe('agent:split-2');
   });
+
+  it('keeps the promoted chat jumps through the route change', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/chat/primary-chat']}>
+          <CaptureNavigate />
+          <Routes>
+            <Route path="/chat/:chatId" element={<ChatPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    act(() => {
+      useUIStore.getState().openChatInSplit('split-a');
+      useUIStore.getState().openChatInSplit('split-b');
+      useUIStore.getState().openUrlInBrowser('split-a', 'https://example.com/');
+      useUIStore.getState().openFileInEditor('a.ts', 'split-a', undefined, true);
+    });
+
+    act(() => {
+      useUIStore.getState().promoteFirstSplit();
+      navigate('/chat/split-a');
+    });
+
+    const ui = useUIStore.getState();
+    expect(ui.pendingBrowserUrl).toEqual({ chatId: 'split-a', url: 'https://example.com/' });
+    expect(ui.pendingFileOpen?.chatId).toBe('split-a');
+  });
+
+  it('drops the jumps when navigating to an unrelated chat', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/chat/primary-chat']}>
+          <CaptureNavigate />
+          <Routes>
+            <Route path="/chat/:chatId" element={<ChatPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    act(() => {
+      useUIStore.getState().openChatInSplit('split-a');
+      useUIStore.getState().openUrlInBrowser('split-a', 'https://example.com/');
+      useUIStore.getState().openFileInEditor('a.ts', 'split-a', undefined, true);
+    });
+
+    act(() => navigate('/chat/other-chat'));
+
+    const ui = useUIStore.getState();
+    expect(ui.pendingBrowserUrl).toBeNull();
+    expect(ui.pendingFileOpen).toBeNull();
+  });
 });

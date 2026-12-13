@@ -93,11 +93,13 @@ export function ChannelPage() {
     ui.closeSplitChat();
     ui.loadWorkspace(channelId);
     ui.setMountedSurface(channelId);
+    useUIStore.setState({ pendingBrowserUrl: null });
     ui.setLastThread({ kind: 'channel', id: channelId });
     return () => {
       const ui = useUIStore.getState();
       ui.stashWorkspace();
       ui.setMountedSurface(null);
+      useUIStore.setState({ pendingBrowserUrl: null });
     };
   }, [channelId]);
 

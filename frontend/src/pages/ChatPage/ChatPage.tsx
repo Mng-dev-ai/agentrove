@@ -83,6 +83,8 @@ export function ChatPage() {
       ui.setLastThread({ kind: 'chat', id: chatId });
     }
     ui.setMountedSurface(chatId ?? null);
+    // Promotion moves the workspace to this chat before navigating; its jumps belong here.
+    if (!workspaceAlreadyLive) useUIStore.setState({ pendingBrowserUrl: null });
     if (prevChatIdForResetRef.current !== chatId) {
       prevChatIdForResetRef.current = chatId;
       if (chatId && ui.splitChatIds.includes(chatId)) {
@@ -90,16 +92,19 @@ export function ChatPage() {
       }
       const pendingDiffMode = ui.pendingDiffMode?.chatId === chatId ? ui.pendingDiffMode : null;
       useUIStore.setState({
-        pendingFileOpen: null,
         pendingDiffMode,
         subThreadDialogOpen: false,
         createCommitDialogOpen: false,
         createPRDialogOpen: false,
         createBranchDialogOpen: false,
-        // Don't inherit prior chat's focus onto a same-id split tile.
+        // Don't inherit prior chat's jump or focus onto a same-id split tile.
         ...(workspaceAlreadyLive
           ? {}
-          : { focusedTile: null, activeAgentTile: 'agent:primary' as const }),
+          : {
+              pendingFileOpen: null,
+              focusedTile: null,
+              activeAgentTile: 'agent:primary' as const,
+            }),
       });
       if (pendingDiffMode) {
         ui.rebuildSplitLayout();
@@ -110,6 +115,7 @@ export function ChatPage() {
       const ui = useUIStore.getState();
       ui.stashWorkspace();
       ui.setMountedSurface(null);
+      if (ui.currentWorkspaceChatId === chatId) useUIStore.setState({ pendingBrowserUrl: null });
     };
   }, [chatId]);
 

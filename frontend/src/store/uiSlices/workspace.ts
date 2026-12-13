@@ -334,8 +334,7 @@ export const createWorkspaceSlice: WorkspaceSliceCreator = (set, get) => ({
   mountedSurfaceId: null,
   handledPaneRequests: [],
 
-  setMountedSurface: (id) =>
-    set({ mountedSurfaceId: id, handledPaneRequests: [], pendingBrowserUrl: null }),
+  setMountedSurface: (id) => set({ mountedSurfaceId: id, handledPaneRequests: [] }),
 
   revealBrowserForAgent: (chatId, channelId) => {
     if (!isDesktop()) return;
