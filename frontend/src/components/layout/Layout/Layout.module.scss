@@ -8,7 +8,7 @@
   flex-direction: column;
   // Full viewport height (old .h-viewport utility) — dvh keeps it correct under mobile browser chrome
   height: 100vh;
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
 }
 
 // Keyboard skip link — visually hidden until focused, then pinned top-left above all chrome

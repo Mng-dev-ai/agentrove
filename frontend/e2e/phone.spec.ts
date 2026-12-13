@@ -2,6 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, CHANNEL_NAME, STATIC_ORIGIN } from './playwright.config';
 
 const INSET = 34;
+const PHONE_HEIGHT = 844;
+// 844px phone minus a 336px on-screen keyboard
+const KEYBOARD_VIEWPORT_HEIGHT = 508;
 
 const problems: string[] = [];
 
@@ -110,6 +113,30 @@ async function expectBackdropMatches(
   await expectTypeMetrics(backdrop, fontSize, lineHeight, 'composer backdrop');
 }
 
+// The iOS keyboard shrinks only the visual viewport; Chromium can't produce one, so fake it
+async function setVisualViewportHeight(page: Page, height: number | null): Promise<void> {
+  await page.evaluate((height) => {
+    const viewport = window.visualViewport!;
+    if (height === null) Reflect.deleteProperty(viewport, 'height');
+    else Object.defineProperty(viewport, 'height', { configurable: true, value: height });
+    viewport.dispatchEvent(new Event('resize'));
+  }, height);
+}
+
+async function expectShellFollowsVisualViewport(page: Page): Promise<void> {
+  const titleBar = page.locator('[class*="_title-bar_"]');
+  const composerSurface = page.locator('[class*="_composer-surface_"]');
+  const bottom = () =>
+    composerSurface.evaluate((element) => element.getBoundingClientRect().bottom);
+
+  await setVisualViewportHeight(page, KEYBOARD_VIEWPORT_HEIGHT);
+  await expect.poll(bottom).toBeCloseTo(KEYBOARD_VIEWPORT_HEIGHT, 0);
+  expect(await titleBar.evaluate((element) => element.getBoundingClientRect().top)).toBe(0);
+
+  await setVisualViewportHeight(page, null);
+  await expect.poll(bottom).toBeCloseTo(PHONE_HEIGHT, 0);
+}
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const scrollWidth = await page.evaluate(() => document.scrollingElement!.scrollWidth);
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
@@ -137,6 +164,7 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expectInsetAppliedOnce(page, chatInput);
   await expectNoFocusZoom(page, chatInput);
   await expectNoHorizontalOverflow(page);
+  await expectShellFollowsVisualViewport(page);
 
   await expectBackdropMatches(chatInput, 16, 24);
   const probe = chatComposer.locator('[class*="_probe_"]');

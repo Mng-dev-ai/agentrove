@@ -152,17 +152,6 @@ export function Textarea({
     }
   }, [debouncedCursorChange, textareaRef]);
 
-  const scrollIntoViewOnMobile = useCallback(() => {
-    if (isMobile && textareaRef.current) {
-      setTimeout(() => {
-        textareaRef.current?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        });
-      }, 150);
-    }
-  }, [isMobile, textareaRef]);
-
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       setMessage(e.target.value);
@@ -202,7 +191,6 @@ export function Textarea({
         onKeyUp={handleCursorChange}
         onClick={handleCursorChange}
         onSelect={handleCursorChange}
-        onFocus={scrollIntoViewOnMobile}
         onScroll={syncBackdropScroll}
         placeholder={placeholder}
         disabled={isLoading || disabled}
