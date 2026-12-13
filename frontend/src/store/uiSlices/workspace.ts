@@ -75,6 +75,13 @@ export type WorkspaceSlice = SplitViewState &
     openUrlInBrowser: (chatId: string, url: string) => void;
   };
 
+type WorkspaceSliceCreator = StateCreator<
+  UIStoreState,
+  [['zustand/persist', unknown]],
+  [],
+  WorkspaceSlice
+>;
+
 const isDesktop = (): boolean =>
   typeof window !== 'undefined' && window.innerWidth >= MOBILE_BREAKPOINT;
 
@@ -136,50 +143,60 @@ function ownTabs(openTabs: TileId[], visibleLayout: TileId[][]): WorkspaceLayout
   };
 }
 
-// Drop jumps for a chat whose pane is going away (would fire in the wrong tile).
-function clearJumpsForChat(state: UIStoreState, chatId: string | null): Partial<UIStoreState> {
-  const cleared: Partial<UIStoreState> = {};
-  if (state.pendingFileOpen?.chatId === chatId) cleared.pendingFileOpen = null;
-  if (state.pendingBrowserUrl?.chatId === chatId) cleared.pendingBrowserUrl = null;
-  return cleared;
-}
-
-// Split tiles own their slot's chat; primary tiles own the rest (and the landing editor).
-function tileOwnsChat(state: UIStoreState, tileId: TileId, chatId: string | undefined): boolean {
-  const slot = splitSlotOfTile(tileId);
-  return slot
-    ? chatId === state.splitChatIds[slot - 1]
-    : !chatId || !state.splitChatIds.includes(chatId);
-}
-
-// Only the tile that would claim the jump clears it.
-function clearJumpsForTile(state: UIStoreState, tileId: TileId): Partial<UIStoreState> {
-  const view = tileIdToViewType(tileId);
-  const { pendingFileOpen, pendingBrowserUrl } = state;
-  if (view === 'editor' && pendingFileOpen && tileOwnsChat(state, tileId, pendingFileOpen.chatId)) {
-    return { pendingFileOpen: null };
-  }
-  if (
-    view === 'browser' &&
-    pendingBrowserUrl &&
-    tileOwnsChat(state, tileId, pendingBrowserUrl.chatId)
-  ) {
-    return { pendingBrowserUrl: null };
-  }
-  return {};
-}
-
-// Drop the browser jump once no open tab is the browser tile that would claim it.
-function clearBrowserJumpUnlessOpen(
+function claimingTile(
   state: UIStoreState,
-  openTabs: TileId[],
-): Partial<UIStoreState> {
-  const jump = state.pendingBrowserUrl;
-  if (!jump) return {};
-  const claimable = openTabs.some(
-    (tile) => tileIdToViewType(tile) === 'browser' && tileOwnsChat(state, tile, jump.chatId),
-  );
-  return claimable ? {} : { pendingBrowserUrl: null };
+  view: 'editor' | 'browser',
+  chatId: string | undefined,
+): TileId {
+  const index = chatId ? state.splitChatIds.indexOf(chatId) : -1;
+  return viewTypeToTileId(view, index >= 0 ? splitSlotAt(index) : null);
+}
+
+// A jump follows its chat across slots and lives while that chat's claiming tile is open.
+function jumpSurvives(
+  prev: UIStoreState,
+  next: UIStoreState,
+  view: 'editor' | 'browser',
+  chatId: string | undefined,
+  setInPatch: boolean,
+): boolean {
+  if (!next.openTabs.includes(claimingTile(next, view, chatId))) return false;
+  if (setInPatch) return true;
+  if (chatId && prev.splitChatIds.includes(chatId)) {
+    return next.splitChatIds.includes(chatId) || chatId === next.currentWorkspaceChatId;
+  }
+  return next.currentWorkspaceChatId === prev.currentWorkspaceChatId;
+}
+
+function setLayout(set: Parameters<WorkspaceSliceCreator>[0], patch: Partial<UIStoreState>): void {
+  set((prev) => {
+    const next = { ...prev, ...patch };
+    const { pendingFileOpen, pendingBrowserUrl } = next;
+    return {
+      ...patch,
+      pendingFileOpen:
+        pendingFileOpen &&
+        jumpSurvives(prev, next, 'editor', pendingFileOpen.chatId, 'pendingFileOpen' in patch)
+          ? pendingFileOpen
+          : null,
+      pendingBrowserUrl:
+        pendingBrowserUrl &&
+        jumpSurvives(prev, next, 'browser', pendingBrowserUrl.chatId, 'pendingBrowserUrl' in patch)
+          ? pendingBrowserUrl
+          : null,
+    };
+  });
+}
+
+// Mobile shows one view; the agents stay in openTabs so activateTab can switch back.
+function mobileViewPatch(target: TileId, owner: AgentTileId): Partial<UIStoreState> {
+  return {
+    openTabs: [...new Set<TileId>(['agent:primary', owner, target])],
+    visibleLayout: [[target]],
+    focusedTile: target,
+    activeAgentTile: agentTileFor(target),
+    mobileSessionPanelOpen: false,
+  };
 }
 
 function compactTileAfter(tileId: TileId, closedSlot: SplitSlot): TileId | null {
@@ -249,12 +266,7 @@ export function forgetWorkspaceChats(
   };
 }
 
-export const createWorkspaceSlice: StateCreator<
-  UIStoreState,
-  [['zustand/persist', unknown]],
-  [],
-  WorkspaceSlice
-> = (set, get) => ({
+export const createWorkspaceSlice: WorkspaceSliceCreator = (set, get) => ({
   sessionPanelOpen: getInitialSidebarState(),
   splitSessionPanelChatIds: [],
   mobileSessionPanelOpen: false,
@@ -292,11 +304,9 @@ export const createWorkspaceSlice: StateCreator<
   pendingBrowserUrl: null,
   openFileInEditor: (target, chatId, line, split = false) => {
     const state = get();
-    const splitIndex = chatId ? state.splitChatIds.indexOf(chatId) : -1;
-    const slot = splitIndex >= 0 ? splitSlotAt(splitIndex) : null;
-    const tileId = viewTypeToTileId('editor', slot);
+    const tileId = claimingTile(state, 'editor', chatId);
     const nonce = state.fileOpenNonce + 1;
-    set({
+    setLayout(set, {
       fileOpenNonce: nonce,
       pendingFileOpen: {
         target: typeof target === 'string' ? { kind: 'local', path: target } : target,
@@ -351,7 +361,7 @@ export const createWorkspaceSlice: StateCreator<
       return;
     }
     if (handled) return;
-    set({
+    setLayout(set, {
       openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
       visibleLayout: insertBeside(state.visibleLayout, anchor, tileId),
       handledPaneRequests: [...state.handledPaneRequests, owner],
@@ -363,13 +373,14 @@ export const createWorkspaceSlice: StateCreator<
     const splitIndex = state.splitChatIds.indexOf(chatId);
     const slot = splitIndex >= 0 ? splitSlotAt(splitIndex) : null;
     const anchor = slot ? splitAgentTile(slot) : 'agent:primary';
-    set({ pendingBrowserUrl: { chatId, url } });
+    const tileId = viewTypeToTileId('browser', slot);
+    const pendingBrowserUrl = { chatId, url };
     if (!isDesktop()) {
-      get().toggleView('browser', false, anchor);
+      setLayout(set, { ...mobileViewPatch(tileId, anchor), pendingBrowserUrl });
       return;
     }
-    const tileId = viewTypeToTileId('browser', slot);
-    set({
+    setLayout(set, {
+      pendingBrowserUrl,
       openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
       visibleLayout: state.visibleLayout.flat().includes(tileId)
         ? state.visibleLayout
@@ -415,16 +426,7 @@ export const createWorkspaceSlice: StateCreator<
       const owner = agentTileFor(tileId);
       const painted = paintedLayout(state.visibleLayout, state.focusedTile, true)[0]?.[0];
       const target = toggle && painted === tileId ? owner : tileId;
-      // Keep the agents in openTabs so activateTab can switch back.
-      const openTabs = [...new Set<TileId>(['agent:primary', owner, target])];
-      set({
-        openTabs,
-        ...clearBrowserJumpUnlessOpen(state, openTabs),
-        visibleLayout: [[target]],
-        focusedTile: target,
-        activeAgentTile: agentTileFor(target),
-        mobileSessionPanelOpen: false,
-      });
+      setLayout(set, mobileViewPatch(target, owner));
       return;
     }
     if (state.splitChatIds.length > 0) {
@@ -434,7 +436,7 @@ export const createWorkspaceSlice: StateCreator<
       } else if (visible) {
         get().focusTile(tileId);
       } else {
-        set({
+        setLayout(set, {
           openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
           visibleLayout: insertBeside(state.visibleLayout, agentTileFor(tileId), tileId),
           focusedTile: tileId,
@@ -448,7 +450,7 @@ export const createWorkspaceSlice: StateCreator<
       if (toggle && state.visibleLayout.flat().includes(tileId)) get().removeTab(tileId);
       else get().activateTab(tileId);
     } else {
-      set({ openTabs: [...state.openTabs, tileId] });
+      setLayout(set, { openTabs: [...state.openTabs, tileId] });
       get().activateTab(tileId);
     }
   },
@@ -463,7 +465,7 @@ export const createWorkspaceSlice: StateCreator<
       : direction === 'row'
         ? appendToLastRow(state.visibleLayout, tileId)
         : [...state.visibleLayout, [tileId]];
-    set({
+    setLayout(set, {
       openTabs: state.openTabs.includes(tileId) ? state.openTabs : [...state.openTabs, tileId],
       visibleLayout,
       focusedTile: tileId,
@@ -487,23 +489,19 @@ export const createWorkspaceSlice: StateCreator<
       const owner = agentTileFor(tileId);
       visibleLayout = [[openTabs.includes(owner) ? owner : 'agent:primary']];
     }
-    const patch: Partial<UIStoreState> = {
-      openTabs,
-      visibleLayout,
-      ...clearJumpsForTile(state, tileId),
-    };
+    const patch: Partial<UIStoreState> = { openTabs, visibleLayout };
     if (state.focusedTile === tileId) {
       const owner = agentTileFor(tileId);
       const next = visibleLayout.flat().includes(owner) ? owner : lastVisibleTile(visibleLayout);
       patch.focusedTile = next;
       patch.activeAgentTile = agentTileFor(next);
     }
-    set(patch);
+    setLayout(set, patch);
   },
 
   // Single agent view, no split; detaches so the next chat restores its tabs.
   resetWorkspace: () =>
-    set({
+    setLayout(set, {
       openTabs: ['agent:primary'],
       visibleLayout: [['agent:primary']],
       splitChatIds: [],
@@ -530,7 +528,7 @@ export const createWorkspaceSlice: StateCreator<
       openTabs: ['agent:primary'],
       visibleLayout: [['agent:primary']],
     };
-    set({
+    setLayout(set, {
       layoutsByChat,
       currentWorkspaceChatId: workspaceId,
       openTabs: restored.openTabs,
@@ -549,10 +547,8 @@ export const createWorkspaceSlice: StateCreator<
       return;
     }
     // Split chats stay open as background tabs, as activateTab leaves them.
-    const openTabs: TileId[] = ['agent:primary', ...state.openTabs.filter(isSplitTile)];
-    set({
-      openTabs,
-      ...clearBrowserJumpUnlessOpen(state, openTabs),
+    setLayout(set, {
+      openTabs: ['agent:primary', ...state.openTabs.filter(isSplitTile)],
       visibleLayout: [['agent:primary']],
       focusedTile: 'agent:primary',
       activeAgentTile: 'agent:primary',
@@ -578,7 +574,7 @@ export const createWorkspaceSlice: StateCreator<
       get().openChatTab(chatId);
       if (!isDesktop()) return;
       const tile = splitAgentTile(splitSlotAt(existingIndex));
-      set(rebuildSplitGrid(state, state.splitChatIds));
+      setLayout(set, rebuildSplitGrid(state, state.splitChatIds));
       get().focusTile(tile);
       return;
     }
@@ -591,10 +587,10 @@ export const createWorkspaceSlice: StateCreator<
       focusedTile: null,
     };
     if (!isDesktop()) {
-      set({ splitChatIds, ...resetFocus });
+      setLayout(set, { splitChatIds, ...resetFocus });
       return;
     }
-    set({
+    setLayout(set, {
       splitChatIds,
       ...rebuildSplitGrid(state, splitChatIds),
       ...resetFocus,
@@ -610,7 +606,7 @@ export const createWorkspaceSlice: StateCreator<
     get().openChatInSplit(chatId);
     if (isDesktop()) return;
     const state = get();
-    set(rebuildSplitGrid(state, state.splitChatIds));
+    setLayout(set, rebuildSplitGrid(state, state.splitChatIds));
     get().focusTile(splitAgentTile(splitSlotAt(state.splitChatIds.indexOf(chatId))));
   },
 
@@ -625,7 +621,7 @@ export const createWorkspaceSlice: StateCreator<
       if (visibleLayout.flat().includes(tile)) return;
       visibleLayout = insertBeside(visibleLayout, ownTiles[i - 1] ?? 'agent:primary', tile);
     });
-    set({ ...grid, visibleLayout });
+    setLayout(set, { ...grid, visibleLayout });
   },
 
   promoteFirstSplit: () => {
@@ -638,7 +634,7 @@ export const createWorkspaceSlice: StateCreator<
       .map((row) => row.map(promotedTile).filter((tile) => tile !== null))
       .filter((row) => row.length > 0);
     if (visibleLayout.length === 0) visibleLayout = agentGridFor(1 + splitChatIds.length);
-    set({
+    setLayout(set, {
       layoutsByChat: {
         ...state.layoutsByChat,
         [closedChatId]: ownTabs(state.openTabs, state.visibleLayout),
@@ -653,7 +649,6 @@ export const createWorkspaceSlice: StateCreator<
       visibleLayout,
       focusedTile: state.focusedTile ? promotedTile(state.focusedTile) : null,
       activeAgentTile: agentTileFor(promotedTile(state.activeAgentTile) ?? 'agent:primary'),
-      ...clearJumpsForChat(state, closedChatId),
     });
   },
 
@@ -664,13 +659,7 @@ export const createWorkspaceSlice: StateCreator<
       const openTabs = state.openTabs.filter((tile) => !isSplitTile(tile));
       let visibleLayout = filterLayout(state.visibleLayout, (tile) => !isSplitTile(tile));
       if (visibleLayout.length === 0) visibleLayout = [['agent:primary']];
-      const clearJump = state.pendingFileOpen?.chatId
-        ? state.splitChatIds.includes(state.pendingFileOpen.chatId)
-        : false;
-      const clearBrowserJump = state.pendingBrowserUrl
-        ? state.splitChatIds.includes(state.pendingBrowserUrl.chatId)
-        : false;
-      set({
+      setLayout(set, {
         splitChatIds: [],
         splitSessionPanelChatIds: [],
         handledPaneRequests: state.handledPaneRequests.filter(
@@ -680,8 +669,6 @@ export const createWorkspaceSlice: StateCreator<
         visibleLayout,
         activeAgentTile: 'agent:primary',
         focusedTile: null,
-        ...(clearJump ? { pendingFileOpen: null } : {}),
-        ...(clearBrowserJump ? { pendingBrowserUrl: null } : {}),
       });
       return;
     }
@@ -706,7 +693,7 @@ export const createWorkspaceSlice: StateCreator<
       focusedTile = isDesktop() ? lastVisibleTile(visibleLayout) : 'agent:primary';
       activeAgentTile = agentTileFor(focusedTile);
     }
-    set({
+    setLayout(set, {
       splitChatIds,
       splitSessionPanelChatIds: state.splitSessionPanelChatIds.filter((id) => id !== chatId),
       handledPaneRequests: state.handledPaneRequests.filter((id) => id !== chatId),
@@ -714,7 +701,6 @@ export const createWorkspaceSlice: StateCreator<
       visibleLayout,
       focusedTile,
       activeAgentTile,
-      ...clearJumpsForChat(state, chatId),
     });
   },
 });
