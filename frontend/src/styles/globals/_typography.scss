@@ -9,6 +9,7 @@
 //   type-page-title 22px — page headings (old text-xl font-semibold)
 
 @use 'sass:math';
+@use 'sass:meta';
 @use 'responsive';
 
 $type-meta-size: 0.6875rem;
@@ -26,6 +27,8 @@ $type-title-line-height: 1.925rem;
 $type-page-title-size: 1.375rem;
 $type-page-title-line-height: 1.925rem;
 $type-meta-tight-line-height: math.div($type-meta-size * 4, 3);
+$type-touch-field-size: 1rem;
+$type-touch-field-line-height: $type-body-line-height;
 
 @mixin typography-tokens {
   :root {
@@ -40,10 +43,22 @@ $type-meta-tight-line-height: math.div($type-meta-size * 4, 3);
   }
 }
 
+@function _is-rem($value) {
+  @return meta.type-of($value) == 'number' and math.unit($value) == 'rem';
+}
+
 @mixin type($size, $line-height, $weight: 400, $family: var(--font-sans), $letter-spacing: normal) {
   font-family: $family;
-  font-size: $size;
-  line-height: $line-height;
+  @if not _is-rem($size) or $size < $type-touch-field-size {
+    font-size: max(#{$size}, var(--type-min-size, 0px));
+  } @else {
+    font-size: $size;
+  }
+  @if _is-rem($line-height) and $line-height < $type-touch-field-line-height {
+    line-height: max(#{$line-height}, var(--type-min-lh, 0px));
+  } @else {
+    line-height: $line-height;
+  }
   font-weight: $weight;
   letter-spacing: $letter-spacing;
 }
@@ -76,11 +91,11 @@ $type-meta-tight-line-height: math.div($type-meta-size * 4, 3);
   @include type($type-page-title-size, $type-page-title-line-height, $weight);
 }
 
-// Text fields on touch: iOS Safari zooms the page into a focused field under 16px
+// Raises every type-* size on this element to the touch floor (iOS zooms fields under 16px)
 @mixin type-touch-field {
   @include responsive.media('touch') {
-    font-size: 1rem;
-    line-height: $type-body-line-height;
+    --type-min-size: #{$type-touch-field-size};
+    --type-min-lh: #{$type-touch-field-line-height};
   }
 }
 

@@ -79,6 +79,37 @@ async function expectNoFocusZoom(page: Page, textbox: Locator): Promise<void> {
   expect(fontSize, 'composer font-size').toBeGreaterThanOrEqual(16);
 }
 
+async function typeMetrics(element: Locator): Promise<{ fontSize: number; lineHeight: number }> {
+  return element.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) };
+  });
+}
+
+async function expectTypeMetrics(
+  element: Locator,
+  fontSize: number,
+  lineHeight: number,
+  name: string,
+): Promise<void> {
+  const metrics = await typeMetrics(element);
+  expect(metrics.fontSize, `${name} font-size`).toBeCloseTo(fontSize, 1);
+  expect(metrics.lineHeight, `${name} line-height`).toBeCloseTo(lineHeight, 1);
+}
+
+// The highlight backdrop overlays the field, so both must share the touch metrics
+async function expectBackdropMatches(
+  textbox: Locator,
+  fontSize: number,
+  lineHeight: number,
+): Promise<void> {
+  await textbox.fill('@foo bar');
+  const backdrop = textbox.locator('xpath=preceding-sibling::div[@aria-hidden]');
+  await expect(backdrop).toContainText('@foo bar');
+  await expectTypeMetrics(textbox, fontSize, lineHeight, 'composer field');
+  await expectTypeMetrics(backdrop, fontSize, lineHeight, 'composer backdrop');
+}
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const scrollWidth = await page.evaluate(() => document.scrollingElement!.scrollWidth);
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
@@ -107,6 +138,19 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expectNoFocusZoom(page, chatInput);
   await expectNoHorizontalOverflow(page);
 
+  await expectBackdropMatches(chatInput, 16, 24);
+  const probe = chatComposer.locator('[class*="_probe_"]');
+  expect((await typeMetrics(probe)).fontSize, 'composer probe font-size').toBeCloseTo(16, 1);
+  await chatInput.fill('');
+
+  await chatComposer.getByRole('button', { name: /^Chat settings/ }).tap();
+  const chatSettings = page.getByRole('dialog', { name: 'Chat settings' });
+  await chatSettings.getByRole('button', { name: /^Model/ }).tap();
+  await expectTypeMetrics(chatSettings.getByPlaceholder('Filter...'), 17.6, 26.4, 'model filter');
+  await chatSettings.getByRole('button', { name: 'Back' }).tap();
+  await chatSettings.getByRole('button', { name: 'Close' }).tap();
+  await expect(chatSettings).toBeHidden();
+
   const drawer = page.locator('aside[aria-label="Chat history"]');
   const toggle = page.getByRole('button', { name: 'Toggle sidebar' });
   await expect(drawer).toBeHidden();
@@ -114,6 +158,15 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expect(drawer).toBeVisible();
   await toggle.tap();
   await expect(drawer).toBeHidden();
+
+  await toggle.tap();
+  await expect(drawer).toBeVisible();
+  await page.getByRole('button', { name: 'New thread' }).tap();
+  const newThread = page.getByRole('dialog', { name: 'New thread' });
+  await expectBackdropMatches(newThread.getByRole('textbox', { name: 'Message input' }), 16, 22);
+  await newThread.getByRole('textbox', { name: 'Message input' }).fill('');
+  await page.keyboard.press('Escape');
+  await expect(newThread).toBeHidden();
 
   await toggle.tap();
   await expect(drawer).toBeVisible();
@@ -126,4 +179,21 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expectInsetAppliedOnce(page, channelInput);
   await expectNoFocusZoom(page, channelInput);
   await expectNoHorizontalOverflow(page);
+
+  await toggle.tap();
+  await drawer.getByRole('button', { name: 'Open user menu' }).tap();
+  await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+  await page.getByRole('button', { name: 'General' }).tap();
+  await expectTypeMetrics(
+    page.getByRole('combobox', { name: 'Auto-archive idle chats' }),
+    16,
+    22,
+    'auto-archive select',
+  );
+  await expectTypeMetrics(
+    page.getByPlaceholder('ghp_xxxxxxxxxxxxxxxxxxxx'),
+    16,
+    22,
+    'GitHub token input',
+  );
 });
