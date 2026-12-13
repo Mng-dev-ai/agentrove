@@ -69,6 +69,7 @@ class SessionRegistry:
         fingerprint = self._compute_fingerprint(config)
 
         if session is not None and not session.acp_session.is_alive():
+            del self._sessions[chat_id]
             await self._close_session(session)
             session = None
 
@@ -79,6 +80,7 @@ class SessionRegistry:
             # resume_session_id is the session the turn's handoff was built
             # against (None = fresh), so a live process on any other session
             # would get the wrong history; respawn and load_session it instead.
+            del self._sessions[chat_id]
             await self._close_session(session)
             session = None
 
