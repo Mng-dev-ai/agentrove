@@ -1,0 +1,8 @@
+claude-agent-acp
+codex-acp
+copilot --acp --stdio
+grok agent stdio
+grok agent --always-approve stdio
+antigravity acp --process-per-session
+antigravity acp --process-per-session --dangerously-skip-permissions
+opencode acp

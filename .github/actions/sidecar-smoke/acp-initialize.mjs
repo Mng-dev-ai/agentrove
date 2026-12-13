@@ -11,12 +11,13 @@ const INITIALIZE = {
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
   },
 };
-const [launcher] = process.argv.slice(2);
+const [launcher, ...args] = process.argv.slice(2);
+const command = [launcher, ...args].join(' ');
 
-const agent = spawn(launcher, [], { stdio: ['pipe', 'pipe', 'inherit'], detached: true });
+const agent = spawn(launcher, args, { stdio: ['pipe', 'pipe', 'inherit'], detached: true });
 
 function fail(message) {
-  console.error(`${launcher}: ${message}`);
+  console.error(`${command}: ${message}`);
   process.exit(1);
 }
 
@@ -26,6 +27,7 @@ function stopAgent() {
   process.kill(-agent.pid, 'SIGKILL');
 }
 
+agent.on('error', (error) => fail(error.message));
 agent.on('exit', (code, signal) => fail(`exited (${signal ?? code}) before answering initialize`));
 setTimeout(() => {
   stopAgent();
@@ -41,7 +43,7 @@ createInterface({ input: agent.stdout }).on('line', (line) => {
   if (message.id !== INITIALIZE.id) return;
   stopAgent();
   if (message.result?.protocolVersion !== INITIALIZE.params.protocolVersion) fail(line);
-  console.log(`${launcher}: ${line}`);
+  console.log(`${command}: ${line}`);
   process.exit(0);
 });
 agent.stdin.write(`${JSON.stringify(INITIALIZE)}\n`);

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.services.acp.adapters import AGENT_ADAPTERS
 from app.services.browser import launch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,7 @@ NODE_PIN_WORKFLOWS = (
     ".github/workflows/desktop-sidecar-smoke.yml",
 )
 BROWSER_SMOKE = ".github/actions/docker-smoke/smoke-browser.cjs"
+ACP_LAUNCHERS = REPO_ROOT / ".github/actions/docker-smoke/acp-launchers.txt"
 DESKTOP_PINS_CHANGED = (
     REPO_ROOT / ".github/actions/sidecar-smoke/desktop-pins-changed.sh"
 )
@@ -147,6 +149,24 @@ def test_node_pin_lives_in_one_file() -> None:
         (REPO_ROOT / NODE_PIN_WORKFLOWS[1]).read_text(),
     )
     assert diff_line and "scripts/node.env" in diff_line[1].split()
+
+
+def test_acp_launchers_list_every_adapter_launch_argv() -> None:
+    text = ACP_LAUNCHERS.read_text()
+    lines = text.splitlines()
+    launched: set[tuple[str, ...]] = set()
+    for adapter in AGENT_ADAPTERS.values():
+        for mode in (None, *adapter.session_modes):
+            launch_config = adapter.build_launch_config(
+                system_prompt=None,
+                system_prompt_is_full_replace=False,
+                permission_mode=mode,
+            )
+            launched.add((launch_config.binary, *launch_config.cli_args))
+
+    assert text.endswith("\n")
+    assert len(lines) == len(set(lines))
+    assert {tuple(line.split(" ")) for line in lines} == launched
 
 
 def test_bump_script_fails_when_the_manifest_lacks_a_key(tmp_path: Path) -> None:

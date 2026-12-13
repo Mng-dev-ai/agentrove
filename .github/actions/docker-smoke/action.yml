@@ -1,5 +1,5 @@
 name: Docker build and CLI smoke test
-description: Builds backend and sandbox images for linux/amd64 without pushing, runs every bundled agent CLI inside them, drives the workspace browser in both images and boots the backend image through its entrypoint.
+description: Builds backend and sandbox images for linux/amd64 without pushing, runs every bundled agent CLI inside them, sends ACP initialize to every launch argv, drives the workspace browser in both images and boots the backend image through its entrypoint.
 
 runs:
   using: composite
@@ -28,6 +28,9 @@ runs:
           -v "$GITHUB_ACTION_PATH/smoke-browser.cjs:/tmp/smoke-browser.cjs:ro" \
           -v "$GITHUB_WORKSPACE/backend/app/services/browser/worker.cjs:/tmp/worker.cjs:ro" \
           agentrove-backend:smoke /tmp/smoke-browser.cjs
+        docker run --rm --user appuser --entrypoint bash \
+          -v "$GITHUB_WORKSPACE/.github/actions:/tmp/actions:ro" \
+          agentrove-backend:smoke /tmp/actions/docker-smoke/smoke-acp.sh
         "$GITHUB_ACTION_PATH/smoke-boot.sh" agentrove-backend:smoke
         docker image rm agentrove-backend:smoke
 
@@ -53,4 +56,7 @@ runs:
           -v "$GITHUB_ACTION_PATH/smoke-browser.cjs:/tmp/smoke-browser.cjs:ro" \
           -v "$GITHUB_WORKSPACE/backend/app/services/browser/worker.cjs:/tmp/worker.cjs:ro" \
           agentrove-sandbox:smoke node /tmp/smoke-browser.cjs
+        docker run --rm \
+          -v "$GITHUB_WORKSPACE/.github/actions:/tmp/actions:ro" \
+          agentrove-sandbox:smoke bash /tmp/actions/docker-smoke/smoke-acp.sh
         docker image rm agentrove-sandbox:smoke

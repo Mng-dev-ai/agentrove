@@ -17,6 +17,7 @@ on:
       - 'scripts/bump-acp-providers.sh'
       - 'scripts/install-acp-provider.sh'
       - '.github/actions/docker-smoke/**'
+      - '.github/actions/sidecar-smoke/acp-initialize.mjs'
       - '.github/workflows/docker-smoke.yml'
 
 jobs:
