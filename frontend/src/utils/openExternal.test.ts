@@ -33,6 +33,6 @@ describe('openExternalUrl', () => {
 
     await openExternalUrl('https://example.com');
 
-    expect(windowOpen).toHaveBeenCalledWith('https://example.com', '_blank');
+    expect(windowOpen).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
   });
 });

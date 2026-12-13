@@ -266,7 +266,9 @@ export const MARKDOWN_COMPONENTS: Components = {
     if (href && host) {
       return (
         <WebLink {...props} href={href} className={clsx(styles.link, styles['web-link'])}>
-          <FaviconLabel host={host}>{children}</FaviconLabel>
+          <FaviconLabel key={host} host={host}>
+            {children}
+          </FaviconLabel>
         </WebLink>
       );
     }

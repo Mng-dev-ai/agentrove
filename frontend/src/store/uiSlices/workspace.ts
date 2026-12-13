@@ -169,6 +169,19 @@ function clearJumpsForTile(state: UIStoreState, tileId: TileId): Partial<UIStore
   return {};
 }
 
+// Drop the browser jump once no open tab is the browser tile that would claim it.
+function clearBrowserJumpUnlessOpen(
+  state: UIStoreState,
+  openTabs: TileId[],
+): Partial<UIStoreState> {
+  const jump = state.pendingBrowserUrl;
+  if (!jump) return {};
+  const claimable = openTabs.some(
+    (tile) => tileIdToViewType(tile) === 'browser' && tileOwnsChat(state, tile, jump.chatId),
+  );
+  return claimable ? {} : { pendingBrowserUrl: null };
+}
+
 function compactTileAfter(tileId: TileId, closedSlot: SplitSlot): TileId | null {
   const slot = splitSlotOfTile(tileId);
   if (!slot || slot < closedSlot) return tileId;
@@ -403,8 +416,10 @@ export const createWorkspaceSlice: StateCreator<
       const painted = paintedLayout(state.visibleLayout, state.focusedTile, true)[0]?.[0];
       const target = toggle && painted === tileId ? owner : tileId;
       // Keep the agents in openTabs so activateTab can switch back.
+      const openTabs = [...new Set<TileId>(['agent:primary', owner, target])];
       set({
-        openTabs: [...new Set<TileId>(['agent:primary', owner, target])],
+        openTabs,
+        ...clearBrowserJumpUnlessOpen(state, openTabs),
         visibleLayout: [[target]],
         focusedTile: target,
         activeAgentTile: agentTileFor(target),
@@ -533,9 +548,11 @@ export const createWorkspaceSlice: StateCreator<
       set({ layoutsByChat: { ...state.layoutsByChat, [workspaceId]: agentOnly } });
       return;
     }
+    // Split chats stay open as background tabs, as activateTab leaves them.
+    const openTabs: TileId[] = ['agent:primary', ...state.openTabs.filter(isSplitTile)];
     set({
-      // Split chats stay open as background tabs, as activateTab leaves them.
-      openTabs: ['agent:primary', ...state.openTabs.filter(isSplitTile)],
+      openTabs,
+      ...clearBrowserJumpUnlessOpen(state, openTabs),
       visibleLayout: [['agent:primary']],
       focusedTile: 'agent:primary',
       activeAgentTile: 'agent:primary',

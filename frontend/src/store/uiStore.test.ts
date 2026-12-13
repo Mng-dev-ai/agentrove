@@ -770,6 +770,19 @@ describe('openUrlInBrowser', () => {
     expect(state().pendingBrowserUrl).toEqual({ chatId: 'B', url: 'https://example.com/' });
   });
 
+  it('keeps the request on mobile until the browser view is toggled back to the conversation', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
+    state().setMountedSurface('A');
+
+    state().openUrlInBrowser('A', 'https://example.com/');
+    expect(state().visibleLayout).toEqual([['browser']]);
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'A', url: 'https://example.com/' });
+
+    state().toggleView('browser', true);
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+    expect(state().pendingBrowserUrl).toBeNull();
+  });
+
   it('drops the request when its browser tile closes, not when another one does', () => {
     state().setMountedSurface('A');
     state().openChatInSplit('B');
