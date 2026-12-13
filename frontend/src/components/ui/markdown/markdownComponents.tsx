@@ -13,7 +13,9 @@ import toast from 'react-hot-toast';
 import { AttachmentViewer } from '../attachment-viewer/AttachmentViewer';
 import { Link } from '../primitives/Link/Link';
 import { FloatingTooltip } from '../FloatingTooltip/FloatingTooltip';
+import { WebLink } from '../WebLink/WebLink';
 import { isImageUrl } from '@/utils/fileTypes';
+import { webLinkHost } from '@/utils/webLink';
 import { parseFileHref, resolveFileLinkTarget } from '@/utils/file';
 import type { Workspace } from '@/types/workspace.types';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
@@ -21,6 +23,7 @@ import { useUIStore } from '@/store/uiStore';
 import { createImageAttachment } from './markdownParsing';
 import { CodeBlock } from './CodeBlock';
 import { ChatLink, CHAT_LINK_RE } from './ChatLink';
+import { FaviconLabel } from './FaviconLabel';
 import { MentionChip } from './MentionChip';
 import styles from './markdownComponents.module.scss';
 
@@ -257,6 +260,17 @@ export const MARKDOWN_COMPONENTS: Components = {
 
     if (href && isImageUrl(href)) {
       return <AttachmentViewer attachments={[createImageAttachment(href)]} chatId={chat?.chatId} />;
+    }
+
+    const host = webLinkHost(href);
+    if (href && host) {
+      return (
+        <WebLink {...props} href={href} className={clsx(styles.link, styles['web-link'])}>
+          <FaviconLabel key={host} host={host}>
+            {children}
+          </FaviconLabel>
+        </WebLink>
+      );
     }
 
     return (

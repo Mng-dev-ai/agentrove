@@ -1,0 +1,37 @@
+@use '@/styles/globals/typography' as type;
+@use '@/styles/globals/animations' as anim;
+@use '@/styles/globals/responsive' as responsive;
+@use '@/styles/globals/zlayer' as z;
+
+.menu {
+  width: max-content;
+
+  // Modal layer, later in the body: stacks above a fullscreen preview or dialog holding the link.
+  &[role='menu'] {
+    @include z.z('modal');
+  }
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.item {
+  @include type.type-default;
+  @include anim.transition-colors;
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-md);
+  padding: var(--space-1-5) var(--space-2);
+  text-align: left;
+  color: var(--theme-text-primary);
+
+  @include responsive.hover {
+    background-color: var(--theme-surface-hover);
+  }
+
+  &:focus-visible {
+    outline: none;
+    background-color: var(--theme-surface-hover);
+  }
+}

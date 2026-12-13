@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instanceService } from '@/services/instanceService';
+import { useUIStore } from '@/store/uiStore';
 import type { InstanceInfo } from '@/types/machine.types';
 import type { BrowserServerState } from './browserReducer';
 import { BrowserPane } from './BrowserPane';
@@ -100,7 +101,7 @@ function renderPane(instance: InstanceInfo = { instance_id: 'instance-1' }) {
   vi.spyOn(instanceService, 'getInstance').mockResolvedValue(instance);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <BrowserPane sandboxId="sandbox-1" isVisible />
+      <BrowserPane chatId="chat-1" sandboxId="sandbox-1" isVisible />
     </QueryClientProvider>,
   );
 }
@@ -152,6 +153,33 @@ describe('BrowserPane', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('sends one navigate for one request when two live panes share the sandbox', async () => {
+    vi.spyOn(instanceService, 'getInstance').mockResolvedValue({ instance_id: 'instance-1' });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserPane chatId="chat-1" sandboxId="sandbox-1" isVisible />
+        <BrowserPane chatId="chat-2" sandboxId="sandbox-1" isVisible />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    act(() => {
+      for (const ws of FakeWebSocket.instances) {
+        ws.open();
+        ws.message({ type: 'state', ...SERVER_STATE });
+      }
+    });
+
+    act(() => {
+      useUIStore.setState({ pendingBrowserUrl: { chatId: 'chat-2', url: 'https://example.com/' } });
+    });
+
+    const navigates = FakeWebSocket.instances.map((ws) =>
+      ws.sentMessages().filter((sent) => (sent as { type: string }).type === 'navigate'),
+    );
+    expect(navigates).toEqual([[], [{ type: 'navigate', url: 'https://example.com/' }]]);
+    expect(useUIStore.getState().pendingBrowserUrl).toBeNull();
   });
 
   it('takes control from the agent and releases it once the state says user', async () => {

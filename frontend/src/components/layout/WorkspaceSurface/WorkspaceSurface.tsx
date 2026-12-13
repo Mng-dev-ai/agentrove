@@ -67,7 +67,7 @@ function renderPane(
     case 'browser':
       return chat ? (
         <Suspense fallback={viewLoadingFallback}>
-          <BrowserPane sandboxId={chat.sandbox_id} isVisible={isVisible} />
+          <BrowserPane chatId={chatId} sandboxId={chat.sandbox_id} isVisible={isVisible} />
         </Suspense>
       ) : null;
     default:

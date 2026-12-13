@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { useAnchoredPanel } from '@/hooks/useAnchoredPanel';
 
-export type AnchoredPanel = ReturnType<typeof useAnchoredPanel>;
+export type AnchoredPanel = ReturnType<typeof useAnchoredPanel<HTMLButtonElement>>;
 
 interface DiffToolbarPanelProps {
   panel: AnchoredPanel;

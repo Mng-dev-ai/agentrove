@@ -364,7 +364,7 @@ export default function App() {
     });
 
     function handler(e: MouseEvent) {
-      if (!openUrl || !(e.target instanceof Element)) return;
+      if (!openUrl || e.defaultPrevented || !(e.target instanceof Element)) return;
       const anchor = e.target.closest('a');
       if (!anchor) return;
 

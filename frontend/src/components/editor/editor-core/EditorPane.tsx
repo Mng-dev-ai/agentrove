@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Editor } from '@/components/editor/editor-core/Editor';
+import { BrowserLinkTargetContext } from '@/contexts/BrowserLinkTargetContext';
 import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
 import { useEditorState } from '@/hooks/useEditorState';
@@ -22,18 +23,20 @@ export const EditorPane = memo(function EditorPane({ chatId }: { chatId: string 
   if (!hasPainted) return viewLoadingFallback;
 
   return (
-    <Editor
-      files={fileStructure}
-      selectedFile={selectedFile}
-      onFileSelect={setSelectedFile}
-      openFiles={openFiles}
-      onCloseFile={closeFile}
-      sandboxId={currentChat?.sandbox_id ?? undefined}
-      worktreeCwd={currentChat?.worktree_cwd ?? undefined}
-      isSandboxSyncing={isFileMetadataLoading}
-      onRefresh={handleRefresh}
-      isRefreshing={isRefreshing}
-      chatId={chatId}
-    />
+    <BrowserLinkTargetContext value={{ chatId, sandboxId: currentChat?.sandbox_id }}>
+      <Editor
+        files={fileStructure}
+        selectedFile={selectedFile}
+        onFileSelect={setSelectedFile}
+        openFiles={openFiles}
+        onCloseFile={closeFile}
+        sandboxId={currentChat?.sandbox_id ?? undefined}
+        worktreeCwd={currentChat?.worktree_cwd ?? undefined}
+        isSandboxSyncing={isFileMetadataLoading}
+        onRefresh={handleRefresh}
+        isRefreshing={isRefreshing}
+        chatId={chatId}
+      />
+    </BrowserLinkTargetContext>
   );
 });
