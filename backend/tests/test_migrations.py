@@ -426,6 +426,8 @@ def test_message_agent_kind_backfill(migration_engine: sa.Engine) -> None:
         "removed_opencode": ("assistant", "opencode:retired-provider/old-model"),
         "bare": ("assistant", "gpt-5.1-codex-max"),
         "unknown": ("assistant", "never-shipped"),
+        "prefix_case": ("assistant", "OpenCode:x"),
+        "copilot": ("assistant", "copilot:auto"),
         "user": ("user", "sonnet"),
     }
     ids = {name: uuid4().hex for name in rows}
@@ -450,6 +452,8 @@ def test_message_agent_kind_backfill(migration_engine: sa.Engine) -> None:
         "removed_opencode": "opencode",
         "bare": "codex",
         "unknown": None,
+        "prefix_case": None,
+        "copilot": "copilot",
         "user": None,
     }
 

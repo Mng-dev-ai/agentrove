@@ -53,28 +53,40 @@ BARE_MODEL_KINDS = {
 }
 
 
+messages = sa.table(
+    "messages",
+    sa.column("role", sa.String),
+    sa.column("model_id", sa.String),
+    sa.column("agent_kind", sa.String),
+)
+
+
 def upgrade() -> None:
     op.add_column(
         "messages",
         sa.Column("agent_kind", sa.String(length=32), nullable=True),
     )
-    bind = op.get_bind()
-    for prefix, kind in PREFIX_KINDS.items():
-        bind.execute(
-            sa.text(
-                "UPDATE messages SET agent_kind = :kind "
-                "WHERE role = 'assistant' AND model_id LIKE :pattern"
+    # GLOB, unlike SQLite's LIKE, matches the prefix case-sensitively.
+    prefixed = [
+        (messages.c.model_id.op("GLOB")(prefix + "*"), agent_kind)
+        for prefix, agent_kind in PREFIX_KINDS.items()
+    ]
+    bare = [
+        (messages.c.model_id == model_id, agent_kind)
+        for model_id, agent_kind in BARE_MODEL_KINDS.items()
+    ]
+    # One statement: each pass reads every assistant row's overflow pages.
+    op.execute(
+        messages.update()
+        .where(
+            messages.c.role == "assistant",
+            sa.or_(
+                *(match for match, _ in prefixed),
+                messages.c.model_id.in_(BARE_MODEL_KINDS),
             ),
-            {"kind": kind, "pattern": prefix + "%"},
         )
-    for model_id, kind in BARE_MODEL_KINDS.items():
-        bind.execute(
-            sa.text(
-                "UPDATE messages SET agent_kind = :kind "
-                "WHERE role = 'assistant' AND model_id = :model_id"
-            ),
-            {"kind": kind, "model_id": model_id},
-        )
+        .values(agent_kind=sa.case(*prefixed, *bare))
+    )
 
 
 def downgrade() -> None:
