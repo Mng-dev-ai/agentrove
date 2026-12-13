@@ -158,10 +158,8 @@ function jumpSurvives(
   next: UIStoreState,
   view: 'editor' | 'browser',
   chatId: string | undefined,
-  setInPatch: boolean,
 ): boolean {
   if (!next.openTabs.includes(claimingTile(next, view, chatId))) return false;
-  if (setInPatch) return true;
   if (chatId && prev.splitChatIds.includes(chatId)) {
     return next.splitChatIds.includes(chatId) || chatId === next.currentWorkspaceChatId;
   }
@@ -175,13 +173,11 @@ function setLayout(set: Parameters<WorkspaceSliceCreator>[0], patch: Partial<UIS
     return {
       ...patch,
       pendingFileOpen:
-        pendingFileOpen &&
-        jumpSurvives(prev, next, 'editor', pendingFileOpen.chatId, 'pendingFileOpen' in patch)
+        pendingFileOpen && jumpSurvives(prev, next, 'editor', pendingFileOpen.chatId)
           ? pendingFileOpen
           : null,
       pendingBrowserUrl:
-        pendingBrowserUrl &&
-        jumpSurvives(prev, next, 'browser', pendingBrowserUrl.chatId, 'pendingBrowserUrl' in patch)
+        pendingBrowserUrl && jumpSurvives(prev, next, 'browser', pendingBrowserUrl.chatId)
           ? pendingBrowserUrl
           : null,
     };
@@ -370,10 +366,8 @@ export const createWorkspaceSlice: WorkspaceSliceCreator = (set, get) => ({
 
   openUrlInBrowser: (chatId, url) => {
     const state = get();
-    const splitIndex = state.splitChatIds.indexOf(chatId);
-    const slot = splitIndex >= 0 ? splitSlotAt(splitIndex) : null;
-    const anchor = slot ? splitAgentTile(slot) : 'agent:primary';
-    const tileId = viewTypeToTileId('browser', slot);
+    const tileId = claimingTile(state, 'browser', chatId);
+    const anchor = agentTileFor(tileId);
     const pendingBrowserUrl = { chatId, url };
     if (!isDesktop()) {
       setLayout(set, { ...mobileViewPatch(tileId, anchor), pendingBrowserUrl });
