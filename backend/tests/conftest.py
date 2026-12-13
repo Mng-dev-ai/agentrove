@@ -36,7 +36,10 @@ from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.queue import QueueService
-from app.services.session_registry import session_registry
+from app.services.session_registry import (
+    TASK_CANCEL_TIMEOUT_SECONDS,
+    session_registry,
+)
 from app.services.slash_commands import slash_command_store
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils import cache as cache_module
@@ -239,6 +242,11 @@ async def terminate_agent_sessions(anyio_backend: str) -> AsyncIterator[None]:
     clear_runtime_state()
     yield
     await session_registry.terminate_all()
+    # terminate_all stops waiting at its deadline; let cancelled turns finish
+    # their recovery writes on this test's loop.
+    running = [t for t in ChatStreamRuntime._background_task_chat_ids if not t.done()]
+    if running:
+        await asyncio.wait(running, timeout=TASK_CANCEL_TIMEOUT_SECONDS)
     await slash_command_store.reset()
     clear_runtime_state()
 

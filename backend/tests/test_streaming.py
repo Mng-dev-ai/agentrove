@@ -1,6 +1,8 @@
 import asyncio
 import gzip
 import json
+import logging
+import sqlite3
 import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
@@ -43,6 +45,7 @@ from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.sandbox_providers.types import CommandResult
 from app.services.streaming import event_log as event_log_module
 from app.services import message as message_module
+from app.services import session_registry as session_registry_module
 from app.services.streaming import runtime as runtime_module
 from app.services.streaming.event_log import StreamEventLog
 from app.services.streaming.recovery import DeadStreamRecovery
@@ -2348,6 +2351,58 @@ async def test_shutdown_cancels_running_turns_and_marks_them_interrupted(
         f"/api/v1/chat/chats/{chat.id}/status", headers=headers
     )
     assert status_response.json()["has_active_task"] is False
+
+
+async def test_close_session_deadline_leaves_the_turn_to_finalize(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    acp_factory: FakeAcpSessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(session_registry_module, "TASK_CANCEL_TIMEOUT_SECONDS", 0.2)
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, session_id="held")
+    acp_factory.queue(FakeAcpSession([[BLOCK_FOREVER]], session_id="held"))
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="Hello agent",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    message_id = sent.json()["message_id"]
+    # Past the turn's setup writes, so the cancel lands on the agent wait.
+    await wait_for_steerable_runtime(chat.id)
+    turn = find_background_task(chat.id)
+
+    database = engine.url.database
+    assert database is not None
+    writer = sqlite3.connect(database, isolation_level=None, check_same_thread=False)
+    await asyncio.to_thread(writer.execute, "BEGIN IMMEDIATE")
+    # Fires only if terminate() waits for the turn instead of its deadline.
+    watchdog = asyncio.get_running_loop().call_later(5.0, writer.rollback)
+    try:
+        with caplog.at_level(logging.WARNING, logger=session_registry_module.__name__):
+            await session_registry.terminate(str(chat.id))
+        turn_pending_at_return = not turn.done()
+    finally:
+        watchdog.cancel()
+        writer.rollback()
+    await asyncio.wait({turn}, timeout=10)
+    writer.close()
+
+    assert turn_pending_at_return
+    assert f"Turn for chat {chat.id} still running" in caplog.text
+    assert turn.done()
+    item = await get_message_item(client, headers, chat, message_id)
+    assert item["stream_status"] == MessageStreamStatus.INTERRUPTED.value
 
 
 async def test_reconcile_orphaned_messages_finalizes_without_flagging_chats(
