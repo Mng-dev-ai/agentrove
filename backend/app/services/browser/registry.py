@@ -107,7 +107,7 @@ class BrowserViewer:
         self.waiting: bytes | None = None
         self.waiting_scaled = False
         self.sent_at: float | None = None
-        self.sent_scaled = False
+        self.sampled = False
         self.cycle: float | None = None
         self.close_code: int | None = None
         self._texts: deque[str] = deque()
@@ -128,8 +128,16 @@ class BrowserViewer:
             self.waiting, self.waiting_scaled = data, scaled
             self._wake.set()
 
+    def set_visible(self, visible: bool) -> None:
+        if visible and not self.visible and self.sent_at is not None:
+            self.sent_at = time.monotonic()
+            self._wake.set()
+        if not visible:
+            self.waiting, self.sampled = None, False
+        self.visible = visible
+
     def ack(self) -> None:
-        if self.sent_at is not None and not self.sent_scaled:
+        if self.sent_at is not None and self.sampled:
             self.cycle = time.monotonic() - self.sent_at
         self.sent_at = None
         self._wake.set()
@@ -150,7 +158,7 @@ class BrowserViewer:
                 if self.sent_at is None and self.waiting is not None:
                     frame, self.waiting = self.waiting, None
                     self.sent_at = time.monotonic()
-                    self.sent_scaled = self.waiting_scaled
+                    self.sampled = not self.waiting_scaled
                     await self.websocket.send_bytes(frame)
                 await self._wait()
         except (RuntimeError, OSError):
@@ -159,7 +167,8 @@ class BrowserViewer:
 
     async def _wait(self) -> None:
         timeout = None
-        if self.sent_at is not None:
+        # A hidden window may never ack the frame in flight; don't time it out.
+        if self.sent_at is not None and self.visible:
             timeout = self.sent_at + VIEWER_ACK_TIMEOUT_SECONDS - time.monotonic()
             if timeout <= 0:
                 self.close_code = WS_CLOSE_SLOW_VIEWER
@@ -252,10 +261,8 @@ class BrowserSandbox:
     ) -> None:
         self.touch()
         shown = visible and not viewer.visible
-        viewer.visible = visible
+        viewer.set_visible(visible)
         if not visible:
-            # A hidden window may never ack the frame in flight; don't time it out.
-            viewer.waiting, viewer.sent_at = None, None
             await self._sync_screencast()
             return
         self.wanted_viewport = BrowserViewport(width=width, height=height)

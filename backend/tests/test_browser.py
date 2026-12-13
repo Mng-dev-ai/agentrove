@@ -1406,6 +1406,63 @@ async def test_a_late_ack_of_a_scaled_frame_keeps_full_frames(
     assert "compact" not in fake_browser.ops("input")[0]
 
 
+def view_hidden(browser_socket: FakeBrowserSocket) -> None:
+    browser_socket.push(
+        {"type": "view", "width": 1280, "height": 800, "visible": False}
+    )
+
+
+async def test_a_frame_in_flight_across_hide_and_show_keeps_its_ack(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "3")
+    browser_socket, task = await open_viewer(setup, visible=True)
+    await wait_until(lambda: setup.sandbox.latest_frame == b"frame-3")
+    [viewer] = setup.sandbox.viewers
+
+    view_hidden(browser_socket)
+    await wait_until(lambda: not viewer.visible)
+    view_visible(browser_socket)
+    await wait_until(lambda: viewer.visible)
+    await asyncio.sleep(0.15)
+    sent_before_ack = len(browser_socket.binary)
+    browser_socket.push({"type": "frame_ack"})
+    await wait_until(lambda: len(browser_socket.binary) == 2)
+    browser_socket.push({"type": "wheel", "x": 1, "y": 10, "dy": 100})
+    await wait_until(lambda: fake_browser.ops("input"))
+    await close_viewer(browser_socket, task)
+
+    assert sent_before_ack == 1
+    assert "compact" not in fake_browser.ops("input")[0]
+
+
+async def test_a_hidden_viewer_gets_a_full_ack_timeout_once_shown(
+    setup: BrowserChat,
+    fake_browser: FakeBrowserWorker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER_FRAMES", "1")
+    monkeypatch.setattr(registry_module, "VIEWER_ACK_TIMEOUT_SECONDS", 0.3)
+    browser_socket, task = await open_viewer(setup, visible=True)
+    await wait_until(lambda: browser_socket.binary)
+    [viewer] = setup.sandbox.viewers
+
+    view_hidden(browser_socket)
+    await wait_until(lambda: not viewer.visible)
+    await asyncio.sleep(0.5)
+    closed_while_hidden = task.done()
+    view_visible(browser_socket)
+    await wait_until(lambda: viewer.visible)
+    await asyncio.sleep(0.2)
+    closed_after_show = task.done()
+    await asyncio.wait_for(task, 2.0)
+
+    assert (closed_while_hidden, closed_after_show) == (False, False)
+    assert browser_socket.close_code == WS_CLOSE_SLOW_VIEWER
+
+
 def view_visible(browser_socket: FakeBrowserSocket) -> None:
     browser_socket.push({"type": "view", "width": 1280, "height": 800, "visible": True})
 

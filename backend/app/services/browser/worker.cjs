@@ -210,7 +210,7 @@ class Browser {
     this.active = null;
     this.selected = new Map();
     this.viewport = { width: 1280, height: 800 };
-    this.screencast = { on: false, page: null, scale: 1, run: null };
+    this.screencast = { on: false, run: null };
     this.gesture = { mode: null, lastAt: -Infinity, timer: null };
     this.screencastQueue = Promise.resolve();
     this.controllers = new Map();
@@ -451,28 +451,28 @@ class Browser {
   }
 
   async syncScreencast(resized) {
-    const current = this.screencast.page;
+    const current = this.screencast.run;
     if (
       current &&
-      (!this.screencast.on || current !== this.tabs.get(this.active) || resized.includes(current) || this.screencast.scale !== this.wantedScale())
+      (!this.screencast.on ||
+        current.page !== this.tabs.get(this.active) ||
+        resized.includes(current.page) ||
+        // A dialog-blocked page never settles a restart; dialog() restores full size once it is answered.
+        (current.scale !== this.wantedScale() && !current.page.agentrove.dialog))
     ) {
-      this.screencast.page = null;
       this.screencast.run = null;
       pendingFrame = null;
-      await current.screencast.stop().catch(() => {});
+      await current.page.screencast.stop().catch(() => {});
     }
     const page = this.tabs.get(this.active);
-    if (!this.screencast.on || !page || this.screencast.page === page) return;
-    const scale = this.wantedScale();
-    this.screencast.page = page;
-    this.screencast.scale = scale;
+    if (!this.screencast.on || !page || this.screencast.run?.page === page) return;
     // Two runs can share a page, so a late frame from the old scale is dropped by its run, not its page.
-    const run = (this.screencast.run = {});
+    const run = (this.screencast.run = { page, scale: this.wantedScale() });
     await page.screencast.start({
       onFrame: ({ data }) => {
-        if (this.screencast.run === run) sendFrame(data, scale < 1);
+        if (this.screencast.run === run) sendFrame(data, run.scale < 1);
       },
-      size: { width: Math.round(this.viewport.width * scale), height: Math.round(this.viewport.height * scale) },
+      size: { width: Math.round(this.viewport.width * run.scale), height: Math.round(this.viewport.height * run.scale) },
       quality: SCREENCAST_QUALITY,
     });
   }
@@ -500,10 +500,7 @@ class Browser {
     const compact = this.gesture.mode === 'compact';
     this.gesture.mode = null;
     this.gesture.timer = null;
-    // A dialog-blocked page never settles a restart; dialog() restores full size once it is answered.
-    if (compact && !this.tabs.get(this.active)?.agentrove.dialog) {
-      this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
-    }
+    if (compact) this.restartScreencast().catch((error) => process.stderr.write(`screencast: ${error}\n`));
   }
 
   // A page blocked by a dialog never settles a resize or a screencast restart, so it is
