@@ -49,6 +49,7 @@ def main() -> None:
         workers=1,
         log_level="info",
         proxy_headers=False,
+        ws_per_message_deflate=False,
     )
 
 

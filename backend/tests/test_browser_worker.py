@@ -115,6 +115,12 @@ ANIMATED_PAGE = (
     " c.putImageData(image, 0, 0); requestAnimationFrame(paint); })();</script>"
 )
 
+LIGHT_ANIMATED_PAGE = (
+    "<div id=dot style='position:absolute;width:20px;height:20px;background:red'>"
+    "</div><script>let x = 0; (function step() { x = (x + 1) % 700;"
+    " dot.style.left = x + 'px'; requestAnimationFrame(step); })();</script>"
+)
+
 SIGNALS_PAGE = b"""<!doctype html><title>Signals</title>
 <button onclick="window.open('/popup')">Popup</button>
 <script>
@@ -483,6 +489,56 @@ async def test_the_screencast_is_capped_and_ends_on_the_last_paint(
     while len(real_worker.frames()[-1]["data"]) * 10 > noise:
         assert time.monotonic() < deadline
         await asyncio.sleep(0.05)
+
+
+@pytest.mark.parametrize(
+    "gesture",
+    [
+        {"kind": "wheel", "x": 100, "y": 100, "dx": 0, "dy": 100},
+        {"kind": "mouse", "action": "move", "x": 100, "y": 100, "button": "left"},
+        {"kind": "key", "action": "down", "key": "a", "code": "KeyA", "text": "a"},
+    ],
+)
+async def test_user_input_lifts_the_frame_cap_for_a_second(
+    real_worker: RealWorker, gesture: dict[str, Any]
+) -> None:
+    await real_worker.open(LIGHT_ANIMATED_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+
+    before = len(real_worker.frames())
+    await real_worker.worker.request({"op": "input", **gesture})
+    await asyncio.sleep(0.8)
+    assert len(real_worker.frames()) - before >= 20
+
+    await asyncio.sleep(0.4)
+    before = len(real_worker.frames())
+    await asyncio.sleep(2)
+    assert len(real_worker.frames()) - before <= 2 * 15 + 3
+
+
+async def test_hover_keeps_the_frame_cap(real_worker: RealWorker) -> None:
+    await real_worker.open(LIGHT_ANIMATED_PAGE)
+    await real_worker.worker.request({"op": "screencast", "on": True})
+    await asyncio.sleep(0.5)
+
+    before = len(real_worker.frames())
+    deadline = time.monotonic() + 2
+    x = 100
+    while time.monotonic() < deadline:
+        x += 1
+        await real_worker.worker.request(
+            {
+                "op": "input",
+                "kind": "mouse",
+                "action": "move",
+                "x": x,
+                "y": 100,
+                "button": "none",
+            }
+        )
+        await asyncio.sleep(0.1)
+    assert len(real_worker.frames()) - before <= 2 * 15 + 3
 
 
 async def test_another_chats_tab_ops_never_move_a_chats_page(

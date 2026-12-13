@@ -15,6 +15,8 @@ const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
 const SCREENCAST_QUALITY = 60;
 // Playwright's screencast fps option only sizes Chromium's frames-in-flight window; frames come at the page's paint rate.
 const FRAME_INTERVAL_MS = 1000 / 15;
+// A user gesture gets every frame for a second; an untouched animating page keeps the cap.
+const INPUT_BOOST_MS = 1000;
 const HISTORY = { back: 'goBack', forward: 'goForward', reload: 'reload' };
 const FALLBACK_BUNDLE_ID = 'com.google.chrome.for.testing';
 const DEFAULTS_TIMEOUT_MS = 3000;
@@ -144,6 +146,7 @@ let pendingFrame = null;
 let blocked = false;
 let frameTimer = null;
 let lastFrameAt = -Infinity;
+let boostUntil = -Infinity;
 
 function writeLine(message) {
   if (!process.stdout.write(JSON.stringify(message) + '\n')) blocked = true;
@@ -156,7 +159,8 @@ process.stdout.on('drain', () => {
 
 function flushFrame() {
   if (!pendingFrame || blocked || frameTimer) return;
-  const wait = lastFrameAt + FRAME_INTERVAL_MS - performance.now();
+  const interval = performance.now() < boostUntil ? 0 : FRAME_INTERVAL_MS;
+  const wait = lastFrameAt + interval - performance.now();
   if (wait > 0) {
     frameTimer = setTimeout(() => {
       frameTimer = null;
@@ -167,12 +171,21 @@ function flushFrame() {
   const frame = pendingFrame;
   pendingFrame = null;
   lastFrameAt = performance.now();
-  writeLine(frame);
+  writeLine({ event: 'frame', data: frame.toString('base64') });
 }
 
 function sendFrame(frame) {
   pendingFrame = frame;
   flushFrame();
+}
+
+function boostFrames() {
+  boostUntil = performance.now() + INPUT_BOOST_MS;
+  if (frameTimer) {
+    clearTimeout(frameTimer);
+    frameTimer = null;
+    flushFrame();
+  }
 }
 
 class OpError extends Error {
@@ -445,7 +458,7 @@ class Browser {
     this.screencast.page = page;
     await page.screencast.start({
       onFrame: ({ data }) => {
-        if (this.screencast.page === page) sendFrame({ event: 'frame', data: data.toString('base64') });
+        if (this.screencast.page === page) sendFrame(data);
       },
       size: this.viewport,
       quality: SCREENCAST_QUALITY,
@@ -500,6 +513,7 @@ class Browser {
       case 'input':
         // Pointer moves keep coming while a dialog is open; an error per move would flood the pane.
         if (this.page().agentrove.dialog) return {};
+        if (!isHover(request)) boostFrames();
         return untilDialog(this.page(), () => this.input(request));
       case 'tab':
         return this.tab(request, signal);
@@ -746,6 +760,10 @@ function clampViewport({ width, height }) {
     width: Math.round(Math.min(Math.max(width, 320), 3840)),
     height: Math.round(Math.min(Math.max(height, 240), 2160)),
   };
+}
+
+function isHover({ kind, action, button }) {
+  return kind === 'mouse' && action === 'move' && (!button || button === 'none');
 }
 
 function throwIfAborted(signal) {
