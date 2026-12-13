@@ -33,6 +33,7 @@ beforeEach(() => {
     handledPaneRequests: [],
     chatTabs: [],
     pendingFileOpen: null,
+    pendingBrowserUrl: null,
     fileOpenNonce: 0,
     composerSelectionsByChat: {},
   });
@@ -794,6 +795,101 @@ describe('openUrlInBrowser', () => {
 
     state().removeTab('browser:split-1');
     expect(state().pendingBrowserUrl).toBeNull();
+  });
+});
+
+describe('pending jump reconciliation', () => {
+  const url = 'https://example.com/';
+
+  it('keeps the promoted split chat jumps when its tiles become primary', () => {
+    state().loadWorkspaceForChat('a');
+    state().openChatInSplit('b');
+    state().openChatInSplit('c');
+    state().openFileInEditor('a.ts', 'b', undefined, true);
+    state().openUrlInBrowser('b', url);
+
+    state().promoteFirstSplit();
+
+    expect(state().openTabs).toEqual(expect.arrayContaining(['editor', 'browser']));
+    expect(state().pendingFileOpen?.chatId).toBe('b');
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'b', url });
+  });
+
+  it('drops jumps of a closed chat even when the primary tiles are open', () => {
+    state().loadWorkspaceForChat('a');
+    state().openChatInSplit('b');
+    state().addViewToSplit('editor', 'row', 'agent:split-1');
+    state().addViewToSplit('browser', 'row', 'agent:split-1');
+    state().openFileInEditor('a.ts', 'a', undefined, true);
+    state().openUrlInBrowser('a', url);
+    state().promoteFirstSplit();
+    expect(state().openTabs).toEqual(expect.arrayContaining(['editor', 'browser']));
+    expect(state().pendingBrowserUrl).toBeNull();
+    expect(state().pendingFileOpen).toBeNull();
+
+    state().openChatInSplit('c');
+    state().openFileInEditor('c.ts', 'c', undefined, true);
+    state().openUrlInBrowser('c', url);
+    state().closeSplitChat('c');
+
+    expect(state().openTabs).toEqual(expect.arrayContaining(['editor', 'browser']));
+    expect(state().pendingFileOpen).toBeNull();
+    expect(state().pendingBrowserUrl).toBeNull();
+  });
+
+  it('keeps the second split chat jumps through slot compaction', () => {
+    state().loadWorkspaceForChat('a');
+    state().openChatInSplit('b');
+    state().openChatInSplit('c');
+    state().openFileInEditor('c.ts', 'c', undefined, true);
+    state().openUrlInBrowser('c', url);
+
+    state().closeSplitChat('b');
+
+    expect(state().openTabs).toEqual(expect.arrayContaining(['editor:split-1', 'browser:split-1']));
+    expect(state().pendingFileOpen?.chatId).toBe('c');
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'c', url });
+  });
+
+  it('keeps a jump while its tile is hidden and drops it once the tile closes', () => {
+    state().loadWorkspaceForChat('a');
+    state().openFileInEditor('a.ts', 'a');
+    state().activateTab('agent:primary');
+    expect(state().visibleLayout).toEqual([['agent:primary']]);
+    expect(state().pendingFileOpen?.chatId).toBe('a');
+
+    state().showConversation('a');
+    expect(state().pendingFileOpen).toBeNull();
+
+    state().openFileInEditor('a.ts', 'a');
+    state().resetWorkspace();
+    expect(state().pendingFileOpen).toBeNull();
+  });
+
+  it('keeps channel jumps for a member chat across layout writes', () => {
+    state().loadWorkspace('channel');
+    state().openUrlInBrowser('member', url);
+    state().openFileInEditor('a.ts', 'member');
+
+    state().toggleView('diff', false);
+
+    expect(state().pendingBrowserUrl).toEqual({ chatId: 'member', url });
+    expect(state().pendingFileOpen?.chatId).toBe('member');
+  });
+
+  it.each([1400, 400])('opens the browser and records the URL in one update at %ipx', (width) => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width);
+    state().loadWorkspaceForChat('a');
+    const emitted: ReturnType<typeof state>[] = [];
+    const unsubscribe = useUIStore.subscribe((s) => emitted.push(s));
+
+    state().openUrlInBrowser('a', url);
+    unsubscribe();
+
+    expect(emitted.at(-1)?.pendingBrowserUrl).toEqual({ chatId: 'a', url });
+    for (const s of emitted) {
+      if (s.pendingBrowserUrl) expect(s.openTabs).toContain('browser');
+    }
   });
 });
 
