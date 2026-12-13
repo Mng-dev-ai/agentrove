@@ -100,7 +100,13 @@ class HandoffService:
                         Message.content_text != "",
                     ),
                 ),
-                Message.model_id.in_(cls._model_ids(agent_kind)),
+                or_(
+                    Message.agent_kind == agent_kind.value,
+                    and_(
+                        Message.agent_kind.is_(None),
+                        Message.model_id.in_(cls._model_ids(agent_kind)),
+                    ),
+                ),
             )
             .order_by(Message.created_at.desc())
             .limit(1)
@@ -130,8 +136,12 @@ class HandoffService:
             if message.role == MessageRole.USER:
                 pending_user.append(message)
                 continue
-            info = MODELS.get(message.model_id or "")
-            if info is None or info.agent_kind is not agent_kind:
+            if message.agent_kind is None:
+                info = MODELS.get(message.model_id or "")
+                same_kind = info is not None and info.agent_kind is agent_kind
+            else:
+                same_kind = message.agent_kind == agent_kind.value
+            if not same_kind:
                 kept.extend(pending_user)
                 kept.append(message)
             pending_user = []

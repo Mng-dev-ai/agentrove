@@ -237,6 +237,7 @@ class Message(Base):
         nullable=False,
     )
     model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    agent_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
     session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     total_cost_usd: Mapped[float | None] = mapped_column(
         Float, nullable=True, default=0.0, server_default="0.0"
