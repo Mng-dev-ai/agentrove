@@ -5,7 +5,6 @@ import WebKit
 class KeyboardPlugin: Plugin, UIScrollViewDelegate {
   private weak var webView: WKWebView?
   private var loadingObservation: NSKeyValueObservation?
-  private var keyboardScreenFrame: CGRect?
   private var lastOverlap: CGFloat = 0
   private var clamping = false
 
@@ -45,8 +44,7 @@ class KeyboardPlugin: Plugin, UIScrollViewDelegate {
 
   @objc private func keyboardWillChange(_ notification: Notification) {
     let hiding = notification.name == UIResponder.keyboardWillHideNotification
-    keyboardScreenFrame = hiding ? nil : KeyboardPlugin.endFrame(notification)
-    let value = overlap()
+    let value = overlap(hiding ? nil : KeyboardPlugin.endFrame(notification))
     guard abs(value - lastOverlap) >= 1 else { return }
     lastOverlap = value
     let duration =
@@ -56,8 +54,7 @@ class KeyboardPlugin: Plugin, UIScrollViewDelegate {
   }
 
   @objc private func keyboardDidChange(_ notification: Notification) {
-    keyboardScreenFrame = KeyboardPlugin.endFrame(notification)
-    let value = overlap()
+    let value = overlap(KeyboardPlugin.endFrame(notification))
     let changed = abs(value - lastOverlap) >= 1
     if changed {
       lastOverlap = value
@@ -69,8 +66,8 @@ class KeyboardPlugin: Plugin, UIScrollViewDelegate {
     evaluate(css + KeyboardPlugin.settledScript(lastOverlap))
   }
 
-  private func overlap() -> CGFloat {
-    guard let frame = keyboardScreenFrame, !frame.isEmpty,
+  private func overlap(_ frame: CGRect?) -> CGFloat {
+    guard let frame = frame, !frame.isEmpty,
       let parent = webView?.superview, let window = parent.window
     else { return 0 }
     let keyboard = parent.convert(frame, from: window.screen.coordinateSpace)
