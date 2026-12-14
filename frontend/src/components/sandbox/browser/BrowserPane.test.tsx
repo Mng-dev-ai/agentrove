@@ -393,6 +393,33 @@ describe('BrowserPane', () => {
     expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
   });
 
+  it('scrolls by a touch drag past the slop, one summed wheel per frame against the finger', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    canvas.setPointerCapture = vi.fn();
+    // 800×600 CSS px over the 1280×800 page: 0.625 CSS px per page px.
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const wheels = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'wheel');
+    const touch = { pointerId: 1, pointerType: 'touch' };
+    const runFrames = () => act(() => frames.splice(0).forEach((callback) => callback(0)));
+
+    fireEvent.pointerDown(canvas, { ...touch, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 102, clientY: 297 });
+    runFrames();
+    expect(wheels()).toHaveLength(0);
+
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 105, clientY: 290 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 110, clientY: 280 });
+    runFrames();
+
+    expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: -16, dy: 32 })]);
+  });
+
   it('sends a pending wheel before a key pressed in the same animation frame', async () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     const ws = await connect({ control: 'user' });
