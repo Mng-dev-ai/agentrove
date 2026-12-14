@@ -1,0 +1,64 @@
+name: Dev Frontend Smoke
+
+on:
+  pull_request:
+    paths:
+      - 'docker-compose.yml'
+      - 'frontend/Dockerfile'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/vite.config.ts'
+      - '.env.example'
+      - '.github/workflows/dev-frontend-smoke.yml'
+
+jobs:
+  dev-frontend-smoke:
+    name: Dev Frontend Compose Startup
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Compose file
+        shell: bash
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Start frontend service
+        run: docker compose up -d --no-deps frontend
+
+      - name: Wait for Vite dev server
+        shell: bash
+        env:
+          FRONTEND_PORT: 3000
+        run: |
+          for _ in $(seq 1 60); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${FRONTEND_PORT}/")" = 200 ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Vite did not answer 200 on / within 120s" >&2
+          exit 1
+
+      - name: Transform application entry point
+        shell: bash
+        env:
+          FRONTEND_PORT: 3000
+        run: |
+          read -r status content_type < <(curl -s -o "$RUNNER_TEMP/main.js" -w '%{http_code} %{content_type}\n' "http://localhost:${FRONTEND_PORT}/src/main.tsx")
+          echo "status=$status content_type=$content_type"
+          # An HTML fallback can also answer 200, so require a JavaScript body type.
+          [ "$status" = 200 ] && [[ "$content_type" == *javascript* ]]
+
+      - name: Print frontend logs
+        if: failure()
+        run: docker compose logs frontend
+
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes --remove-orphans
