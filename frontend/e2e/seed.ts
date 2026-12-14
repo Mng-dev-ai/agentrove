@@ -11,7 +11,6 @@ import {
 } from './playwright.config';
 
 const REPO_DIR = path.join(SMOKE_DIR, 'repo');
-const MODEL_ID = 'opencode:opencode/big-pickle';
 
 function git(...args: string[]): void {
   execFileSync('git', args, { cwd: REPO_DIR });
@@ -41,6 +40,14 @@ export default async function seed(): Promise<() => void> {
     body: new URLSearchParams({ username: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
   });
   const headers = { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' };
+  const models = await api<{ model_id: string; enabled: boolean; legacy: boolean }[]>(
+    '/models/?agent_kind=opencode',
+    { headers },
+  );
+  const model = models.find((m) => m.enabled && !m.legacy);
+  if (!model) {
+    throw new Error('GET /models/?agent_kind=opencode returned no enabled, non-legacy model');
+  }
   const workspace = await api<{ id: string }>('/workspaces', {
     method: 'POST',
     headers,
@@ -57,7 +64,7 @@ export default async function seed(): Promise<() => void> {
     body: JSON.stringify({
       workspace_id: workspace.id,
       name: CHANNEL_NAME,
-      members: [{ model_id: MODEL_ID }],
+      members: [{ model_id: model.model_id }],
     }),
   });
   await api('/chat/chats', {
@@ -65,7 +72,7 @@ export default async function seed(): Promise<() => void> {
     headers,
     body: JSON.stringify({
       title: CHAT_TITLE,
-      model_id: MODEL_ID,
+      model_id: model.model_id,
       workspace_id: workspace.id,
     }),
   });
