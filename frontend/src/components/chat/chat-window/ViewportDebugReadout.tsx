@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const BUILD_MARKER = 'dbg-1';
+const BUILD_MARKER = 'dbg-2';
 
 const counts = { vvResize: 0, vvScroll: 0 };
 globalThis.visualViewport?.addEventListener('resize', () => counts.vvResize++);
