@@ -1,0 +1,51 @@
+name: Bundle Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'mcp-server/**'
+      - '.github/workflows/bundle-smoke.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'mcp-server/**'
+      - '.github/workflows/bundle-smoke.yml'
+
+jobs:
+  smoke:
+    name: Bundle Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.lock
+
+      - name: Install dependencies
+        run: |
+          pip install -r backend/requirements.lock
+          cd frontend
+          npm ci --legacy-peer-deps
+          npx playwright install --with-deps chromium
+
+      - name: Smoke-test desktop bundle
+        run: |
+          cd frontend
+          npm run test:smoke
