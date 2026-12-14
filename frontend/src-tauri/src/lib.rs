@@ -23,6 +23,7 @@ pub fn run() {
             .plugin(tauri_plugin_push::init())
             .plugin(tauri_plugin_dialog::init())
             .plugin(tauri_plugin_opener::init())
+            .plugin(tauri_plugin_keyboard::init())
             .run(tauri::generate_context!())
             .expect("error while running tauri application");
     }

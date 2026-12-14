@@ -11,6 +11,7 @@ import { LayoutContext, type LayoutContextValue } from './layoutState';
 import { useUIStore } from '@/store/uiStore';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { isNativeKeyboardActive, subscribeNativeKeyboard } from '@/utils/nativeKeyboard';
 import styles from './Layout.module.scss';
 
 function useSidebarWidthVar() {
@@ -33,6 +34,11 @@ function useVisualViewportHeightVar() {
     if (!viewport) return;
     const root = document.documentElement.style;
     const sync = () => {
+      if (isNativeKeyboardActive()) {
+        root.removeProperty('--app-height');
+        root.removeProperty('--safe-area-bottom');
+        return;
+      }
       // WKWebView shrinks innerHeight with the keyboard; the root's clientHeight stays put.
       const keyboardOpen =
         viewport.scale === 1 && document.documentElement.clientHeight - viewport.height > 1;
@@ -48,7 +54,9 @@ function useVisualViewportHeightVar() {
     sync();
     viewport.addEventListener('resize', sync);
     viewport.addEventListener('scroll', sync);
+    const unsubscribe = subscribeNativeKeyboard(sync);
     return () => {
+      unsubscribe();
       viewport.removeEventListener('resize', sync);
       viewport.removeEventListener('scroll', sync);
       root.removeProperty('--app-height');
