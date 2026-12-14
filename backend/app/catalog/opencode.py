@@ -1265,23 +1265,11 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:amazon-bedrock/mistral.magistral-small-2509": ModelInfo(
         "Magistral Small 1.2 (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
     ),
-    "opencode:amazon-bedrock/mistral.ministral-3-14b-instruct": ModelInfo(
-        "Ministral 14B 3.0 (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
-    ),
-    "opencode:amazon-bedrock/mistral.ministral-3-3b-instruct": ModelInfo(
-        "Ministral 3 3B (Amazon Bedrock)", AgentKind.OPENCODE, 256_000
-    ),
-    "opencode:amazon-bedrock/mistral.ministral-3-8b-instruct": ModelInfo(
-        "Ministral 3 8B (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
-    ),
     "opencode:amazon-bedrock/mistral.mistral-large-3-675b-instruct": ModelInfo(
         "Mistral Large 3 (Amazon Bedrock)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:amazon-bedrock/mistral.pixtral-large-2502-v1:0": ModelInfo(
         "Pixtral Large (25.02) (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
-    ),
-    "opencode:amazon-bedrock/moonshotai.kimi-k2.5": ModelInfo(
-        "Kimi K2.5 (Amazon Bedrock)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:amazon-bedrock/nvidia.nemotron-nano-3-30b": ModelInfo(
         "NVIDIA Nemotron Nano 3 30B (Amazon Bedrock)", AgentKind.OPENCODE, 262_144
@@ -1679,9 +1667,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         500_000,
         effort_levels=("low", "medium", "high", "xhigh"),
-    ),
-    "opencode:amazon-bedrock/zai.glm-5": ModelInfo(
-        "GLM-5 (Amazon Bedrock)", AgentKind.OPENCODE, 202_752
     ),
     "opencode:deepseek/deepseek-flash": ModelInfo(
         "DeepSeek V4.1 Flash (Deepseek)",
