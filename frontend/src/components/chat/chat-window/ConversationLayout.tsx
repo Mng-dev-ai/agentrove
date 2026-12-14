@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import clsx from 'clsx';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { ScrollButton } from './ScrollButton';
+import { ViewportDebugReadout } from './ViewportDebugReadout';
 import styles from './ConversationLayout.module.scss';
 
 interface ConversationLayoutProps {
@@ -30,6 +31,7 @@ export function ConversationLayout({
       <div className={clsx(styles.composer, showScrollButton && styles['composer--scrolled'])}>
         {showScrollButton && <ScrollButton onClick={onScrollToBottom} />}
         <div className={styles['composer-surface']}>
+          <ViewportDebugReadout />
           <div className={styles['composer-inner']}>
             {composerBanner}
             <div className={styles['input-slot']}>{composer}</div>
