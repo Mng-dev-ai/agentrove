@@ -417,18 +417,21 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
 
   const runMomentum = (x: number, y: number, velocity: Velocity, time: number) => {
     momentumFrameRef.current = requestAnimationFrame((now) => {
-      const current = liveRef.current;
-      const canvas = canvasRef.current;
       const elapsed = now - time;
+      if (elapsed <= 0) {
+        runMomentum(x, y, velocity, time);
+        return;
+      }
+      const current = liveRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
       const next = momentumStep(velocity, elapsed);
-      if (!current || !canvas || !next) {
+      // A hidden pane measures 0×0, which has no letterbox scale.
+      if (!current || !rect?.width || !rect.height || !next) {
         momentumFrameRef.current = null;
         return;
       }
-      const rect = canvas.getBoundingClientRect();
-      queueWheel(
-        touchScrollMessage(x, y, next.x * elapsed, next.y * elapsed, rect, current.viewport),
-      );
+      flushWheel();
+      send(touchScrollMessage(x, y, next.x * elapsed, next.y * elapsed, rect, current.viewport));
       runMomentum(x, y, next, now);
     });
   };
@@ -451,6 +454,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== 'touch') dragEndedRef.current = false;
     const drag = touchRef.current;
     if (!drag || drag.pointerId !== e.pointerId || !live) return;
     drag.dragging ||= Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= TOUCH_SLOP_PX;
@@ -480,7 +484,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
     touchRef.current = null;
     dragEndedRef.current = drag.dragging;
     if (drag.dragging && e.timeStamp - drag.time < FLING_MAX_IDLE_MS) {
-      runMomentum(drag.x, drag.y, drag.velocity, drag.time);
+      runMomentum(drag.x, drag.y, drag.velocity, e.timeStamp);
     }
   };
 
