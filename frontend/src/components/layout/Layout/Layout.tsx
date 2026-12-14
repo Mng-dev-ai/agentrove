@@ -6,12 +6,14 @@ import { TitleBar } from '@/components/layout/TitleBar/TitleBar';
 import { NewThreadModal } from '@/components/layout/NewThreadModal/NewThreadModal';
 import { Link } from '@/components/ui/primitives/Link/Link';
 import { Button } from '@/components/ui/primitives/Button/Button';
+import { KeyboardTraceOverlay } from '@/components/dev/KeyboardTraceOverlay';
 import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
 import { LayoutContext, type LayoutContextValue } from './layoutState';
 import { useUIStore } from '@/store/uiStore';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { isNativeKeyboardActive, subscribeNativeKeyboard } from '@/utils/nativeKeyboard';
+import { isMobileApp } from '@/utils/platform';
 import styles from './Layout.module.scss';
 
 function useSidebarWidthVar() {
@@ -162,6 +164,7 @@ export function Layout({ children, isAuthPage = false }: LayoutProps) {
           </main>
         </div>
         <NewThreadModal />
+        {isMobileApp() && <KeyboardTraceOverlay />}
       </div>
     </LayoutContext.Provider>
   );

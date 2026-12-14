@@ -9,6 +9,9 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   private var mode = "off"
   private var keyboardScreenFrame: CGRect?
   private var lastOverlap: CGFloat = 0
+  private var tid = 0
+  private var clamps = 0
+  private var maxOffsetY: CGFloat = 0
 
   private var resizeConstraints: [NSLayoutConstraint] = []
   private var savedFollowsUndockedKeyboard = true
@@ -137,6 +140,8 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard mode == "inset", !clamping, scrollView.contentOffset != .zero else { return }
+    clamps += 1
+    maxOffsetY = max(maxOffsetY, abs(scrollView.contentOffset.y))
     clamping = true
     scrollView.setContentOffset(.zero, animated: false)
     clamping = false
@@ -152,18 +157,17 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
     let value = overlap()
     let changed = abs(value - lastOverlap) >= 1
     lastOverlap = value
+    if changed {
+      tid += 1
+    }
     let css =
       mode == "inset" && changed ? KeyboardPlugin.insetScript(value, durationMs: durationMs) : ""
-    evaluate(
-      css
-        + eventScript(
-          "will",
-          [
-            "overlap": KeyboardPlugin.number(Double(value)),
-            "durationMs": KeyboardPlugin.number(durationMs),
-            "changed": changed,
-            "hiding": hiding,
-          ]))
+    var detail = diagnostics()
+    detail["overlap"] = KeyboardPlugin.number(Double(value))
+    detail["durationMs"] = KeyboardPlugin.number(durationMs)
+    detail["changed"] = changed
+    detail["hiding"] = hiding
+    evaluate(css + eventScript("will", detail))
   }
 
   @objc private func keyboardDidChange(_ notification: Notification) {
@@ -180,10 +184,25 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
         ? KeyboardPlugin.insetScript(value, durationMs: 0)
         : "document.documentElement.style.setProperty('--keyboard-duration','0ms');"
     }
-    evaluate(
-      css
-        + eventScript(
-          "did", ["overlap": KeyboardPlugin.number(Double(value)), "changed": changed]))
+    var detail = diagnostics()
+    detail["overlap"] = KeyboardPlugin.number(Double(value))
+    detail["changed"] = changed
+    evaluate(css + eventScript("did", detail))
+    clamps = 0
+    maxOffsetY = 0
+  }
+
+  private func diagnostics() -> [String: Any] {
+    let frame = keyboardScreenFrame ?? .zero
+    return [
+      "tid": tid,
+      "clamps": clamps,
+      "maxOffsetY": KeyboardPlugin.number(Double(maxOffsetY)),
+      "offsetY": KeyboardPlugin.number(Double(webView?.scrollView.contentOffset.y ?? 0)),
+      "endFrame": [frame.origin.x, frame.origin.y, frame.width, frame.height].map {
+        KeyboardPlugin.number(Double($0))
+      },
+    ]
   }
 
   private func overlap() -> CGFloat {
