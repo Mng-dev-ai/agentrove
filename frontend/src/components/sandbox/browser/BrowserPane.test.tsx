@@ -420,6 +420,33 @@ describe('BrowserPane', () => {
     expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: -16, dy: 32 })]);
   });
 
+  it('ignores the compatibility mouse press after a touch drag until the next pointerdown', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    canvas.setPointerCapture = vi.fn();
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const mouseActions = () =>
+      ws
+        .sentMessages()
+        .filter((message) => (message as { type: string }).type === 'mouse')
+        .map((message) => (message as { action: string }).action);
+    const touch = { pointerId: 1, pointerType: 'touch' };
+    const press = { clientX: 110, clientY: 280, button: 0, detail: 1 };
+
+    fireEvent.pointerDown(canvas, { ...touch, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 110, clientY: 280 });
+    fireEvent.pointerUp(canvas, { ...touch, clientX: 110, clientY: 280 });
+    fireEvent.mouseDown(canvas, press);
+    fireEvent.mouseUp(canvas, press);
+    expect(mouseActions()).toEqual([]);
+
+    fireEvent.pointerDown(canvas, { pointerId: 2, pointerType: 'mouse', ...press });
+    fireEvent.mouseDown(canvas, press);
+    fireEvent.mouseUp(canvas, press);
+    expect(mouseActions()).toEqual(['down', 'up']);
+  });
+
   it('sends a pending wheel before a key pressed in the same animation frame', async () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     const ws = await connect({ control: 'user' });

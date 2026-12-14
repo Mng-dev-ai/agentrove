@@ -220,6 +220,8 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
   const pendingWheelRef = useRef<WheelInputMessage | null>(null);
   const wheelFrameRef = useRef<number | null>(null);
   const touchRef = useRef<TouchDrag | null>(null);
+  // The compatibility mouse events a browser still fires after a short drag must not click.
+  const dragEndedRef = useRef(false);
   const momentumFrameRef = useRef<number | null>(null);
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
@@ -391,7 +393,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
 
   const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
     // Hovering must not take the browser away from a working agent; only a deliberate action does.
-    if (!live || live.control === 'agent') return;
+    if (!live || live.control === 'agent' || dragEndedRef.current) return;
     pendingMoveRef.current = mouseMessage(
       'move',
       e,
@@ -433,6 +435,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    dragEndedRef.current = false;
     if (e.pointerType !== 'touch') return;
     stopMomentum();
     touchRef.current ??= {
@@ -475,6 +478,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
     const drag = touchRef.current;
     if (drag?.pointerId !== e.pointerId) return;
     touchRef.current = null;
+    dragEndedRef.current = drag.dragging;
     if (drag.dragging && e.timeStamp - drag.time < FLING_MAX_IDLE_MS) {
       runMomentum(drag.x, drag.y, drag.velocity, drag.time);
     }
@@ -485,7 +489,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
       e.preventDefault();
       e.currentTarget.focus();
     }
-    if (!live) return;
+    if (!live || dragEndedRef.current) return;
     pendingMoveRef.current = null;
     flushWheel();
     send(mouseMessage(action, e, e.currentTarget.getBoundingClientRect(), live.viewport));
@@ -704,7 +708,10 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={(e) => {
-              if (touchRef.current?.pointerId === e.pointerId) touchRef.current = null;
+              const drag = touchRef.current;
+              if (drag?.pointerId !== e.pointerId) return;
+              touchRef.current = null;
+              dragEndedRef.current = drag.dragging;
             }}
             onMouseMove={handleMouseMove}
             onMouseDown={(e) => handleMouseButton('down', e)}
