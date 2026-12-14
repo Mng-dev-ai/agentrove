@@ -104,12 +104,11 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   private func teardownResize() {
     NSLayoutConstraint.deactivate(resizeConstraints)
     resizeConstraints = []
+    guard #available(iOS 17.0, *) else { return }
     guard let webView = webView, let parent = webView.superview else { return }
     let guide = parent.keyboardLayoutGuide
     guide.followsUndockedKeyboard = savedFollowsUndockedKeyboard
-    if #available(iOS 17.0, *) {
-      guide.usesBottomSafeArea = savedUsesBottomSafeArea
-    }
+    guide.usesBottomSafeArea = savedUsesBottomSafeArea
     webView.translatesAutoresizingMaskIntoConstraints = true
     webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     webView.frame = parent.bounds
