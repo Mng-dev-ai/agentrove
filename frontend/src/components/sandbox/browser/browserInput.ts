@@ -14,6 +14,11 @@ const MOUSE_BUTTONS = ['left', 'middle', 'right'] as const;
 
 const WHEEL_LINE_PX = 16;
 
+const MOMENTUM_DECAY_MS = 325;
+
+// CSS px per ms.
+const MOMENTUM_MIN_SPEED = 0.05;
+
 // The server's MouseMessage schema caps clickCount; a larger one is dropped silently.
 const MAX_CLICK_COUNT = 3;
 
@@ -27,6 +32,11 @@ export type WheelInputMessage = {
   dy: number;
   modifiers: number;
 };
+
+export interface Velocity {
+  x: number;
+  y: number;
+}
 
 export type BrowserInputMessage =
   | {
@@ -199,6 +209,31 @@ export function wheelMessage(
     dy: e.deltaY * unit,
     modifiers: modifierMask(e),
   };
+}
+
+// The finger drags the content, so the wheel goes the opposite way, in remote page pixels.
+export function touchScrollMessage(
+  clientX: number,
+  clientY: number,
+  dx: number,
+  dy: number,
+  rect: Rect,
+  viewport: BrowserViewport,
+): WheelInputMessage {
+  const { scale } = letterbox(rect.width, rect.height, viewport);
+  return {
+    type: 'wheel',
+    ...toPagePoint(clientX, clientY, rect, viewport),
+    dx: -dx / scale,
+    dy: -dy / scale,
+    modifiers: 0,
+  };
+}
+
+export function momentumStep(velocity: Velocity, elapsedMs: number): Velocity | null {
+  const decay = Math.exp(-elapsedMs / MOMENTUM_DECAY_MS);
+  const next = { x: velocity.x * decay, y: velocity.y * decay };
+  return Math.hypot(next.x, next.y) < MOMENTUM_MIN_SPEED ? null : next;
 }
 
 export function isPasteChord(e: KeyInput, isMacClient: boolean): boolean {

@@ -393,6 +393,114 @@ describe('BrowserPane', () => {
     expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: 3, dy: 20 })]);
   });
 
+  it('scrolls by a touch drag past the slop, one summed wheel per frame against the finger', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    canvas.setPointerCapture = vi.fn();
+    // 800×600 CSS px over the 1280×800 page: 0.625 CSS px per page px.
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const wheels = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'wheel');
+    const touch = { pointerId: 1, pointerType: 'touch' };
+    const runFrames = () => act(() => frames.splice(0).forEach((callback) => callback(0)));
+
+    fireEvent.pointerDown(canvas, { ...touch, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 102, clientY: 297 });
+    runFrames();
+    expect(wheels()).toHaveLength(0);
+
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 105, clientY: 290 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 110, clientY: 280 });
+    runFrames();
+
+    expect(wheels()).toEqual([expect.objectContaining({ type: 'wheel', dx: -16, dy: 32 })]);
+  });
+
+  it('ignores the compatibility mouse press after a touch drag until the next pointerdown', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    canvas.setPointerCapture = vi.fn();
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const mouseActions = () =>
+      ws
+        .sentMessages()
+        .filter((message) => (message as { type: string }).type === 'mouse')
+        .map((message) => (message as { action: string }).action);
+    const touch = { pointerId: 1, pointerType: 'touch' };
+    const press = { clientX: 110, clientY: 280, button: 0, detail: 1 };
+
+    fireEvent.pointerDown(canvas, { ...touch, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(canvas, { ...touch, clientX: 110, clientY: 280 });
+    fireEvent.pointerUp(canvas, { ...touch, clientX: 110, clientY: 280 });
+    fireEvent.mouseDown(canvas, press);
+    fireEvent.mouseUp(canvas, press);
+    expect(mouseActions()).toEqual([]);
+
+    fireEvent.pointerMove(canvas, { pointerId: 2, pointerType: 'mouse', ...press });
+    fireEvent.mouseMove(canvas, press);
+    act(() => frames.splice(0).forEach((callback) => callback(0)));
+    expect(mouseActions()).toEqual(['move']);
+
+    fireEvent.pointerDown(canvas, { pointerId: 2, pointerType: 'mouse', ...press });
+    fireEvent.mouseDown(canvas, press);
+    fireEvent.mouseUp(canvas, press);
+    expect(mouseActions()).toEqual(['move', 'down', 'up']);
+  });
+
+  it('flings from the release, one wheel per frame, and a new touch stops it', async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const ws = await connect({ control: 'user' });
+    const canvas = screen.getByLabelText('Workspace browser page');
+    canvas.setPointerCapture = vi.fn();
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const wheels = () =>
+      ws.sentMessages().filter((message) => (message as { type: string }).type === 'wheel');
+    const runFrames = (now: number) =>
+      act(() => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach((callback) => callback(now));
+      });
+    // jsdom stamps events with Date.now().
+    const now = vi.spyOn(Date, 'now');
+    const touch = { pointerId: 1, pointerType: 'touch', clientX: 100 };
+
+    now.mockReturnValue(1000);
+    fireEvent.pointerDown(canvas, { ...touch, clientY: 300 });
+    now.mockReturnValue(1016);
+    fireEvent.pointerMove(canvas, { ...touch, clientY: 290 });
+    now.mockReturnValue(1032);
+    fireEvent.pointerMove(canvas, { ...touch, clientY: 280 });
+    runFrames(1040);
+    const dragWheels = wheels().length;
+
+    // 10 CSS px per 16 ms upward, released after an 80 ms hold.
+    now.mockReturnValue(1112);
+    fireEvent.pointerUp(canvas, { ...touch, clientY: 280 });
+    runFrames(1128);
+    const fling = wheels().slice(dragWheels);
+    expect(fling).toHaveLength(1);
+    expect((fling[0] as { dy: number }).dy).toBeCloseTo(16 * Math.exp(-16 / 325), 6);
+
+    fireEvent.pointerDown(canvas, { ...touch, pointerId: 2, clientY: 400 });
+    runFrames(1144);
+    expect(wheels()).toHaveLength(dragWheels + 1);
+  });
+
   it('sends a pending wheel before a key pressed in the same animation frame', async () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     const ws = await connect({ control: 'user' });

@@ -6,6 +6,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
 } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -25,8 +26,11 @@ import {
   isPasteChord,
   keyMessage,
   letterbox,
+  momentumStep,
   mouseMessage,
+  touchScrollMessage,
   wheelMessage,
+  type Velocity,
   type WheelInputMessage,
   type BrowserClientMessage,
   type CookiesRequest,
@@ -43,6 +47,12 @@ import { useBrowserSocket } from './useBrowserSocket';
 import styles from './BrowserPane.module.scss';
 
 const VIEW_DEBOUNCE_MS = 150;
+
+// Under this a touch stays a tap, which reaches the page through its compatibility mouse events.
+const TOUCH_SLOP_PX = 8;
+
+// A finger held still this long before lifting ends the scroll without momentum.
+const FLING_MAX_IDLE_MS = 100;
 
 const RETRYABLE_ERRORS = new Set(['browser_in_use', 'browser_install_failed']);
 
@@ -67,6 +77,17 @@ interface Overlay {
 interface ViewSize {
   width: number;
   height: number;
+}
+
+interface TouchDrag {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  time: number;
+  velocity: Velocity;
+  dragging: boolean;
 }
 
 const CLOSED_OVERLAYS: Record<BrowserCloseReason, Overlay> = {
@@ -198,6 +219,10 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
   const moveFrameRef = useRef<number | null>(null);
   const pendingWheelRef = useRef<WheelInputMessage | null>(null);
   const wheelFrameRef = useRef<number | null>(null);
+  const touchRef = useRef<TouchDrag | null>(null);
+  // The compatibility mouse events a browser still fires after a short drag must not click.
+  const dragEndedRef = useRef(false);
+  const momentumFrameRef = useRef<number | null>(null);
   const [size, setSize] = useState<ViewSize | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -324,15 +349,8 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
     if (wheel && liveRef.current) send(wheel);
   }, [send]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    // React registers wheel listeners as passive, so preventDefault needs a native one.
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const current = liveRef.current;
-      if (!current) return;
-      const wheel = wheelMessage(e, canvas.getBoundingClientRect(), current.viewport);
+  const queueWheel = useCallback(
+    (wheel: WheelInputMessage) => {
       const pending = pendingWheelRef.current;
       if (pending && pending.modifiers === wheel.modifiers) {
         pendingWheelRef.current = {
@@ -345,15 +363,29 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
         pendingWheelRef.current = wheel;
       }
       wheelFrameRef.current ??= requestAnimationFrame(flushWheel);
+    },
+    [flushWheel],
+  );
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // React registers wheel listeners as passive, so preventDefault needs a native one.
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const current = liveRef.current;
+      if (!current) return;
+      queueWheel(wheelMessage(e, canvas.getBoundingClientRect(), current.viewport));
     };
     canvas.addEventListener('wheel', handleWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', handleWheel);
-  }, [flushWheel]);
+  }, [queueWheel]);
 
   useEffect(
     () => () => {
       if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
       if (wheelFrameRef.current !== null) cancelAnimationFrame(wheelFrameRef.current);
+      if (momentumFrameRef.current !== null) cancelAnimationFrame(momentumFrameRef.current);
       frameRef.current?.close();
     },
     [],
@@ -361,7 +393,7 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
 
   const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
     // Hovering must not take the browser away from a working agent; only a deliberate action does.
-    if (!live || live.control === 'agent') return;
+    if (!live || live.control === 'agent' || dragEndedRef.current) return;
     pendingMoveRef.current = mouseMessage(
       'move',
       e,
@@ -378,12 +410,90 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
     });
   };
 
+  const stopMomentum = () => {
+    if (momentumFrameRef.current !== null) cancelAnimationFrame(momentumFrameRef.current);
+    momentumFrameRef.current = null;
+  };
+
+  const runMomentum = (x: number, y: number, velocity: Velocity, time: number) => {
+    momentumFrameRef.current = requestAnimationFrame((now) => {
+      const elapsed = now - time;
+      if (elapsed <= 0) {
+        runMomentum(x, y, velocity, time);
+        return;
+      }
+      const current = liveRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const next = momentumStep(velocity, elapsed);
+      // A hidden pane measures 0×0, which has no letterbox scale.
+      if (!current || !rect?.width || !rect.height || !next) {
+        momentumFrameRef.current = null;
+        return;
+      }
+      flushWheel();
+      send(touchScrollMessage(x, y, next.x * elapsed, next.y * elapsed, rect, current.viewport));
+      runMomentum(x, y, next, now);
+    });
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragEndedRef.current = false;
+    if (e.pointerType !== 'touch') return;
+    stopMomentum();
+    touchRef.current ??= {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      time: e.timeStamp,
+      velocity: { x: 0, y: 0 },
+      dragging: false,
+    };
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== 'touch') dragEndedRef.current = false;
+    const drag = touchRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !live) return;
+    drag.dragging ||= Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= TOUCH_SLOP_PX;
+    if (!drag.dragging) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    const elapsed = e.timeStamp - drag.time;
+    if (elapsed > 0) drag.velocity = { x: dx / elapsed, y: dy / elapsed };
+    queueWheel(
+      touchScrollMessage(
+        e.clientX,
+        e.clientY,
+        dx,
+        dy,
+        e.currentTarget.getBoundingClientRect(),
+        live.viewport,
+      ),
+    );
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    drag.time = e.timeStamp;
+  };
+
+  const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    const drag = touchRef.current;
+    if (drag?.pointerId !== e.pointerId) return;
+    touchRef.current = null;
+    dragEndedRef.current = drag.dragging;
+    if (drag.dragging && e.timeStamp - drag.time < FLING_MAX_IDLE_MS) {
+      runMomentum(drag.x, drag.y, drag.velocity, e.timeStamp);
+    }
+  };
+
   const handleMouseButton = (action: 'down' | 'up', e: MouseEvent<HTMLCanvasElement>) => {
     if (action === 'down') {
       e.preventDefault();
       e.currentTarget.focus();
     }
-    if (!live) return;
+    if (!live || dragEndedRef.current) return;
     pendingMoveRef.current = null;
     flushWheel();
     send(mouseMessage(action, e, e.currentTarget.getBoundingClientRect(), live.viewport));
@@ -598,7 +708,15 @@ export function BrowserPane({ chatId, sandboxId, isVisible }: BrowserPaneProps) 
             className={styles.canvas}
             tabIndex={0}
             aria-label="Workspace browser page"
-            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={(e) => {
+              const drag = touchRef.current;
+              if (drag?.pointerId !== e.pointerId) return;
+              touchRef.current = null;
+              dragEndedRef.current = drag.dragging;
+            }}
             onMouseMove={handleMouseMove}
             onMouseDown={(e) => handleMouseButton('down', e)}
             onMouseUp={(e) => handleMouseButton('up', e)}
