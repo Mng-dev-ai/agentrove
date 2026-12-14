@@ -8,7 +8,9 @@
   @include z.z('modal');
   @include anim.fade-in;
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
+  height: calc(100% - var(--keyboard-inset, 0px));
+  transition: height var(--keyboard-duration, 0s) var(--keyboard-curve);
   display: flex;
   // Top-aligned + auto margins on the container: centred when it fits, scrollable
   // from its top edge when it is taller than the viewport.
@@ -17,7 +19,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: max(var(--space-4), env(safe-area-inset-top))
-    max(var(--space-4), env(safe-area-inset-right)) max(var(--space-4), env(safe-area-inset-bottom))
+    max(var(--space-4), env(safe-area-inset-right)) max(var(--space-4), var(--safe-area-bottom))
     max(var(--space-4), env(safe-area-inset-left));
   // Pure-black scrim at 50% — not a theme surface, an overlay
   background-color: rgb(0 0 0 / 0.5);
@@ -88,7 +90,7 @@
   &--sheet {
     position: relative;
     display: flex;
-    max-height: 85dvh;
+    max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.85);
     max-width: none;
     flex-direction: column;
     margin: 0;

@@ -81,6 +81,7 @@
   position: relative;
   background-color: var(--theme-surface);
   padding-bottom: var(--safe-area-bottom);
+  transition: padding-bottom var(--keyboard-duration, 0s) var(--keyboard-curve);
 }
 
 .composer-inner {

@@ -9,9 +9,22 @@ export const ADMIN_EMAIL = 'admin@example.com';
 export const ADMIN_PASSWORD = 'smoke-password-123';
 export const CHAT_TITLE = 'Smoke chat';
 export const CHANNEL_NAME = 'Smoke channel';
+export const LONG_CHAT_TITLE = 'Long smoke chat';
+export const BACKEND_DIR = path.join(import.meta.dirname, '../../backend');
 
 const API_PORT = new URL(API_ORIGIN).port;
 const STATIC_PORT = new URL(STATIC_ORIGIN).port;
+
+export const BACKEND_ENV = {
+  DESKTOP_MODE: 'true',
+  HOME: path.join(SMOKE_DIR, 'home'),
+  SECRET_KEY: 'smoke-test-secret-key-0123456789abcdef',
+  PORT: API_PORT,
+  PYTHONPATH: '../mcp-server',
+  ALLOWED_ORIGINS: STATIC_ORIGIN,
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+};
 
 export default defineConfig({
   testDir: '.',
@@ -48,20 +61,11 @@ export default defineConfig({
   webServer: [
     {
       command: `rm -rf "${SMOKE_DIR}" && mkdir -p "${SMOKE_DIR}/home" && python migrate.py && python seed_data.py && exec python -m uvicorn app.main:app --host 127.0.0.1 --port ${API_PORT}`,
-      cwd: '../../backend',
+      cwd: BACKEND_DIR,
       url: `${API_ORIGIN}/health`,
       timeout: 120_000,
       stdout: 'pipe',
-      env: {
-        DESKTOP_MODE: 'true',
-        HOME: path.join(SMOKE_DIR, 'home'),
-        SECRET_KEY: 'smoke-test-secret-key-0123456789abcdef',
-        PORT: API_PORT,
-        PYTHONPATH: '../mcp-server',
-        ALLOWED_ORIGINS: STATIC_ORIGIN,
-        ADMIN_EMAIL,
-        ADMIN_PASSWORD,
-      },
+      env: BACKEND_ENV,
     },
     {
       command: `npx vite build --mode desktop --outDir dist-desktop && npx vite preview --outDir dist-desktop --port ${STATIC_PORT} --strictPort`,

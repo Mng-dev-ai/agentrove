@@ -20,6 +20,7 @@ tauri-plugin-dialog = "2.4.0"
 tauri-plugin-store = "2.4.0"
 tauri-plugin-opener = "2.5.0"
 tauri-plugin-push = { path = "plugins/tauri-plugin-push" }
+tauri-plugin-keyboard = { path = "plugins/tauri-plugin-keyboard" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

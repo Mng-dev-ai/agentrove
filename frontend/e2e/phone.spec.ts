@@ -1,7 +1,17 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, CHANNEL_NAME, STATIC_ORIGIN } from './playwright.config';
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  CHANNEL_NAME,
+  LONG_CHAT_TITLE,
+  STATIC_ORIGIN,
+} from './playwright.config';
 
 const INSET = 34;
+const PHONE_HEIGHT = 844;
+const KEYBOARD_HEIGHT = 336;
+// 844px phone minus a 336px on-screen keyboard
+const KEYBOARD_VIEWPORT_HEIGHT = PHONE_HEIGHT - KEYBOARD_HEIGHT;
 
 const problems: string[] = [];
 
@@ -110,21 +120,94 @@ async function expectBackdropMatches(
   await expectTypeMetrics(backdrop, fontSize, lineHeight, 'composer backdrop');
 }
 
+interface SlideFrame {
+  titleBarTop: number;
+  composerTop: number;
+  composerBottom: number;
+  messageTop: number;
+  messageBottom: number;
+}
+
+// Writes the inset the way the native inset mode does and records every frame of the slide.
+// `messageId` tracks one message; without it the last message is tracked.
+async function slideKeyboardInset(
+  page: Page,
+  inset: number,
+  messageId: string | null,
+): Promise<SlideFrame[]> {
+  return page.evaluate(
+    ({ inset, messageId }) =>
+      new Promise<SlideFrame[]>((resolve) => {
+        const query = (selector: string, scope: ParentNode = document): Element => {
+          const element = scope.querySelector(selector);
+          if (!element) throw new Error(`No ${selector}`);
+          return element;
+        };
+        const scroller = query('[class*="_conversation_"] [class*="_scroller_"]');
+        const titleBar = query('[class*="_title-bar_"]');
+        const composer = query('[class*="_composer-surface_"]');
+        const frames: SlideFrame[] = [];
+        const measure = () => {
+          const messages = scroller.querySelectorAll('[data-message-id]');
+          const message = messageId
+            ? query(`[data-message-id="${messageId}"]`, scroller)
+            : messages[messages.length - 1];
+          const composerRect = composer.getBoundingClientRect();
+          const messageRect = message.getBoundingClientRect();
+          frames.push({
+            titleBarTop: titleBar.getBoundingClientRect().top,
+            composerTop: composerRect.top,
+            composerBottom: composerRect.bottom,
+            messageTop: messageRect.top,
+            messageBottom: messageRect.bottom,
+          });
+        };
+        // Created after useChatScroll's observer, so each frame is read after its pin
+        // and before paint; a requestAnimationFrame read would precede the pin.
+        const observer = new ResizeObserver(measure);
+        observer.observe(scroller);
+        const root = document.documentElement.style;
+        root.setProperty('--keyboard-duration', '250ms');
+        root.setProperty('--keyboard-inset', `${inset}px`);
+        setTimeout(() => {
+          observer.disconnect();
+          measure();
+          resolve(frames);
+        }, 400);
+      }),
+    { inset, messageId },
+  );
+}
+
+function expectSlide(frames: SlideFrame[], from: number, to: number): void {
+  for (const frame of frames) expect(frame.titleBarTop, 'title bar top').toBe(0);
+  const between = new Set(
+    frames
+      .map((frame) => Math.round(frame.composerBottom))
+      .filter((bottom) => bottom > Math.min(from, to) && bottom < Math.max(from, to)),
+  );
+  expect(between.size, 'composer bottoms strictly inside the slide').toBeGreaterThanOrEqual(3);
+  expect(frames[frames.length - 1].composerBottom).toBeCloseTo(to, 0);
+}
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const scrollWidth = await page.evaluate(() => document.scrollingElement!.scrollWidth);
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
 }
 
-test('production bundle at a phone viewport: composer, sidebar drawer and channel', async ({
-  page,
-}) => {
+async function signIn(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForURL('/login');
   await page.getByLabel('Email address').fill(ADMIN_EMAIL);
   await page.getByLabel('Password').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).tap();
-
   await page.waitForURL(/\/chat\/[0-9a-f-]+$/);
+}
+
+test('production bundle at a phone viewport: composer, sidebar drawer and channel', async ({
+  page,
+}) => {
+  await signIn(page);
   const chatInput = page.getByRole('textbox', { name: 'Message input' });
   await expect(chatInput).toBeVisible();
 
@@ -196,4 +279,66 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
     22,
     'GitHub token input',
   );
+});
+
+test('native keyboard inset slides the shell under a fixed header', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Toggle sidebar' }).tap();
+  await page.locator('aside[aria-label="Chat history"]').getByText(LONG_CHAT_TITLE).tap();
+  const scroller = page.locator('[class*="_conversation_"] [class*="_scroller_"]');
+  const composerSurface = page.locator('[class*="_composer-surface_"]');
+  const distanceFromBottom = () =>
+    scroller.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
+  await expect(scroller.getByText(/^Message 79:/)).toBeVisible();
+  await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
+
+  const baselineGap = await page.evaluate(() => {
+    const messages = document.querySelectorAll(
+      '[class*="_conversation_"] [class*="_scroller_"] [data-message-id]',
+    );
+    const last = messages[messages.length - 1].getBoundingClientRect();
+    const composer = document.querySelector('[class*="_composer-surface_"]')!;
+    return composer.getBoundingClientRect().top - last.bottom;
+  });
+  for (const [inset, from, to] of [
+    [KEYBOARD_HEIGHT, PHONE_HEIGHT, KEYBOARD_VIEWPORT_HEIGHT],
+    [0, KEYBOARD_VIEWPORT_HEIGHT, PHONE_HEIGHT],
+  ]) {
+    const frames = await slideKeyboardInset(page, inset, null);
+    expectSlide(frames, from, to);
+    for (const frame of frames) {
+      expect(
+        Math.abs(frame.composerTop - frame.messageBottom - baselineGap),
+        'pinned last message gap',
+      ).toBeLessThanOrEqual(2);
+    }
+  }
+
+  await scroller.evaluate((node) => {
+    node.scrollTop = node.scrollHeight / 2;
+  });
+  await expect(composerSurface.locator('xpath=..')).toHaveClass(/_composer--scrolled_/);
+  const tracked = await scroller.evaluate((node) => {
+    const scrollerTop = node.getBoundingClientRect().top;
+    const visible = Array.from(node.querySelectorAll('[data-message-id]')).find(
+      (message) => message.getBoundingClientRect().top >= scrollerTop,
+    );
+    if (!visible) throw new Error('No message visible in the scrolled history');
+    return {
+      id: visible.getAttribute('data-message-id')!,
+      top: visible.getBoundingClientRect().top,
+    };
+  });
+  for (const [inset, from, to] of [
+    [KEYBOARD_HEIGHT, PHONE_HEIGHT, KEYBOARD_VIEWPORT_HEIGHT],
+    [0, KEYBOARD_VIEWPORT_HEIGHT, PHONE_HEIGHT],
+  ]) {
+    const frames = await slideKeyboardInset(page, inset, tracked.id);
+    expectSlide(frames, from, to);
+    for (const frame of frames) {
+      expect(Math.abs(frame.messageTop - tracked.top), 'history message top').toBeLessThanOrEqual(
+        1,
+      );
+    }
+  }
 });

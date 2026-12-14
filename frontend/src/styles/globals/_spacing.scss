@@ -91,7 +91,7 @@ $space-steps: (
 
     // iOS safe areas — used by edge-touching surfaces (title bar, chat composer)
     --safe-area-top: env(safe-area-inset-top, 0px);
-    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-area-bottom: max(0px, env(safe-area-inset-bottom, 0px) - var(--keyboard-inset, 0px));
   }
 
   @each $name, $width in $reading-column-widths {

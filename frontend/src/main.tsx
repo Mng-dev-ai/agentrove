@@ -10,6 +10,7 @@ import 'virtual:diff-syntax.css';
 import { queryClient, persistOptions } from './lib/queryClient';
 import { reloadStaleChunk } from './utils/lazyNamed';
 import { isMobileApp } from './utils/platform';
+import { listenForNativeKeyboard } from './utils/nativeKeyboard';
 
 window.addEventListener('vite:preloadError', (event) => {
   if (reloadStaleChunk()) {
@@ -25,6 +26,7 @@ if (isMobileApp()) {
       'content',
       'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover',
     );
+  listenForNativeKeyboard();
 }
 
 createRoot(document.getElementById('root')!).render(
