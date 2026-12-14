@@ -50,7 +50,7 @@ jobs:
         env:
           FRONTEND_PORT: 3000
         run: |
-          read -r status content_type < <(curl -s -o "$RUNNER_TEMP/main.js" -w '%{http_code} %{content_type}' "http://localhost:${FRONTEND_PORT}/src/main.tsx")
+          read -r status content_type < <(curl -s -o "$RUNNER_TEMP/main.js" -w '%{http_code} %{content_type}\n' "http://localhost:${FRONTEND_PORT}/src/main.tsx")
           echo "status=$status content_type=$content_type"
           # An HTML fallback can also answer 200, so require a JavaScript body type.
           [ "$status" = 200 ] && [[ "$content_type" == *javascript* ]]
