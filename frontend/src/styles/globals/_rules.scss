@@ -56,7 +56,7 @@
 
   #root {
     min-height: 100vh;
-    min-height: var(--app-height, 100dvh);
+    min-height: 100dvh;
     // Contain the app's stacking contexts so overlays never fight external DOM
     isolation: isolate;
   }

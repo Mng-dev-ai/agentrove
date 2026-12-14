@@ -2,9 +2,9 @@ import Tauri
 import UIKit
 import WebKit
 
-class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
+class KeyboardPlugin: Plugin, UIScrollViewDelegate {
   private weak var webView: WKWebView?
-  private var installed = false
+  private var loadingObservation: NSKeyValueObservation?
   private var keyboardScreenFrame: CGRect?
   private var lastOverlap: CGFloat = 0
   private var clamping = false
@@ -13,7 +13,17 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   override func load(webview: WKWebView) {
     guard webView == nil else { return }
     webView = webview
-    webview.configuration.userContentController.add(self, name: "agentroveKeyboard")
+    let scrollView = webview.scrollView
+    scrollView.contentInsetAdjustmentBehavior = .never
+    scrollView.delegate = self
+    scrollView.setContentOffset(.zero, animated: false)
+    // A reload starts a document without the inset while the keyboard may still be up.
+    loadingObservation = webview.observe(\.isLoading) { [weak self] webView, _ in
+      guard let self = self, !webView.isLoading else { return }
+      self.evaluate(
+        KeyboardPlugin.insetScript(self.lastOverlap, durationMs: 0)
+          + KeyboardPlugin.settledScript(self.lastOverlap))
+    }
     let center = NotificationCenter.default
     center.addObserver(
       self, selector: #selector(keyboardWillChange(_:)),
@@ -26,36 +36,8 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
       name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
   }
 
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) {
-    guard message.frameInfo.isMainFrame, message.webView === webView else { return }
-    install()
-  }
-
-  // A reload sends another hello: the scroll view stays installed and the new document
-  // gets the current inset and the ack.
-  private func install() {
-    guard let webView = webView else { return }
-    guard webView.superview != nil else {
-      evaluate(eventScript("ack", ["installed": false, "reason": "web view has no superview"]))
-      return
-    }
-    if !installed {
-      let scrollView = webView.scrollView
-      scrollView.contentInsetAdjustmentBehavior = .never
-      scrollView.delegate = self
-      scrollView.setContentOffset(.zero, animated: false)
-      installed = true
-    }
-    lastOverlap = overlap()
-    evaluate(
-      KeyboardPlugin.insetScript(lastOverlap, durationMs: 0)
-        + eventScript("ack", ["installed": true, "reason": ""]))
-  }
-
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    guard installed, !clamping, scrollView.contentOffset != .zero else { return }
+    guard !clamping, scrollView.contentOffset != .zero else { return }
     clamping = true
     scrollView.setContentOffset(.zero, animated: false)
     clamping = false
@@ -67,7 +49,6 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
     let value = overlap()
     guard abs(value - lastOverlap) >= 1 else { return }
     lastOverlap = value
-    guard installed else { return }
     let duration =
       (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?
       .doubleValue ?? 0.25
@@ -81,12 +62,11 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
     if changed {
       lastOverlap = value
     }
-    guard installed else { return }
     let css =
       changed
       ? KeyboardPlugin.insetScript(value, durationMs: 0)
       : "document.documentElement.style.setProperty('--keyboard-duration','0ms');"
-    evaluate(css + eventScript("did", ["overlap": KeyboardPlugin.number(Double(value))]))
+    evaluate(css + KeyboardPlugin.settledScript(lastOverlap))
   }
 
   private func overlap() -> CGFloat {
@@ -102,17 +82,7 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
     return covered.height
   }
 
-  private func eventScript(_ type: String, _ data: [String: Any]) -> String {
-    var detail = data
-    detail["type"] = type
-    guard let json = try? JSONSerialization.data(withJSONObject: detail),
-      let text = String(data: json, encoding: .utf8)
-    else { return "" }
-    return "window.dispatchEvent(new CustomEvent('agentrove-keyboard',{detail:\(text)}));"
-  }
-
   private func evaluate(_ script: String) {
-    guard !script.isEmpty else { return }
     webView?.evaluateJavaScript(script, completionHandler: nil)
   }
 
@@ -121,14 +91,14 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
       + "document.documentElement.style.setProperty('--keyboard-inset','\(Double(px))px');"
   }
 
+  private static func settledScript(_ px: CGFloat) -> String {
+    return
+      "window.dispatchEvent(new CustomEvent('agentrove-keyboard',{detail:{overlap:\(Double(px))}}));"
+  }
+
   private static func endFrame(_ notification: Notification) -> CGRect? {
     return (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?
       .cgRectValue
-  }
-
-  // JSONSerialization raises an uncatchable exception on NaN or infinity.
-  private static func number(_ value: Double) -> Double {
-    return value.isFinite ? value : -1
   }
 }
 

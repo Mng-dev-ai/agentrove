@@ -11,7 +11,6 @@ import { LayoutContext, type LayoutContextValue } from './layoutState';
 import { useUIStore } from '@/store/uiStore';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { isNativeKeyboardActive, subscribeNativeKeyboard } from '@/utils/nativeKeyboard';
 import styles from './Layout.module.scss';
 
 function useSidebarWidthVar() {
@@ -23,45 +22,6 @@ function useSidebarWidthVar() {
     return useUIStore.subscribe((state, prev) => {
       if (state.sidebarWidth !== prev.sidebarWidth) apply(state.sidebarWidth);
     });
-  }, []);
-}
-
-// iOS keeps the layout viewport and dvh under the keyboard and scrolls the document to
-// the focused field instead; sizing the shell to the visual viewport keeps it in place.
-function useVisualViewportHeightVar() {
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const root = document.documentElement.style;
-    const sync = () => {
-      if (isNativeKeyboardActive()) {
-        root.removeProperty('--app-height');
-        root.removeProperty('--safe-area-bottom');
-        return;
-      }
-      // WKWebView shrinks innerHeight with the keyboard; the root's clientHeight stays put.
-      const keyboardOpen =
-        viewport.scale === 1 && document.documentElement.clientHeight - viewport.height > 1;
-      if (keyboardOpen) {
-        root.setProperty('--app-height', `${viewport.height}px`);
-        root.setProperty('--safe-area-bottom', '0px');
-        window.scrollTo(0, 0);
-      } else {
-        root.removeProperty('--app-height');
-        root.removeProperty('--safe-area-bottom');
-      }
-    };
-    sync();
-    viewport.addEventListener('resize', sync);
-    viewport.addEventListener('scroll', sync);
-    const unsubscribe = subscribeNativeKeyboard(sync);
-    return () => {
-      unsubscribe();
-      viewport.removeEventListener('resize', sync);
-      viewport.removeEventListener('scroll', sync);
-      root.removeProperty('--app-height');
-      root.removeProperty('--safe-area-bottom');
-    };
   }, []);
 }
 
@@ -115,7 +75,6 @@ export function Layout({ children, isAuthPage = false }: LayoutProps) {
   const shouldPushContent = !!sidebarContent && sidebarOpen;
 
   useSidebarWidthVar();
-  useVisualViewportHeightVar();
 
   useSwipeGesture({
     onSwipeRight: () => useUIStore.getState().setSidebarOpen(true),

@@ -1,45 +1,28 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NativeKeyboardEvent } from './nativeKeyboard';
+import { describe, expect, it, vi } from 'vitest';
+import { listenForNativeKeyboard } from './nativeKeyboard';
 
-vi.mock('@/utils/platform', () => ({ isMobileApp: () => true }));
-
-function dispatchNative(detail: NativeKeyboardEvent) {
-  window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail }));
+function fieldEndingAt(bottom: number) {
+  const field = document.createElement('input');
+  document.body.append(field);
+  field.getBoundingClientRect = () => DOMRect.fromRect({ y: bottom - 40, height: 40 });
+  field.scrollIntoView = vi.fn();
+  return field;
 }
 
-describe('nativeKeyboard', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.useFakeTimers();
-  });
+describe('listenForNativeKeyboard', () => {
+  it('reveals the focused field only when the keyboard covers it', () => {
+    listenForNativeKeyboard();
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 844 });
+    const covered = fieldEndingAt(700);
+    const visible = fieldEndingAt(400);
+    covered.focus();
 
-  afterEach(() => {
-    vi.useRealTimers();
-    delete window.webkit;
-  });
+    window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail: { overlap: 336 } }));
+    expect(covered.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
 
-  it('retries until the native handler appears, then says hello once', async () => {
-    const postMessage = vi.fn();
-    await import('./nativeKeyboard');
-    vi.advanceTimersByTime(250);
-    vi.advanceTimersByTime(250);
-    expect(postMessage).not.toHaveBeenCalled();
-
-    window.webkit = { messageHandlers: { agentroveKeyboard: { postMessage } } };
-    vi.advanceTimersByTime(250);
-    vi.advanceTimersByTime(250);
-
-    expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(postMessage).toHaveBeenCalledWith({});
-  });
-
-  it('stands the page down only after a successful native install', async () => {
-    const { isNativeKeyboardActive } = await import('./nativeKeyboard');
-    dispatchNative({ type: 'ack', installed: false, reason: 'web view has no superview' });
-    expect(isNativeKeyboardActive()).toBe(false);
-
-    dispatchNative({ type: 'ack', installed: true, reason: '' });
-    expect(isNativeKeyboardActive()).toBe(true);
+    visible.focus();
+    window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail: { overlap: 336 } }));
+    expect(visible.scrollIntoView).not.toHaveBeenCalled();
   });
 });

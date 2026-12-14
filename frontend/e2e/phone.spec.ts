@@ -120,42 +120,6 @@ async function expectBackdropMatches(
   await expectTypeMetrics(backdrop, fontSize, lineHeight, 'composer backdrop');
 }
 
-// The iOS keyboard shrinks the visual viewport; Chromium can't produce one, so fake it
-async function setVisualViewportHeight(page: Page, height: number | null): Promise<void> {
-  await page.evaluate((height) => {
-    const viewport = window.visualViewport!;
-    // innerHeight is an own accessor of window: keep it to restore, deleting would drop it
-    if (height === null) {
-      Reflect.deleteProperty(viewport, 'height');
-      Object.defineProperty(window, 'innerHeight', Reflect.get(window, 'nativeInnerHeight'));
-    } else {
-      Reflect.set(
-        window,
-        'nativeInnerHeight',
-        Object.getOwnPropertyDescriptor(window, 'innerHeight'),
-      );
-      // WKWebView shrinks innerHeight with the keyboard too
-      Object.defineProperty(viewport, 'height', { configurable: true, value: height });
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
-    }
-    viewport.dispatchEvent(new Event('resize'));
-  }, height);
-}
-
-async function expectShellFollowsVisualViewport(page: Page): Promise<void> {
-  const titleBar = page.locator('[class*="_title-bar_"]');
-  const composerSurface = page.locator('[class*="_composer-surface_"]');
-  const bottom = () =>
-    composerSurface.evaluate((element) => element.getBoundingClientRect().bottom);
-
-  await setVisualViewportHeight(page, KEYBOARD_VIEWPORT_HEIGHT);
-  await expect.poll(bottom).toBeCloseTo(KEYBOARD_VIEWPORT_HEIGHT, 0);
-  expect(await titleBar.evaluate((element) => element.getBoundingClientRect().top)).toBe(0);
-
-  await setVisualViewportHeight(page, null);
-  await expect.poll(bottom).toBeCloseTo(PHONE_HEIGHT, 0);
-}
-
 interface SlideFrame {
   titleBarTop: number;
   composerTop: number;
@@ -256,7 +220,6 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   await expectInsetAppliedOnce(page, chatInput);
   await expectNoFocusZoom(page, chatInput);
   await expectNoHorizontalOverflow(page);
-  await expectShellFollowsVisualViewport(page);
 
   await expectBackdropMatches(chatInput, 16, 24);
   const probe = chatComposer.locator('[class*="_probe_"]');
@@ -318,29 +281,16 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   );
 });
 
-test('native keyboard inset: the page hook stands down and the shell slides', async ({ page }) => {
+test('native keyboard inset slides the shell under a fixed header', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Toggle sidebar' }).tap();
   await page.locator('aside[aria-label="Chat history"]').getByText(LONG_CHAT_TITLE).tap();
   const scroller = page.locator('[class*="_conversation_"] [class*="_scroller_"]');
   const composerSurface = page.locator('[class*="_composer-surface_"]');
-  const composerBottom = () =>
-    composerSurface.evaluate((element) => element.getBoundingClientRect().bottom);
   const distanceFromBottom = () =>
     scroller.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
   await expect(scroller.getByText(/^Message 79:/)).toBeVisible();
   await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
-
-  await page.evaluate(() => {
-    const detail = { type: 'ack', installed: true, reason: '' };
-    window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail }));
-  });
-  await setVisualViewportHeight(page, KEYBOARD_VIEWPORT_HEIGHT);
-  expect(await composerBottom()).toBeCloseTo(PHONE_HEIGHT, 0);
-  expect(
-    await page.evaluate(() => document.documentElement.style.getPropertyValue('--app-height')),
-  ).toBe('');
-  await setVisualViewportHeight(page, null);
 
   const baselineGap = await page.evaluate(() => {
     const messages = document.querySelectorAll(

@@ -9,7 +9,7 @@
   @include anim.fade-in;
   position: fixed;
   inset: 0 0 auto;
-  height: calc(var(--app-height, 100%) - var(--keyboard-inset, 0px));
+  height: calc(100% - var(--keyboard-inset, 0px));
   transition: height var(--keyboard-duration, 0s) var(--keyboard-curve);
   display: flex;
   // Top-aligned + auto margins on the container: centred when it fits, scrollable
@@ -90,7 +90,7 @@
   &--sheet {
     position: relative;
     display: flex;
-    max-height: calc((var(--app-height, 100dvh) - var(--keyboard-inset, 0px)) * 0.85);
+    max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.85);
     max-width: none;
     flex-direction: column;
     margin: 0;

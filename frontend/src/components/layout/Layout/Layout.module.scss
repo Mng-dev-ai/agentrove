@@ -8,7 +8,7 @@
   flex-direction: column;
   // Full viewport height (old .h-viewport utility) — dvh keeps it correct under mobile browser chrome
   height: 100vh;
-  height: calc(var(--app-height, 100dvh) - var(--keyboard-inset, 0px));
+  height: calc(100dvh - var(--keyboard-inset, 0px));
   transition: height var(--keyboard-duration, 0s) var(--keyboard-curve);
 }
 
