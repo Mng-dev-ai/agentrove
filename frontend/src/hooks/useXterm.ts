@@ -18,6 +18,9 @@ const WRITE_ONLY_CLIPBOARD: IClipboardProvider = {
       ? navigator.clipboard.writeText(text)
       : Promise.resolve(),
 };
+// A container that resizes every frame (the iOS keyboard slide, a window drag) reports
+// its size to the PTY only once it has been still this long.
+const RESIZE_SETTLE_MS = 150;
 
 interface UseXtermOptions {
   isVisible: boolean;
@@ -64,7 +67,7 @@ export const useXterm = ({
   // Stay alive through visibility toggles so hidden tabs keep scrollback.
   const shouldInitialize = hasInitializedRef.current || isVisible;
 
-  const fitTerminal = useCallback((): TerminalSize | null => {
+  const fitCanvas = useCallback((): TerminalSize | null => {
     const fitAddon = fitAddonRef.current;
     const terminal = terminalRef.current;
     if (!fitAddon || !terminal) {
@@ -78,10 +81,14 @@ export const useXterm = ({
     }
 
     fitAddon.fit();
-    const size = { rows: terminal.rows, cols: terminal.cols };
-    onFitRef.current(size);
-    return size;
+    return { rows: terminal.rows, cols: terminal.cols };
   }, []);
+
+  const fitTerminal = useCallback((): TerminalSize | null => {
+    const size = fitCanvas();
+    if (size) onFitRef.current(size);
+    return size;
+  }, [fitCanvas]);
 
   useEffect(() => {
     if (!shouldInitialize) {
@@ -197,6 +204,7 @@ export const useXterm = ({
     }
 
     let frame: number | null = null;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
     const scheduleFit = () => {
@@ -206,9 +214,15 @@ export const useXterm = ({
       frame = requestAnimationFrame(() => {
         frame = null;
         if (!cancelled) {
-          fitTerminal();
+          fitCanvas();
         }
       });
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        if (!cancelled) {
+          fitTerminal();
+        }
+      }, RESIZE_SETTLE_MS);
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -232,9 +246,10 @@ export const useXterm = ({
       if (frame !== null) {
         cancelAnimationFrame(frame);
       }
+      clearTimeout(settle);
       resizeObserver.disconnect();
     };
-  }, [isReady, isVisible, fitTerminal]);
+  }, [isReady, isVisible, fitCanvas, fitTerminal]);
 
   return useMemo(
     () => ({
