@@ -164,13 +164,6 @@ interface SlideFrame {
   messageBottom: number;
 }
 
-async function dispatchKeyboardAck(page: Page, mode: 'off' | 'inset'): Promise<void> {
-  await page.evaluate((mode) => {
-    const detail = { type: 'ack', requested: mode, mode, installed: true, reason: '', ios: '18.0' };
-    window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail }));
-  }, mode);
-}
-
 // Writes the inset the way the native inset mode does and records every frame of the slide.
 // `messageId` tracks one message; without it the last message is tracked.
 async function slideKeyboardInset(
@@ -338,7 +331,10 @@ test('native keyboard inset: the page hook stands down and the shell slides', as
   await expect(scroller.getByText(/^Message 79:/)).toBeVisible();
   await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
 
-  await dispatchKeyboardAck(page, 'inset');
+  await page.evaluate(() => {
+    const detail = { type: 'ack', installed: true, reason: '' };
+    window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail }));
+  });
   await setVisualViewportHeight(page, KEYBOARD_VIEWPORT_HEIGHT);
   expect(await composerBottom()).toBeCloseTo(PHONE_HEIGHT, 0);
   expect(
@@ -393,6 +389,4 @@ test('native keyboard inset: the page hook stands down and the shell slides', as
       ).toBeLessThanOrEqual(1);
     }
   }
-
-  await dispatchKeyboardAck(page, 'off');
 });

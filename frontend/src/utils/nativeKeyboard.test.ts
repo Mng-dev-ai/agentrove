@@ -1,59 +1,45 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  isNativeKeyboardActive,
-  requestKeyboardMode,
-  type NativeKeyboardEvent,
-} from './nativeKeyboard';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NativeKeyboardEvent } from './nativeKeyboard';
 
-vi.mock('@/utils/platform', () => ({ isMobileApp: () => false }));
+vi.mock('@/utils/platform', () => ({ isMobileApp: () => true }));
 
 function dispatchNative(detail: NativeKeyboardEvent) {
   window.dispatchEvent(new CustomEvent('agentrove-keyboard', { detail }));
 }
 
 describe('nativeKeyboard', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     delete window.webkit;
   });
 
-  it('retries until the native handler appears, then posts the mode', () => {
-    vi.useFakeTimers();
+  it('retries until the native handler appears, then says hello once', async () => {
     const postMessage = vi.fn();
-
-    requestKeyboardMode('inset');
+    await import('./nativeKeyboard');
     vi.advanceTimersByTime(250);
     vi.advanceTimersByTime(250);
     expect(postMessage).not.toHaveBeenCalled();
 
     window.webkit = { messageHandlers: { agentroveKeyboard: { postMessage } } };
     vi.advanceTimersByTime(250);
+    vi.advanceTimersByTime(250);
 
     expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(postMessage).toHaveBeenCalledWith({ mode: 'inset' });
-    expect(localStorage.getItem('agentrove.keyboardMode')).toBe('inset');
+    expect(postMessage).toHaveBeenCalledWith({});
   });
 
-  it('stands the page down only after a successful native install', () => {
-    dispatchNative({
-      type: 'ack',
-      requested: 'resize',
-      mode: 'off',
-      installed: false,
-      reason: 'resize needs iOS 17',
-      ios: '16.7',
-    });
+  it('stands the page down only after a successful native install', async () => {
+    const { isNativeKeyboardActive } = await import('./nativeKeyboard');
+    dispatchNative({ type: 'ack', installed: false, reason: 'web view has no superview' });
     expect(isNativeKeyboardActive()).toBe(false);
 
-    dispatchNative({
-      type: 'ack',
-      requested: 'inset',
-      mode: 'inset',
-      installed: true,
-      reason: '',
-      ios: '18.2',
-    });
+    dispatchNative({ type: 'ack', installed: true, reason: '' });
     expect(isNativeKeyboardActive()).toBe(true);
   });
 });

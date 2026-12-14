@@ -3,19 +3,10 @@ import UIKit
 import WebKit
 
 class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
-  private static let modes: Set<String> = ["off", "resize", "inset"]
-
   private weak var webView: WKWebView?
-  private var mode = "off"
+  private var installed = false
   private var keyboardScreenFrame: CGRect?
   private var lastOverlap: CGFloat = 0
-
-  private var resizeConstraints: [NSLayoutConstraint] = []
-  private var savedFollowsUndockedKeyboard = true
-  private var savedUsesBottomSafeArea = true
-
-  private weak var savedScrollDelegate: UIScrollViewDelegate?
-  private var savedInsetAdjustment: UIScrollView.ContentInsetAdjustmentBehavior = .automatic
   private var clamping = false
 
   // Tauri calls load(webview:) again for every web view it creates.
@@ -38,104 +29,33 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
-    guard message.frameInfo.isMainFrame, message.webView === webView,
-      let body = message.body as? [String: Any],
-      let requested = body["mode"] as? String,
-      KeyboardPlugin.modes.contains(requested)
-    else { return }
-    setMode(requested)
+    guard message.frameInfo.isMainFrame, message.webView === webView else { return }
+    install()
   }
 
-  private func setMode(_ requested: String) {
-    teardown()
-    var installed = true
-    var reason = ""
-    if requested == "resize" {
-      (installed, reason) = installResize()
-    } else if requested == "inset" {
-      (installed, reason) = installInset()
-    }
-    mode = installed ? requested : "off"
-    evaluate(
-      eventScript(
-        "ack",
-        [
-          "requested": requested,
-          "installed": installed,
-          "reason": reason,
-          "ios": UIDevice.current.systemVersion,
-        ]))
-  }
-
-  private func teardown() {
-    if mode == "resize" {
-      teardownResize()
-    } else if mode == "inset" {
-      teardownInset()
-    }
-    mode = "off"
-  }
-
-  private func installResize() -> (Bool, String) {
-    guard #available(iOS 17.0, *) else { return (false, "resize needs iOS 17") }
-    guard let webView = webView, let parent = webView.superview else {
-      return (false, "no web view superview")
-    }
-    let guide = parent.keyboardLayoutGuide
-    savedFollowsUndockedKeyboard = guide.followsUndockedKeyboard
-    savedUsesBottomSafeArea = guide.usesBottomSafeArea
-    guide.followsUndockedKeyboard = false
-    guide.usesBottomSafeArea = false
-    webView.translatesAutoresizingMaskIntoConstraints = false
-    resizeConstraints = [
-      webView.topAnchor.constraint(equalTo: parent.topAnchor),
-      webView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
-      webView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
-      webView.bottomAnchor.constraint(equalTo: guide.topAnchor),
-    ]
-    NSLayoutConstraint.activate(resizeConstraints)
-    parent.layoutIfNeeded()
-    return (true, "")
-  }
-
-  private func teardownResize() {
-    NSLayoutConstraint.deactivate(resizeConstraints)
-    resizeConstraints = []
-    guard #available(iOS 17.0, *) else { return }
-    guard let webView = webView, let parent = webView.superview else { return }
-    let guide = parent.keyboardLayoutGuide
-    guide.followsUndockedKeyboard = savedFollowsUndockedKeyboard
-    guide.usesBottomSafeArea = savedUsesBottomSafeArea
-    webView.translatesAutoresizingMaskIntoConstraints = true
-    webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    webView.frame = parent.bounds
-  }
-
-  private func installInset() -> (Bool, String) {
-    guard let webView = webView else { return (false, "no web view") }
-    let scrollView = webView.scrollView
-    savedScrollDelegate = scrollView.delegate
-    savedInsetAdjustment = scrollView.contentInsetAdjustmentBehavior
-    scrollView.contentInsetAdjustmentBehavior = .never
-    scrollView.delegate = self
-    scrollView.setContentOffset(.zero, animated: false)
-    lastOverlap = overlap()
-    evaluate(KeyboardPlugin.insetScript(lastOverlap, durationMs: 0))
-    return (true, "")
-  }
-
-  private func teardownInset() {
+  // A reload sends another hello: the scroll view stays installed and the new document
+  // gets the current inset and the ack.
+  private func install() {
     guard let webView = webView else { return }
-    let scrollView = webView.scrollView
-    scrollView.delegate = savedScrollDelegate
-    scrollView.contentInsetAdjustmentBehavior = savedInsetAdjustment
+    guard webView.superview != nil else {
+      evaluate(eventScript("ack", ["installed": false, "reason": "web view has no superview"]))
+      return
+    }
+    if !installed {
+      let scrollView = webView.scrollView
+      scrollView.contentInsetAdjustmentBehavior = .never
+      scrollView.delegate = self
+      scrollView.setContentOffset(.zero, animated: false)
+      installed = true
+    }
+    lastOverlap = overlap()
     evaluate(
-      "document.documentElement.style.removeProperty('--keyboard-inset');"
-        + "document.documentElement.style.removeProperty('--keyboard-duration');")
+      KeyboardPlugin.insetScript(lastOverlap, durationMs: 0)
+        + eventScript("ack", ["installed": true, "reason": ""]))
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    guard mode == "inset", !clamping, scrollView.contentOffset != .zero else { return }
+    guard installed, !clamping, scrollView.contentOffset != .zero else { return }
     clamping = true
     scrollView.setContentOffset(.zero, animated: false)
     clamping = false
@@ -144,25 +64,14 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   @objc private func keyboardWillChange(_ notification: Notification) {
     let hiding = notification.name == UIResponder.keyboardWillHideNotification
     keyboardScreenFrame = hiding ? nil : KeyboardPlugin.endFrame(notification)
+    let value = overlap()
+    guard abs(value - lastOverlap) >= 1 else { return }
+    lastOverlap = value
+    guard installed else { return }
     let duration =
       (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?
       .doubleValue ?? 0.25
-    let durationMs = duration * 1000
-    let value = overlap()
-    let changed = abs(value - lastOverlap) >= 1
-    lastOverlap = value
-    let css =
-      mode == "inset" && changed ? KeyboardPlugin.insetScript(value, durationMs: durationMs) : ""
-    evaluate(
-      css
-        + eventScript(
-          "will",
-          [
-            "overlap": KeyboardPlugin.number(Double(value)),
-            "durationMs": KeyboardPlugin.number(durationMs),
-            "changed": changed,
-            "hiding": hiding,
-          ]))
+    evaluate(KeyboardPlugin.insetScript(value, durationMs: duration * 1000))
   }
 
   @objc private func keyboardDidChange(_ notification: Notification) {
@@ -172,17 +81,12 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
     if changed {
       lastOverlap = value
     }
-    var css = ""
-    if mode == "inset" {
-      css =
-        changed
-        ? KeyboardPlugin.insetScript(value, durationMs: 0)
-        : "document.documentElement.style.setProperty('--keyboard-duration','0ms');"
-    }
-    evaluate(
-      css
-        + eventScript(
-          "did", ["overlap": KeyboardPlugin.number(Double(value)), "changed": changed]))
+    guard installed else { return }
+    let css =
+      changed
+      ? KeyboardPlugin.insetScript(value, durationMs: 0)
+      : "document.documentElement.style.setProperty('--keyboard-duration','0ms');"
+    evaluate(css + eventScript("did", ["overlap": KeyboardPlugin.number(Double(value))]))
   }
 
   private func overlap() -> CGFloat {
@@ -201,8 +105,6 @@ class KeyboardPlugin: Plugin, WKScriptMessageHandler, UIScrollViewDelegate {
   private func eventScript(_ type: String, _ data: [String: Any]) -> String {
     var detail = data
     detail["type"] = type
-    detail["mode"] = mode
-    detail["nativeMs"] = Date().timeIntervalSince1970 * 1000
     guard let json = try? JSONSerialization.data(withJSONObject: detail),
       let text = String(data: json, encoding: .utf8)
     else { return "" }
