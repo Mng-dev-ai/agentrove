@@ -113,12 +113,24 @@ async function expectBackdropMatches(
   await expectTypeMetrics(backdrop, fontSize, lineHeight, 'composer backdrop');
 }
 
-// The iOS keyboard shrinks only the visual viewport; Chromium can't produce one, so fake it
+// The iOS keyboard shrinks the visual viewport; Chromium can't produce one, so fake it
 async function setVisualViewportHeight(page: Page, height: number | null): Promise<void> {
   await page.evaluate((height) => {
     const viewport = window.visualViewport!;
-    if (height === null) Reflect.deleteProperty(viewport, 'height');
-    else Object.defineProperty(viewport, 'height', { configurable: true, value: height });
+    // innerHeight is an own accessor of window: keep it to restore, deleting would drop it
+    if (height === null) {
+      Reflect.deleteProperty(viewport, 'height');
+      Object.defineProperty(window, 'innerHeight', Reflect.get(window, 'nativeInnerHeight'));
+    } else {
+      Reflect.set(
+        window,
+        'nativeInnerHeight',
+        Object.getOwnPropertyDescriptor(window, 'innerHeight'),
+      );
+      // WKWebView shrinks innerHeight with the keyboard too
+      Object.defineProperty(viewport, 'height', { configurable: true, value: height });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    }
     viewport.dispatchEvent(new Event('resize'));
   }, height);
 }
