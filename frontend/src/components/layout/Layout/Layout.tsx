@@ -33,7 +33,9 @@ function useVisualViewportHeightVar() {
     if (!viewport) return;
     const root = document.documentElement.style;
     const sync = () => {
-      const keyboardOpen = viewport.scale === 1 && window.innerHeight - viewport.height > 1;
+      // WKWebView shrinks innerHeight with the keyboard; the root's clientHeight stays put.
+      const keyboardOpen =
+        viewport.scale === 1 && document.documentElement.clientHeight - viewport.height > 1;
       if (keyboardOpen) {
         root.setProperty('--app-height', `${viewport.height}px`);
         root.setProperty('--safe-area-bottom', '0px');
