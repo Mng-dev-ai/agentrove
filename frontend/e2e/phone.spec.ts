@@ -318,25 +318,27 @@ test('native keyboard inset slides the shell under a fixed header', async ({ pag
     node.scrollTop = node.scrollHeight / 2;
   });
   await expect(composerSurface.locator('xpath=..')).toHaveClass(/_composer--scrolled_/);
-  const messageId = await scroller.evaluate((node) => {
-    const top = node.getBoundingClientRect().top;
+  const tracked = await scroller.evaluate((node) => {
+    const scrollerTop = node.getBoundingClientRect().top;
     const visible = Array.from(node.querySelectorAll('[data-message-id]')).find(
-      (message) => message.getBoundingClientRect().top >= top,
+      (message) => message.getBoundingClientRect().top >= scrollerTop,
     );
     if (!visible) throw new Error('No message visible in the scrolled history');
-    return visible.getAttribute('data-message-id')!;
+    return {
+      id: visible.getAttribute('data-message-id')!,
+      top: visible.getBoundingClientRect().top,
+    };
   });
   for (const [inset, from, to] of [
     [KEYBOARD_HEIGHT, PHONE_HEIGHT, KEYBOARD_VIEWPORT_HEIGHT],
     [0, KEYBOARD_VIEWPORT_HEIGHT, PHONE_HEIGHT],
   ]) {
-    const frames = await slideKeyboardInset(page, inset, messageId);
+    const frames = await slideKeyboardInset(page, inset, tracked.id);
     expectSlide(frames, from, to);
     for (const frame of frames) {
-      expect(
-        Math.abs(frame.messageTop - frames[0].messageTop),
-        'history message top',
-      ).toBeLessThanOrEqual(1);
+      expect(Math.abs(frame.messageTop - tracked.top), 'history message top').toBeLessThanOrEqual(
+        1,
+      );
     }
   }
 });
