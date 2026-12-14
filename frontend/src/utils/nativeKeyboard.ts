@@ -17,15 +17,7 @@ export interface KeyboardAck {
   ios: string;
 }
 
-interface KeyboardDiagnostics {
-  tid: number;
-  clamps: number;
-  maxOffsetY: number;
-  offsetY: number;
-  endFrame: number[];
-}
-
-export interface KeyboardWill extends KeyboardDiagnostics {
+export interface KeyboardWill {
   type: 'will';
   mode: KeyboardMode;
   nativeMs: number;
@@ -35,7 +27,7 @@ export interface KeyboardWill extends KeyboardDiagnostics {
   hiding: boolean;
 }
 
-export interface KeyboardDid extends KeyboardDiagnostics {
+export interface KeyboardDid {
   type: 'did';
   mode: KeyboardMode;
   nativeMs: number;
@@ -64,10 +56,6 @@ let overlap = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 const subscribers = new Set<() => void>();
 
-export function getKeyboardAck(): KeyboardAck | null {
-  return ack;
-}
-
 export function isNativeKeyboardActive(): boolean {
   return ack?.installed === true && ack.mode !== 'off';
 }
@@ -79,7 +67,7 @@ export function subscribeNativeKeyboard(listener: () => void): () => void {
   };
 }
 
-export function storedKeyboardMode(): KeyboardMode {
+function storedKeyboardMode(): KeyboardMode {
   const stored = localStorage.getItem(MODE_STORAGE_KEY);
   return KEYBOARD_MODES.find((mode) => mode === stored) ?? 'off';
 }

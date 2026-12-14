@@ -1,8 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { SectionCard } from '@/components/settings/SettingsCard/SettingsCard';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { KeyboardLabSection } from '@/components/dev/KeyboardLab';
-import { isMobileApp } from '@/utils/platform';
 import { SETTINGS_GROUPS, type TabKey } from './settingsNavItems';
 import styles from './SettingsMobileHome.module.scss';
 
@@ -32,7 +30,6 @@ export function SettingsMobileHome({ onSelect }: SettingsMobileHomeProps) {
           })}
         </SectionCard>
       ))}
-      {isMobileApp() && <KeyboardLabSection />}
     </div>
   );
 }
