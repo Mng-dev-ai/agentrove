@@ -7,7 +7,9 @@
 .overlay {
   @include z.z('command-menu');
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
+  height: calc(100% - var(--keyboard-inset, 0px));
+  transition: height var(--keyboard-duration, 0s) var(--keyboard-curve);
   display: flex;
   justify-content: center;
 }
