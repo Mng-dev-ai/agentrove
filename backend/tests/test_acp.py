@@ -2255,3 +2255,32 @@ async def test_host_session_without_agent_binary_names_the_binary(
         "claude-agent-acp is required for claude host-mode sessions. "
         "Install it and restart Agentrove."
     )
+
+
+async def test_chat_remembers_fast_mode_for_direct_and_queued_turns(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+) -> None:
+    headers, workspace = auth_workspace
+    chat = await create_chat(client, headers, workspace, model_id="gpt-5.4")
+    detail = f"/api/v1/chat/chats/{chat['id']}"
+    assert (await client.get(detail, headers=headers)).json()["last_fast_mode"] is False
+    for url, data, enabled in (
+        ("/api/v1/chat/chat", {"chat_id": chat["id"], "prompt": "one"}, True),
+        (f"{detail}/queue", {"content": "two"}, False),
+    ):
+        result = await client.post(
+            url,
+            headers=headers,
+            data={
+                **data,
+                "model_id": "gpt-5.4",
+                "permission_mode": "auto",
+                "fast_mode": str(enabled).lower(),
+            },
+        )
+        assert result.is_success, result.text
+        await wait_for_latest_assistant(client, headers, chat["id"])
+        body = (await client.get(detail, headers=headers)).json()
+        assert body["last_fast_mode"] is enabled

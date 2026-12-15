@@ -104,6 +104,7 @@ class Chat(ChatBase):
     last_model_id: str | None = None
     last_permission_mode: PermissionMode | None = None
     last_thinking_mode: str | None = None
+    last_fast_mode: bool = False
     last_persona_name: str | None = None
     forked_from_chat_id: UUID | None = None
     forked_from_title: str | None = None

@@ -118,6 +118,7 @@ export interface Chat {
   last_model_id: string | null;
   last_permission_mode?: PermissionMode | null;
   last_thinking_mode: string | null;
+  last_fast_mode?: boolean;
   last_persona_name: string | null;
   forked_from_chat_id?: string | null;
   forked_from_title?: string | null;

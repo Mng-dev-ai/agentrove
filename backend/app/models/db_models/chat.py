@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     ColumnElement,
     Float,
     ForeignKey,
@@ -69,6 +70,9 @@ class Chat(Base):
     last_model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     last_permission_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_thinking_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_fast_mode: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
     last_persona_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Set while this sub-thread owes its parent a report, so it survives restarts.
     owed_report_device_ids: Mapped[frozenset[UUID] | None] = mapped_column(
@@ -121,6 +125,7 @@ class Chat(Base):
         model_id: str,
         permission_mode: PermissionMode,
         thinking_mode: str | None,
+        fast_mode: bool,
         persona_name: str,
     ) -> Update:
         return (
@@ -130,6 +135,7 @@ class Chat(Base):
                 last_model_id=model_id,
                 last_permission_mode=permission_mode,
                 last_thinking_mode=thinking_mode,
+                last_fast_mode=fast_mode,
                 last_persona_name=persona_name,
             )
         )
