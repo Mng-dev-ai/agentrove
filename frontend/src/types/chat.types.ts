@@ -20,7 +20,7 @@ export interface MessageAttachment {
   id: string;
   message_id: string;
   file_url: string | File;
-  file_type: 'image' | 'pdf' | 'xlsx';
+  file_type: 'image' | 'pdf' | 'xlsx' | 'audio';
   filename?: string;
   created_at: string;
 }

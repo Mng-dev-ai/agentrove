@@ -128,6 +128,7 @@ class Settings(BaseSettings):
         "image/webp",
     ]  # Claude-supported image MIME types
     ALLOWED_FILE_TYPES: list[str] = ALLOWED_IMAGE_TYPES + [
+        "audio/mpeg",
         "application/pdf",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ]

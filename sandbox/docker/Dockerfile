@@ -107,6 +107,7 @@ RUN export HOME=/root && \
 # ACP provider CLIs: the installer reads every pin from the manifest and fails
 # the build on a missing or empty one.
 COPY scripts/acp-providers.env /opt/acp-providers.env
+COPY scripts/codex-audio.mjs /opt/codex-audio.mjs
 COPY scripts/install-acp-provider.sh /opt/install-acp-provider.sh
 
 RUN /opt/install-acp-provider.sh antigravity /home/user/.local/bin/antigravity && \

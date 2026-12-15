@@ -29,6 +29,7 @@ case "$provider" in
       "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION:?}" \
       "@openai/codex@${CODEX_VERSION:?}" \
       "@github/copilot@${COPILOT_VERSION:?}"
+    node /opt/codex-audio.mjs "$(npm root -g)/@agentclientprotocol/codex-acp/dist/index.js"
     ;;
   opencode)
     curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION:?}"

@@ -169,9 +169,7 @@ export const AttachmentViewer = memo(function AttachmentViewer({
     return null;
   }
 
-  const fileAttachments = attachments.filter(
-    (a) => a.file_type === 'pdf' || a.file_type === 'xlsx',
-  );
+  const fileAttachments = attachments.filter((a) => a.file_type !== 'image');
 
   return (
     <>

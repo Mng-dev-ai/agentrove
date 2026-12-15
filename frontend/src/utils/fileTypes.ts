@@ -6,6 +6,7 @@ const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadshee
 const UPLOADED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const UNTYPED_MIME_TYPES = ['', 'application/octet-stream'];
 const EXTENSION_MIME_TYPES: readonly (readonly [string, string])[] = [
+  ['.mp3', 'audio/mpeg'],
   ['.pdf', PDF_MIME_TYPE],
   ['.xlsx', XLSX_MIME_TYPE],
 ];
@@ -27,7 +28,7 @@ const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
   pdf: ['.pdf'],
 };
 
-type UploadedFileType = 'image' | 'pdf' | 'xlsx';
+type UploadedFileType = 'image' | 'pdf' | 'xlsx' | 'audio';
 
 const checkMimeType = (file: File, mimeType: string | string[], extension?: string): boolean => {
   const types = Array.isArray(mimeType) ? mimeType : [mimeType];
@@ -117,6 +118,10 @@ export const isPreviewableFile = (file: FileStructure | null): boolean => {
 export const detectFileType = (filename: string, mimeType?: string): UploadedFileType => {
   const lowerFilename = filename?.toLowerCase() || '';
   const lowerMimeType = mimeType?.toLowerCase() || '';
+
+  if (lowerMimeType === 'audio/mpeg' || lowerFilename.endsWith('.mp3')) {
+    return 'audio';
+  }
 
   if (lowerMimeType === 'application/pdf' || lowerFilename.endsWith('.pdf')) {
     return 'pdf';

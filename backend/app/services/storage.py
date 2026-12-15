@@ -15,6 +15,7 @@ from app.utils.attachment_urls import AttachmentURL
 settings = get_settings()
 
 DOCUMENT_STORAGE = {
+    "audio/mpeg": ("audio", "audio"),
     "application/pdf": ("pdfs", "pdf"),
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (
         "xlsx",
