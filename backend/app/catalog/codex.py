@@ -7,6 +7,20 @@ MODELS: dict[str, ModelInfo] = {
     # gpt-5.4's catalog max is 1M via config opt-in; raise it here once a live
     # session verifies the opt-in survives our app-server launch path.
     # Live-reported window still wins over these fallbacks.
+    "gpt-6.3-astra": ModelInfo(
+        "GPT 6.3 Astra",
+        AgentKind.CODEX,
+        272_000,
+        effort_levels=(
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent",
+        ),
+    ),
     "gpt-6.2-sol": ModelInfo(
         "GPT 6.2 Sol",
         AgentKind.CODEX,
@@ -17,6 +31,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT 6.2 Astra",
         AgentKind.CODEX,
         272_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max", "ultra"),
     ),
     "gpt-6.1-sol": ModelInfo(

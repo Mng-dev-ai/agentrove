@@ -360,6 +360,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (OpenCode)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode/gpt-6.2-sol": ModelInfo(
@@ -1115,6 +1116,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/global.openai.gpt-6.2-sol": ModelInfo(
@@ -1349,6 +1351,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/openai.gpt-6.2-sol": ModelInfo(
@@ -1613,6 +1616,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/us.openai.gpt-6.2-sol": ModelInfo(
@@ -1821,6 +1825,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (Github Copilot)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:github-copilot/gpt-6.2-sol": ModelInfo(
@@ -2368,12 +2373,14 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6.2-astra-healthcare": ModelInfo(
         "GPT-6.2 Astra Healthcare (Openai)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openai/gpt-6.2-sol": ModelInfo(
@@ -3362,6 +3369,7 @@ MODELS: dict[str, ModelInfo] = {
         "GPT-6.2 Astra (Openrouter)",
         AgentKind.OPENCODE,
         1_050_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/openai/gpt-6.2-astra-pro": ModelInfo(

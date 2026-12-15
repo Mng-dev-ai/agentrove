@@ -5,7 +5,17 @@ export interface ThinkingModeOption {
   label: string;
 }
 
-const THINKING_MODE_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const THINKING_MODE_ORDER = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+  'persistent',
+];
 
 const THINKING_MODE_LABELS: Record<string, string> = {
   none: 'None',
@@ -16,6 +26,7 @@ const THINKING_MODE_LABELS: Record<string, string> = {
   xhigh: 'XHigh',
   max: 'Max',
   ultra: 'Ultra',
+  persistent: 'Persistent',
 };
 
 const EMPTY_THINKING_MODES: ThinkingModeOption[] = [];
