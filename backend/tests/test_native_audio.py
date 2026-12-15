@@ -14,7 +14,7 @@ from app.services.storage import StorageService
     [
         ("gpt-6.3-astra", True, True),
         ("gpt-6.3-astra", False, False),
-        ("gpt-6.2-sol", True, False),
+        ("future-model", True, True),
     ],
 )
 async def test_audio_prompt_and_steer(
@@ -41,8 +41,12 @@ async def test_audio_prompt_and_steer(
     assert [b.model_dump(by_alias=True, exclude_none=True) for b in prompt] == steer
     assert len(steer) == 2
     if native:
+        assert "/work/voice.mp3" in steer[1]["_meta"]["agentrove.dev/audioFallback"]
         assert steer[1] == dict(
-            type="audio", mimeType="audio/mpeg", data=base64.b64encode(data).decode()
+            _meta=steer[1]["_meta"],
+            type="audio",
+            mimeType="audio/mpeg",
+            data=base64.b64encode(data).decode(),
         )
     else:
         assert "/work/voice.mp3" in steer[1]["text"]

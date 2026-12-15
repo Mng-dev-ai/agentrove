@@ -208,11 +208,7 @@ class AcpSession:
             TextContentBlock(type="text", text=content),
         ]
         if attachments:
-            if (
-                self._agent_kind == AgentKind.CODEX
-                and self.current_model == "gpt-6.3-astra"
-                and self.supports_audio
-            ):
+            if self._agent_kind == AgentKind.CODEX and self.supports_audio:
                 remaining = []
                 for attachment in attachments:
                     audio = self._audio_block(attachment)
@@ -233,8 +229,7 @@ class AcpSession:
             )
         return prompt_blocks
 
-    @staticmethod
-    def _audio_block(attachment: dict[str, Any]) -> AudioContentBlock | None:
+    def _audio_block(self, attachment: dict[str, Any]) -> AudioContentBlock | None:
         # Keep the sandbox copy for older providers and model switches.
         path = attachment.get("file_path")
         if (
@@ -251,6 +246,11 @@ class AcpSession:
         return AudioContentBlock(
             type="audio",
             mime_type="audio/mpeg",
+            field_meta={
+                "agentrove.dev/audioFallback": self._build_attachment_note(
+                    [attachment], self._agent_kind, self._workspace_root
+                )
+            },
             data=base64.b64encode(raw).decode("ascii"),
         )
 

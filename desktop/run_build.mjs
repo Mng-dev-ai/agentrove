@@ -76,7 +76,7 @@ const claudeCodeNativeBin = join(nodeModulesDir, '@anthropic-ai', `claude-code-$
 const PYTHON_STAMP = `${PYTHON_VERSION}+${RELEASE_TAG}-${arch}-${platform}`;
 const NODE_STAMP = `${NODE_VERSION}-${arch}-${platform}`;
 const RG_STAMP = `${RIPGREP_VERSION}-${arch}-${platform}`;
-const ACP_STAMP = `audio-${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${PLAYWRIGHT_VERSION}-${NODE_STAMP}`;
+const ACP_STAMP = `audio2-${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${PLAYWRIGHT_VERSION}-${NODE_STAMP}`;
 
 function readPins(file) {
   return Object.fromEntries(
