@@ -102,6 +102,7 @@ class ChatStreamRuntime:
         model_id: str,
         permission_mode: PermissionMode,
         thinking_mode: str | None,
+        fast_mode: bool,
         persona_name: str,
         updated_at: datetime | InstrumentedAttribute[datetime],
     ) -> Update:
@@ -114,6 +115,7 @@ class ChatStreamRuntime:
             chat_id,
             model_id=model_id,
             permission_mode=permission_mode,
+            fast_mode=fast_mode,
             thinking_mode=thinking_mode,
             persona_name=persona_name,
         ).values(updated_at=updated_at)
@@ -872,6 +874,7 @@ class ChatStreamRuntime:
                         model_id=request.model_id,
                         permission_mode=request.permission_mode,
                         thinking_mode=request.thinking_mode,
+                        fast_mode=request.fast_mode,
                         persona_name=request.selected_persona_name,
                         updated_at=Chat.updated_at,
                     )

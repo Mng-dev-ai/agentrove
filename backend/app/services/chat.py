@@ -254,6 +254,7 @@ class ChatService(BaseDbService[Chat]):
                     last_model_id=model_id,
                     last_permission_mode=source.last_permission_mode,
                     last_thinking_mode=source.last_thinking_mode,
+                    last_fast_mode=source.last_fast_mode,
                     last_persona_name=source.last_persona_name,
                     forked_from_chat_id=source.id,
                     forked_from_title=source.title,
@@ -1163,6 +1164,7 @@ class ChatService(BaseDbService[Chat]):
                     model_id=request.model_id,
                     permission_mode=request.permission_mode,
                     thinking_mode=request.thinking_mode,
+                    fast_mode=request.fast_mode,
                     persona_name=request.selected_persona_name,
                     updated_at=now,
                 )
