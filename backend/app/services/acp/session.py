@@ -50,6 +50,7 @@ ACP_PROTOCOL_VERSION = 1
 # default 64 KB stream buffer limit.
 STDIO_BUFFER_LIMIT = 100 * 1024 * 1024
 FORK_SESSION_TIMEOUT_SECONDS = 60.0
+PROCESS_GROUP_POLL_SECONDS = 0.05
 
 IMAGE_MIME_BY_EXT: dict[str, str] = {
     ".png": "image/png",
@@ -365,7 +366,9 @@ class AcpSession:
                 # the codex-acp node shim doesn't forward SIGTERM to its native
                 # binary, which would otherwise orphan to PID 1 and never exit.
                 os.killpg(self._process.pid, signal.SIGTERM)
-                await asyncio.wait_for(self._process.wait(), timeout=5.0)
+                await asyncio.wait_for(
+                    self._wait_for_group_exit(self._process), timeout=5.0
+                )
             except asyncio.TimeoutError:
                 await self._force_kill_group(self._process)
             except Exception:
@@ -386,6 +389,19 @@ class AcpSession:
             await conn.close()
         except Exception:
             logger.debug("Error closing ACP connection after agent exit", exc_info=True)
+
+    @staticmethod
+    async def _wait_for_group_exit(process: asyncio.subprocess.Process) -> None:
+        # Codex's native binary outlives the shim by about a second and keeps the
+        # thread's writer lock until it exits, so a respawn that resumes the thread
+        # right after the shim exits fails with "thread already has an active writer".
+        await process.wait()
+        while True:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                return
+            await asyncio.sleep(PROCESS_GROUP_POLL_SECONDS)
 
     @staticmethod
     async def _force_kill_group(process: asyncio.subprocess.Process) -> None:
