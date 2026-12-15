@@ -76,7 +76,7 @@ const claudeCodeNativeBin = join(nodeModulesDir, '@anthropic-ai', `claude-code-$
 const PYTHON_STAMP = `${PYTHON_VERSION}+${RELEASE_TAG}-${arch}-${platform}`;
 const NODE_STAMP = `${NODE_VERSION}-${arch}-${platform}`;
 const RG_STAMP = `${RIPGREP_VERSION}-${arch}-${platform}`;
-const ACP_STAMP = `${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${PLAYWRIGHT_VERSION}-${NODE_STAMP}`;
+const ACP_STAMP = `audio-${CLAUDE_AGENT_ACP_VERSION}-${CLAUDE_CODE_VERSION}-${CODEX_ACP_VERSION}-${PLAYWRIGHT_VERSION}-${NODE_STAMP}`;
 
 function readPins(file) {
   return Object.fromEntries(
@@ -251,6 +251,10 @@ function installAcpAdapters() {
     ],
     { stdio: 'inherit' },
   );
+  execFileSync(process.execPath, [
+    join(rootDir, 'scripts', 'codex-audio.mjs'),
+    join(nodeModulesDir, '@agentclientprotocol/codex-acp/dist/index.js'),
+  ]);
   // Tauri would bundle the symlink as a copy of cli.js whose relative requires break; the backend runs cli.js itself.
   rmSync(join(nodeModulesDir, '.bin', 'playwright-core'), { force: true });
   writeStamp('acp', ACP_STAMP);

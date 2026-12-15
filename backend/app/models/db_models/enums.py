@@ -9,6 +9,7 @@ class MessageRole(str, enum.Enum):
 class AttachmentType(str, enum.Enum):
     IMAGE = "image"
     PDF = "pdf"
+    AUDIO = "audio"
     XLSX = "xlsx"
 
 

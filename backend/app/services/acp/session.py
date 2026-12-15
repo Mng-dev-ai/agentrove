@@ -12,6 +12,7 @@ from uuid import UUID
 
 from acp.client.connection import ClientSideConnection
 from acp.schema import (
+    AudioContentBlock,
     ClientCapabilities,
     ElicitationCapabilities,
     ElicitationFormCapabilities,
@@ -130,6 +131,7 @@ class AcpSession:
         self._agent_kind = agent_kind
         self._stderr_task = stderr_task
         self._exit_watch_task = exit_watch_task
+        self.supports_audio = False
         self.supports_steering = supports_steering
         # Effort values the live session advertises for the current model;
         # None when the agent reports no config options to check against.
@@ -156,7 +158,7 @@ class AcpSession:
         prompt_blocks = self._build_prompt_blocks(content, attachments)
         try:
             await self._conn.prompt(
-                prompt=prompt_blocks,
+                prompt=[*prompt_blocks],
                 session_id=self.acp_session_id,
             )
             prompt_completed = True
@@ -199,11 +201,26 @@ class AcpSession:
         self,
         content: str,
         attachments: list[dict[str, Any]] | None,
-    ) -> list[TextContentBlock | ImageContentBlock]:
-        prompt_blocks: list[TextContentBlock | ImageContentBlock] = [
+    ) -> list[TextContentBlock | ImageContentBlock | AudioContentBlock]:
+        prompt_blocks: list[
+            TextContentBlock | ImageContentBlock | AudioContentBlock
+        ] = [
             TextContentBlock(type="text", text=content),
         ]
         if attachments:
+            if (
+                self._agent_kind == AgentKind.CODEX
+                and self.current_model == "gpt-6.3-astra"
+                and self.supports_audio
+            ):
+                remaining = []
+                for attachment in attachments:
+                    audio = self._audio_block(attachment)
+                    if audio is None:
+                        remaining.append(attachment)
+                    else:
+                        prompt_blocks.append(audio)
+                attachments = remaining
             attachment_note = self._build_attachment_note(
                 attachments, self._agent_kind, self._workspace_root
             )
@@ -215,6 +232,27 @@ class AcpSession:
                 self._build_attachment_blocks(attachments, self._agent_kind)
             )
         return prompt_blocks
+
+    @staticmethod
+    def _audio_block(attachment: dict[str, Any]) -> AudioContentBlock | None:
+        # Keep the sandbox copy for older providers and model switches.
+        path = attachment.get("file_path")
+        if (
+            attachment.get("file_type") != "audio"
+            or not isinstance(path, str)
+            or not path
+        ):
+            return None
+        try:
+            raw = (Path(settings.STORAGE_PATH) / path).read_bytes()
+        except OSError:
+            logger.warning("Audio unavailable; using sandbox attachment")
+            return None
+        return AudioContentBlock(
+            type="audio",
+            mime_type="audio/mpeg",
+            data=base64.b64encode(raw).decode("ascii"),
+        )
 
     @staticmethod
     def _build_attachment_note(
@@ -563,6 +601,11 @@ class AcpSession:
                     )
                     and steering.get("supported") is True
                 ),
+            )
+            session.supports_audio = bool(
+                capabilities
+                and capabilities.prompt_capabilities
+                and capabilities.prompt_capabilities.audio
             )
             if config.model:
                 try:

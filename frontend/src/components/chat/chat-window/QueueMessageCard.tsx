@@ -40,7 +40,9 @@ function UploadingOverlay() {
 
 function LocalFilePreview({ file, uploading }: { file: File; uploading: boolean }) {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | 'xlsx' | 'unknown'>('unknown');
+  const [fileType, setFileType] = useState<'image' | 'pdf' | 'xlsx' | 'audio' | 'unknown'>(
+    'unknown',
+  );
 
   useEffect(() => {
     let objectUrl: string | null = null;
@@ -86,7 +88,7 @@ function LocalFilePreview({ file, uploading }: { file: File; uploading: boolean 
     );
   }
 
-  if (fileType === 'pdf') {
+  if (fileType === 'pdf' || fileType === 'audio') {
     return (
       <div className={clsx(styles['file-thumb-icon'], styles['file-thumb-icon--overlay'])}>
         <FileText className={clsx(styles['thumb-icon'], styles['thumb-icon--error'])} />
@@ -147,7 +149,7 @@ function AuthenticatedPreview({ attachment }: { attachment: QueueAttachment }) {
     };
   }, [attachment.file_url, attachment.file_type, chatId]);
 
-  if (attachment.file_type === 'pdf') {
+  if (attachment.file_type === 'pdf' || attachment.file_type === 'audio') {
     return (
       <div className={styles['file-thumb-icon']}>
         <FileText className={clsx(styles['thumb-icon'], styles['thumb-icon--error'])} />
