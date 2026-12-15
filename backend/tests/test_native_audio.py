@@ -10,14 +10,17 @@ from app.services.storage import StorageService
 
 
 @pytest.mark.parametrize(
-    ("model", "supported", "native"),
+    ("kind", "model", "supported", "native"),
     [
-        ("gpt-6.3-astra", True, True),
-        ("gpt-6.3-astra", False, False),
-        ("future-model", True, True),
+        (AgentKind.CODEX, "gpt-6.3-astra", True, True),
+        (AgentKind.CODEX, "gpt-6.3-astra", False, False),
+        (AgentKind.CODEX, "future-model", True, True),
+        (AgentKind.ANTIGRAVITY, "gemini-4-hydrogen", True, True),
+        (AgentKind.CLAUDE, "opus", True, False),
     ],
 )
 async def test_audio_prompt_and_steer(
+    kind: AgentKind,
     model: str,
     supported: bool,
     native: bool,
@@ -30,7 +33,7 @@ async def test_audio_prompt_and_steer(
     (tmp_path / "voice.mp3").write_bytes(data)
     conn = AsyncMock()
     conn.ext_method.return_value = {"outcome": "injected"}
-    session = AcpSession(Mock(), conn, Mock(), "test", "/work", AgentKind.CODEX)
+    session = AcpSession(Mock(), conn, Mock(), "test", "/work", kind)
     session.current_model = model
     session.supports_audio = supported
     attachments = [dict(file_type="audio", file_path="voice.mp3")]

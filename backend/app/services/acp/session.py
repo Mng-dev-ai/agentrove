@@ -208,7 +208,10 @@ class AcpSession:
             TextContentBlock(type="text", text=content),
         ]
         if attachments:
-            if self._agent_kind == AgentKind.CODEX and self.supports_audio:
+            if (
+                self._agent_kind in (AgentKind.CODEX, AgentKind.ANTIGRAVITY)
+                and self.supports_audio
+            ):
                 remaining = []
                 for attachment in attachments:
                     audio = self._audio_block(attachment)
