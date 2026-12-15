@@ -21,6 +21,7 @@
       "last_model_id": "sonnet",
       "last_permission_mode": null,
       "last_thinking_mode": null,
+      "last_fast_mode": false,
       "last_persona_name": null,
       "forked_from_chat_id": null,
       "forked_from_title": null
