@@ -262,6 +262,21 @@ class FakeAgent:
                     content=text_block("REPLAYED_HISTORY_SHOULD_BE_MUTED"),
                 ),
             )
+        if SCENARIO == "load_session_fast_mode_on":
+            return LoadSessionResponse(
+                config_options=[
+                    SessionConfigOptionSelect(
+                        id="fast-mode",
+                        name="fast-mode",
+                        type="select",
+                        current_value="on",
+                        options=[
+                            SessionConfigSelectOption(value=v, name=v)
+                            for v in ("on", "off")
+                        ],
+                    )
+                ]
+            )
         return LoadSessionResponse()
 
     async def _advertise_commands(

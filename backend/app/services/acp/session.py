@@ -120,6 +120,7 @@ class AcpSession:
         exit_watch_task: asyncio.Task[None] | None = None,
         supports_steering: bool = False,
         effort_levels: tuple[str, ...] | None = None,
+        current_fast_mode: bool = False,
     ) -> None:
         self._handler = handler
         self._conn = conn
@@ -135,7 +136,7 @@ class AcpSession:
         self.effort_levels = effort_levels
         self.current_model = ""
         self.current_mode = ""
-        self.current_fast_mode = False
+        self.current_fast_mode = current_fast_mode
         handler.on_mode_update = self._on_mode_update
 
     @property
@@ -549,6 +550,9 @@ class AcpSession:
                 stderr_task=stderr_task,
                 exit_watch_task=exit_watch_task,
                 effort_levels=cls._advertised_effort(config.agent_kind, config_options),
+                current_fast_mode=cls._advertised_fast_mode(
+                    config.agent_kind, config_options
+                ),
                 supports_steering=(
                     adapter.supports_steering
                     and isinstance(
@@ -585,11 +589,13 @@ class AcpSession:
                     config.effort_explicit,
                 )
 
-            if config.fast_mode:
+            if config.fast_mode != session.current_fast_mode:
                 try:
-                    await session.set_fast_mode(True)
+                    await session.set_fast_mode(config.fast_mode)
                 except Exception:
-                    logger.warning("Failed to enable fast mode", exc_info=True)
+                    logger.warning(
+                        "Failed to set fast mode: %s", config.fast_mode, exc_info=True
+                    )
 
         except Exception as exc:
             stderr_output = ""
@@ -671,6 +677,18 @@ class AcpSession:
                     )
                 )
         return ()
+
+    @staticmethod
+    def _advertised_fast_mode(
+        agent_kind: AgentKind, config_options: ConfigOptions
+    ) -> bool:
+        config_id = AGENT_ADAPTERS[agent_kind].fast_mode_config_id
+        if config_id is None or config_options is None:
+            return False
+        for option in config_options:
+            if option.id == config_id:
+                return option.current_value in (FAST_MODE_ON, True)
+        return False
 
     @staticmethod
     async def _set_effort_on_conn(
