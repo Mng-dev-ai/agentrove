@@ -68,6 +68,7 @@ EFFORT_TIERS = (
     "xhigh",
     "max",
     "ultra",
+    "persistent",
 )
 EFFORT_CONFIG_OPTIONS = [
     SessionConfigOptionSelect(

@@ -94,6 +94,7 @@ THINKING_MODE_ORDER = (
     "xhigh",
     "max",
     "ultra",
+    "persistent",
 )
 
 

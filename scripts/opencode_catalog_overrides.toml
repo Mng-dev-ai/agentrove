@@ -78,6 +78,7 @@ opencode = [
   "gpt-6-astra",
   "gpt-6-sol",
   "gpt-6.1-sol",
+  "gpt-6.2-astra",
   "grok-4.5",
   "grok-4.6",
   "minimax-m2.5",
@@ -130,6 +131,7 @@ amazon-bedrock = [
   "global.openai.gpt-6-astra",
   "global.openai.gpt-6-sol",
   "global.openai.gpt-6.1-sol",
+  "global.openai.gpt-6.2-astra",
   "global.xai.grok-4.6",
   "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
   "jp.anthropic.claude-opus-4-7",
@@ -142,6 +144,7 @@ amazon-bedrock = [
   "openai.gpt-6-astra",
   "openai.gpt-6-sol",
   "openai.gpt-6.1-sol",
+  "openai.gpt-6.2-astra",
   "us.amazon.nova-lite-v1:0",
   "us.anthropic.claude-fable-5",
   "us.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -157,6 +160,7 @@ amazon-bedrock = [
   "us.openai.gpt-6-astra",
   "us.openai.gpt-6-sol",
   "us.openai.gpt-6.1-sol",
+  "us.openai.gpt-6.2-astra",
   "us.xai.grok-4.6",
   "xai.grok-4.3",
 ]
@@ -171,6 +175,7 @@ github-copilot = [
   "gpt-6-astra",
   "gpt-6-sol",
   "gpt-6.1-sol",
+  "gpt-6.2-astra",
   "grok-4.5",
   "grok-4.6",
 ]
@@ -211,6 +216,8 @@ openai = [
   "gpt-6-sol",
   "gpt-6.1-sol",
   "gpt-6.1-sol-healthcare",
+  "gpt-6.2-astra",
+  "gpt-6.2-astra-healthcare",
 ]
 openrouter = [
   "aion-labs/aion-2.0",
@@ -286,6 +293,7 @@ openrouter = [
   "openai/gpt-6-sol-pro",
   "openai/gpt-6.1-sol",
   "openai/gpt-6.1-sol-pro",
+  "openai/gpt-6.2-astra",
   "perceptron/perceptron-mk1",
   "qwen/qwen3.5-27b",
   "qwen/qwen3.5-35b-a3b",
