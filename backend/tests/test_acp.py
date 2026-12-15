@@ -1811,6 +1811,32 @@ async def test_chat_model_and_permission_mode_errors_fail(
     assert fake_agent.main_turn_prompts() == []
 
 
+async def test_codex_resume_turns_off_restored_fast_mode(
+    tmp_path: Path, fake_agent: FakeAgentHandle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_ACP_SCENARIO", "load_session_fast_mode_on")
+    config = AcpSessionConfig(
+        sandbox_id="",
+        sandbox_provider=SandboxProviderType.HOST,
+        cwd="",
+        user_id="user",
+        device_ids=frozenset(),
+        mcp_session_id="session",
+        agent_kind=AgentKind.CODEX,
+        permission_mode="",
+        resume_session_id="codex-thread",
+        workspace_path=str(tmp_path),
+    )
+
+    session = await AcpSession.create(config)
+    await session.close()
+
+    assert {"config_id": "fast-mode", "value": "off"} in [
+        {"config_id": e["config_id"], "value": e["value"]}
+        for e in fake_agent.events_of("set_config_option")
+    ]
+
+
 async def test_chat_recovers_on_next_turn_after_rejected_model(
     client: httpx.AsyncClient,
     auth_workspace: tuple[dict[str, str], Workspace],
