@@ -640,24 +640,11 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:opencode-go/muse-ember-1.1-free": ModelInfo(
-        "Muse Ember 1.1 Free (Opencode Go)",
+    "opencode:opencode-go/muse-ember-1.1": ModelInfo(
+        "Muse Ember 1.1 (Opencode Go)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
-    ),
-    "opencode:opencode-go/muse-spark-1.2-contributor": ModelInfo(
-        "Muse Spark 1.2 Contributor (Opencode Go)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        legacy=True,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
-    ),
-    "opencode:opencode-go/muse-spark-1.3-contributor": ModelInfo(
-        "Muse Spark 1.3 Contributor (Opencode Go)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
     ),
     "opencode:opencode-go/qwen3.7-plus": ModelInfo(
         "Qwen3.7 Plus (Opencode Go)", AgentKind.OPENCODE, 1_000_000
@@ -2891,6 +2878,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/inference-net/schematron-v2-turbo": ModelInfo(
         "Schematron V2 Turbo (Openrouter)", AgentKind.OPENCODE, 128_000
     ),
+    "opencode:openrouter/juice/juice-1": ModelInfo(
+        "Juice 1 (Openrouter)", AgentKind.OPENCODE, 32_000
+    ),
     "opencode:openrouter/kt/midm-k-3.0-pro": ModelInfo(
         "Mi:dm K 3.0 Pro (Openrouter)", AgentKind.OPENCODE, 261_795
     ),
@@ -2930,8 +2920,8 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:openrouter/meta/muse-ember-1.1:free": ModelInfo(
-        "Muse Ember 1.1 (free) (Openrouter)",
+    "opencode:openrouter/meta/muse-ember-1.1": ModelInfo(
+        "Muse Ember 1.1 (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
@@ -3823,6 +3813,9 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/z-ai/glm-4.6v": ModelInfo(
         "GLM-4.6V (Openrouter)", AgentKind.OPENCODE, 131_072
+    ),
+    "opencode:openrouter/z-ai/glm-4.7": ModelInfo(
+        "GLM-4.7 (Openrouter)", AgentKind.OPENCODE, 202_752, legacy=True
     ),
     "opencode:openrouter/z-ai/glm-4.7-flash": ModelInfo(
         "GLM-4.7-Flash (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
