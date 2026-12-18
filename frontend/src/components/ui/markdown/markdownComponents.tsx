@@ -16,7 +16,7 @@ import { FloatingTooltip } from '../FloatingTooltip/FloatingTooltip';
 import { WebLink } from '../WebLink/WebLink';
 import { isImageUrl } from '@/utils/fileTypes';
 import { webLinkHost } from '@/utils/webLink';
-import { parseFileHref, resolveFileLinkTarget } from '@/utils/file';
+import { WORKSPACES_LOADING_MESSAGE, parseFileHref, resolveFileLinkTarget } from '@/utils/file';
 import type { Workspace } from '@/types/workspace.types';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
 import { useUIStore } from '@/store/uiStore';
@@ -55,7 +55,7 @@ function openWorkspaceFile(href: string, chat: FileLinkChat, split: boolean) {
   if (!parsed) return;
   const target = resolveFileLinkTarget(parsed.path, chat);
   if (!target) {
-    toast("Still loading this machine's workspaces");
+    toast(WORKSPACES_LOADING_MESSAGE);
     return;
   }
   useUIStore.getState().openFileInEditor(target, chat.chatId, parsed.line, split);

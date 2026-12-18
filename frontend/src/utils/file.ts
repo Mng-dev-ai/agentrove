@@ -16,6 +16,8 @@ import {
 // SANDBOX_HOME_DIR + /workspace in backend/app/constants.py.
 const DOCKER_WORKSPACE_ROOT = '/home/user/workspace';
 
+export const WORKSPACES_LOADING_MESSAGE = "Still loading this machine's workspaces";
+
 const LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
