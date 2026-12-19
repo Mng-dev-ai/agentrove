@@ -192,8 +192,20 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
+    "opencode:opencode/gemini-helium": ModelInfo(
+        "Gemini Helium (OpenCode)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
+    ),
     "opencode:opencode/glm-5.3": ModelInfo(
         "GLM-5.3 (OpenCode)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:opencode/glm-5.3-fast": ModelInfo(
+        "GLM-5.3 Fast (OpenCode)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "high", "max"),
@@ -425,6 +437,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
+    "opencode:opencode/kimi-k3.1-pro-fast": ModelInfo(
+        "Kimi K3.1 Pro Fast (OpenCode)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:opencode/mimo-v2.6-flash-free": ModelInfo(
         "MiMo-V2.6-Flash Free (OpenCode)", AgentKind.OPENCODE, 200_000
     ),
@@ -445,6 +463,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:opencode/muse-ember-1.0": ModelInfo(
         "Muse Ember 1.0 (OpenCode)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:opencode/muse-ember-1.1": ModelInfo(
+        "Muse Ember 1.1 (OpenCode)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
@@ -512,12 +536,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         4_194_304,
         effort_levels=("low", "high", "max"),
-    ),
-    "opencode:opencode/tidepool-alpha-free": ModelInfo(
-        "Tidepool Alpha Free (OpenCode)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:opencode-go/beam-contributor": ModelInfo(
         "Beam Contributor (Opencode Go)",
@@ -605,7 +623,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("none", "high"),
     ),
     "opencode:opencode-go/iceman-contributor-free": ModelInfo(
-        "Iceman Contributor Free (Opencode Go)", AgentKind.OPENCODE, 262_144
+        "Iceman Contributor Free (Opencode Go)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:opencode-go/kimi-k3": ModelInfo(
         "Kimi K3 (Opencode Go)", AgentKind.OPENCODE, 1_048_576, effort_levels=("max",)
@@ -953,10 +971,7 @@ MODELS: dict[str, ModelInfo] = {
         "Pixtral Large (25.02) (EU) (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
     ),
     "opencode:amazon-bedrock/global.amazon.ergo-1.0": ModelInfo(
-        "Ergo 1.0 (Global) (Amazon Bedrock)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
+        "Ergo 1.0 (Global) (Amazon Bedrock)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:amazon-bedrock/global.amazon.nova-2-lite-v1:0": ModelInfo(
         "Nova 2 Lite (Global) (Amazon Bedrock)",
@@ -1175,6 +1190,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:amazon-bedrock/in.anthropic.claude-haiku-4-5-20251001-v1:0": ModelInfo(
         "Claude Haiku 4.5 (India) (Amazon Bedrock)", AgentKind.OPENCODE, 200_000
+    ),
+    "opencode:amazon-bedrock/in.anthropic.claude-haiku-5-5": ModelInfo(
+        "Claude Haiku 5.5 (India) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/in.anthropic.claude-opus-5": ModelInfo(
         "Claude Opus 5 (India) (Amazon Bedrock)",
@@ -1429,10 +1450,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("low", "medium", "high"),
     ),
     "opencode:amazon-bedrock/us.amazon.ergo-1.0": ModelInfo(
-        "Ergo 1.0 (US) (Amazon Bedrock)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
+        "Ergo 1.0 (US) (Amazon Bedrock)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:amazon-bedrock/us.amazon.nova-2-lite-v1:0": ModelInfo(
         "Nova 2 Lite (US) (Amazon Bedrock)",
@@ -1761,6 +1779,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
+    "opencode:github-copilot/gemini-helium": ModelInfo(
+        "Gemini Helium (Github Copilot)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
+    ),
     "opencode:github-copilot/gpt-5.3-codex": ModelInfo(
         "GPT-5.3 Codex (Github Copilot)",
         AgentKind.OPENCODE,
@@ -1858,12 +1882,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
-    "opencode:github-copilot/mai-code-1.1-flash": ModelInfo(
-        "MAI-Code-1.1-Flash (Github Copilot)",
-        AgentKind.OPENCODE,
-        256_000,
-        effort_levels=("low", "medium", "high"),
-    ),
     "opencode:github-copilot/mai-code-2": ModelInfo(
         "MAI Code 2 (Github Copilot)",
         AgentKind.OPENCODE,
@@ -1884,8 +1902,17 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:google/deep-research-preview-04-2026": ModelInfo(
         "Deep Research Preview (Apr-21-2026) (Google)", AgentKind.OPENCODE, 1_048_576
     ),
+    "opencode:google/gemini-2.5-flash-image": ModelInfo(
+        "Nano Banana (Google)", AgentKind.OPENCODE, 65_536
+    ),
     "opencode:google/gemini-2.5-flash-lite": ModelInfo(
         "Gemini 2.5 Flash-Lite (Google)", AgentKind.OPENCODE, 1_048_576, legacy=True
+    ),
+    "opencode:google/gemini-2.5-flash-preview-tts": ModelInfo(
+        "Gemini 2.5 Flash Preview TTS (Google)", AgentKind.OPENCODE, 8192
+    ),
+    "opencode:google/gemini-2.5-pro-preview-tts": ModelInfo(
+        "Gemini 2.5 Pro Preview TTS (Google)", AgentKind.OPENCODE, 8192
     ),
     "opencode:google/gemini-3-flash-preview": ModelInfo(
         "Gemini 3 Flash Preview (Google)",
@@ -1900,6 +1927,12 @@ MODELS: dict[str, ModelInfo] = {
         65_536,
         effort_levels=("low", "high"),
     ),
+    "opencode:google/gemini-3.1-flash-lite": ModelInfo(
+        "Gemini 3.1 Flash Lite (Google)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high"),
+    ),
     "opencode:google/gemini-3.1-flash-lite-image": ModelInfo(
         "Nano Banana 2 Lite (Google)",
         AgentKind.OPENCODE,
@@ -1911,6 +1944,9 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         131_072,
         effort_levels=("minimal", "low", "medium", "high"),
+    ),
+    "opencode:google/gemini-3.1-flash-tts-preview": ModelInfo(
+        "Gemini 3.1 Flash TTS Preview (Google)", AgentKind.OPENCODE, 8192
     ),
     "opencode:google/gemini-3.1-pro-preview": ModelInfo(
         "Gemini 3.1 Pro Preview (Google)",
@@ -1964,6 +2000,9 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
+    "opencode:google/gemini-embedding-001": ModelInfo(
+        "Gemini Embedding 001 (Google)", AgentKind.OPENCODE, 2048
+    ),
     "opencode:google/gemini-embedding-2": ModelInfo(
         "Gemini Embedding 2 (Google)", AgentKind.OPENCODE, 8192
     ),
@@ -1978,6 +2017,12 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high"),
+    ),
+    "opencode:google/gemini-helium": ModelInfo(
+        "Gemini Helium (Google)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
     ),
     "opencode:google/gemini-pro-latest": ModelInfo(
         "Gemini Pro Latest (Google)",
@@ -2083,10 +2128,16 @@ MODELS: dict[str, ModelInfo] = {
         "Codestral 2 (Google Vertex)", AgentKind.OPENCODE, 128_000
     ),
     "opencode:google-vertex/deepseek-ai/deepseek-v4.1-flash-1017-maas": ModelInfo(
-        "DeepSeek V4.1 Flash 1017 (Google Vertex)", AgentKind.OPENCODE, 1_000_000
+        "DeepSeek V4.1 Flash 1017 (Google Vertex)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "high", "max"),
     ),
     "opencode:google-vertex/deepseek-ai/deepseek-v4.1-flash-maas": ModelInfo(
-        "DeepSeek V4.1 Flash (Google Vertex)", AgentKind.OPENCODE, 1_000_000
+        "DeepSeek V4.1 Flash (Google Vertex)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "high", "max"),
     ),
     "opencode:google-vertex/gemini-2.5-flash-tts": ModelInfo(
         "Gemini 2.5 Flash TTS (Google Vertex)", AgentKind.OPENCODE, 32_768
@@ -2148,6 +2199,13 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high"),
+    ),
+    "opencode:google-vertex/gemini-3.7-flash": ModelInfo(
+        "Gemini 3.7 Flash (Google Vertex)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        legacy=True,
+        effort_levels=("low", "medium", "high"),
     ),
     "opencode:google-vertex/gemini-3.8-flash": ModelInfo(
         "Gemini 3.8 Flash (Google Vertex)",
@@ -2691,6 +2749,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
+    "opencode:openrouter/deepseek/deepseek-v4.1-flash-1214:tee": ModelInfo(
+        "DeepSeek V4.1 Flash 1214 (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
     "opencode:openrouter/elorian/glimpse": ModelInfo(
         "Glimpse (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
@@ -2788,6 +2852,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
+    "opencode:openrouter/google/gemini-helium": ModelInfo(
+        "Gemini Helium (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
+    ),
     "opencode:openrouter/google/gemini-nano-banana-2.1": ModelInfo(
         "Nano Banana 2.1 (Openrouter)",
         AgentKind.OPENCODE,
@@ -2840,7 +2910,7 @@ MODELS: dict[str, ModelInfo] = {
         "Gemma 4 31B (free) (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/google/gemma-4-31b-it:tee": ModelInfo(
-        "Gemma 4 31B (TEE) (Openrouter)", AgentKind.OPENCODE, 131_072
+        "Gemma 4 31B (TEE) (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/google/lyria-3-clip-preview": ModelInfo(
         "Lyria 3 Clip Preview (Openrouter)", AgentKind.OPENCODE, 1_048_576
@@ -2946,21 +3016,8 @@ MODELS: dict[str, ModelInfo] = {
         legacy=True,
         effort_levels=("minimal", "low", "medium", "high", "xhigh"),
     ),
-    "opencode:openrouter/meta/muse-spark-1.2-contributor": ModelInfo(
-        "Muse Spark 1.2 Contributor (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        legacy=True,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
-    ),
     "opencode:openrouter/meta/muse-spark-1.3": ModelInfo(
         "Muse Spark 1.3 (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
-    ),
-    "opencode:openrouter/meta/muse-spark-1.3-contributor": ModelInfo(
-        "Muse Spark 1.3 Contributor (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
@@ -2995,7 +3052,7 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/minimax/minimax-m4": ModelInfo(
         "MiniMax-M4 (Openrouter)",
         AgentKind.OPENCODE,
-        1_000_000,
+        1_048_576,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/mistralai/ministral-14b-2512": ModelInfo(
@@ -3006,6 +3063,18 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/mistralai/ministral-8b-2512": ModelInfo(
         "Ministral 3 8B 2512 (Openrouter)", AgentKind.OPENCODE, 262_144
+    ),
+    "opencode:openrouter/mistralai/mistral-5-flash": ModelInfo(
+        "Mistral 5 Flash (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:openrouter/mistralai/mistral-5-nano": ModelInfo(
+        "Mistral 5 Nano (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
     ),
     "opencode:openrouter/mistralai/mistral-large-2512": ModelInfo(
         "Mistral Large 3 (Openrouter)", AgentKind.OPENCODE, 262_144, legacy=True
@@ -3061,6 +3130,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
+    "opencode:openrouter/moonshotai/kimi-k3:tee": ModelInfo(
+        "Kimi K3 (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
     "opencode:openrouter/morph/morph-v3-fast": ModelInfo(
         "Morph V3 Fast (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
@@ -3069,6 +3144,9 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/motif-technologies/motif-3": ModelInfo(
         "Motif 3 (Openrouter)", AgentKind.OPENCODE, 262_144
+    ),
+    "opencode:openrouter/nex-agi/nex-ic": ModelInfo(
+        "Nex-IC (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/nousresearch/hermes-4-405b": ModelInfo(
         "Hermes 4 405B (Openrouter)", AgentKind.OPENCODE, 131_072
@@ -3098,7 +3176,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("none", "medium", "high"),
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-lightning": ModelInfo(
-        "Nemotron 3.5 Lightning 30B A3B (Openrouter)", AgentKind.OPENCODE, 1_048_576
+        "Nemotron 3.5 Lightning 30B A3B (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/nvidia/nemotron-3.5-lightning:free": ModelInfo(
         "Nemotron 3.5 Lightning (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
@@ -3562,9 +3640,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/qwen/qwen3.8-flash": ModelInfo(
         "Qwen3.8 Flash (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
-    "opencode:openrouter/qwen/qwen3.8-flash-next": ModelInfo(
-        "Qwen3.8 Flash Next (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
     "opencode:openrouter/qwen/qwen3.8-max-0902": ModelInfo(
         "Qwen3.8 Max 0902 (Openrouter)",
         AgentKind.OPENCODE,
@@ -3727,12 +3802,6 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("minimal", "low", "medium", "high", "max"),
     ),
-    "opencode:openrouter/thinkingmachines/inkling-small": ModelInfo(
-        "Inkling Small (Openrouter)",
-        AgentKind.OPENCODE,
-        524_288,
-        effort_levels=("none", "minimal", "low", "medium", "high", "max"),
-    ),
     "opencode:openrouter/tngtech/deepseek-r1t2-chimera": ModelInfo(
         "DeepSeek R1T2 Chimera (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
@@ -3813,9 +3882,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/z-ai/glm-4.6v": ModelInfo(
         "GLM-4.6V (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
-    "opencode:openrouter/z-ai/glm-4.7": ModelInfo(
-        "GLM-4.7 (Openrouter)", AgentKind.OPENCODE, 202_752, legacy=True
     ),
     "opencode:openrouter/z-ai/glm-4.7-flash": ModelInfo(
         "GLM-4.7-Flash (Openrouter)", AgentKind.OPENCODE, 131_072, legacy=True
@@ -3948,13 +4014,13 @@ MODELS: dict[str, ModelInfo] = {
         "Gemini Flash Latest (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
-        effort_levels=("low", "medium", "high", "xhigh"),
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
     ),
-    "opencode:openrouter/~google/gemini-hydrogen-latest": ModelInfo(
-        "Gemini Hydrogen Latest (Openrouter)",
+    "opencode:openrouter/~google/gemini-helium-latest": ModelInfo(
+        "Gemini Helium Latest (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
-        effort_levels=("low", "medium", "high", "xhigh"),
+        effort_levels=("minimal", "low", "medium", "high", "xhigh"),
     ),
     "opencode:openrouter/~google/gemini-neon-latest": ModelInfo(
         "Gemini Neon Latest (Openrouter)",
@@ -3970,6 +4036,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/~moonshotai/kimi-latest": ModelInfo(
         "Kimi Latest (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
+    "opencode:openrouter/~moonshotai/kimi-latest:tee": ModelInfo(
+        "Kimi Latest (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
