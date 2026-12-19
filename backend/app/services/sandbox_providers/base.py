@@ -64,7 +64,11 @@ class SandboxProvider:
         # the API process's filesystem, where /home/user doesn't exist — so
         # provision a shared script under the storage dir on first use (the
         # content is static, one file serves every sandbox).
-        if SandboxProviderType(provider_type) == SandboxProviderType.DOCKER:
+        # Floo sandboxes run the same sandbox image, script included.
+        if SandboxProviderType(provider_type) in (
+            SandboxProviderType.DOCKER,
+            SandboxProviderType.FLOO,
+        ):
             return SANDBOX_GIT_ASKPASS_PATH
         content = Path(__file__).with_name("git-askpass.sh").read_text()
         script = Path(settings.get_host_sandbox_base_dir()) / "git-askpass.sh"
@@ -86,6 +90,9 @@ class SandboxProvider:
             DockerConfig,
             LocalDockerProvider,
         )
+        from app.services.sandbox_providers.floo_provider import (
+            FlooSandboxProvider,
+        )
         from app.services.sandbox_providers.host_provider import LocalHostProvider
 
         if isinstance(provider_type, str):
@@ -103,6 +110,9 @@ class SandboxProvider:
                     pids_limit=settings.DOCKER_PIDS_LIMIT,
                 )
             )
+
+        if provider_type == SandboxProviderType.FLOO:
+            return FlooSandboxProvider()
 
         if not workspace_path:
             raise ValueError("workspace_path is required for host provider")
