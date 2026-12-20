@@ -271,6 +271,11 @@ class Browser {
     return previous;
   }
 
+  // A chat without a live tab of its own takes an unowned display, as its first navigate does.
+  takesDisplay(previous) {
+    return this.active === previous || (!this.tabs.has(previous) && !this.tabs.get(this.active)?.agentrove.owner);
+  }
+
   async start({ profile_dir, viewport, chromium_sandbox = true, sound = false }) {
     this.viewport = clampViewport(viewport || this.viewport);
     if (process.platform === 'darwin') await disableAppNap(this.chromium.executablePath());
@@ -692,7 +697,7 @@ class Browser {
       const page = await this.context.newPage();
       const id = this.tabIds.get(page);
       const previous = owner ? this.claim(page, owner) : this.active;
-      if (this.active === previous) this.activate(id);
+      if (this.takesDisplay(previous)) this.activate(id);
       await page.agentrove.presented;
       if (request.url) await page.goto(request.url, { waitUntil: 'commit', signal });
       return { tab: id };
@@ -703,7 +708,7 @@ class Browser {
     }
     if (request.action === 'select') {
       const previous = owner ? this.claim(page, owner) : this.active;
-      if (this.active === previous) this.activate(request.tab);
+      if (this.takesDisplay(previous)) this.activate(request.tab);
       return { tab: request.tab };
     }
     await page.close();
