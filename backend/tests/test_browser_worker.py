@@ -680,6 +680,38 @@ async def test_another_chats_tab_ops_never_move_a_chats_page(
     assert real_worker.events[-1]["tab"] == shown
 
 
+async def test_a_chats_first_new_tab_takes_an_unowned_display(
+    real_worker: RealWorker,
+) -> None:
+    url = "data:text/html," + quote("<!doctype html><title>X</title>")
+    new = await real_worker.worker.request(
+        {"op": "tab", "action": "new", "url": url, "owner": "A"}
+    )
+
+    await real_worker.state(
+        lambda state: state["tab"] == new["tab"] and state["title"] == "X"
+    )
+    tabs = real_worker.events[-1]["tabs"]
+    assert [tab["id"] for tab in tabs if tab["active"]] == [new["tab"]]
+
+
+async def test_a_new_tab_keeps_the_users_switch_away_from_the_chats_tab(
+    real_worker: RealWorker,
+) -> None:
+    await real_worker.open_as("A", "X")
+    shown = await real_worker.worker.request({"op": "tab", "action": "new"})
+    await real_worker.worker.request(
+        {"op": "tab", "action": "select", "tab": shown["tab"]}
+    )
+
+    new = await real_worker.worker.request({"op": "tab", "action": "new", "owner": "A"})
+
+    await real_worker.state(
+        lambda state: new["tab"] in [tab["id"] for tab in state["tabs"]]
+    )
+    assert real_worker.events[-1]["tab"] == shown["tab"]
+
+
 async def test_only_navigate_takes_a_tab_while_another_chat_owns_the_shown_one(
     real_worker: RealWorker,
 ) -> None:
