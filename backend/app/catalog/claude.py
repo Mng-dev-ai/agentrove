@@ -8,10 +8,17 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "max"),
     ),
+    "claude-sonnet-5-6": ModelInfo(
+        "Sonnet 5.6",
+        AgentKind.CLAUDE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "claude-sonnet-5-5": ModelInfo(
         "Sonnet 5.5",
         AgentKind.CLAUDE,
         1_000_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "haiku": ModelInfo("Haiku", AgentKind.CLAUDE, 200_000),
@@ -41,10 +48,17 @@ MODELS: dict[str, ModelInfo] = {
         legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "claude-opus-5-6": ModelInfo(
+        "Opus 5.6",
+        AgentKind.CLAUDE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "claude-opus-5-5": ModelInfo(
         "Opus 5.5",
         AgentKind.CLAUDE,
         1_000_000,
+        legacy=True,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "claude-opus-5": ModelInfo(
