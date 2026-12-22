@@ -27,6 +27,7 @@ import { makeMessage, readMessagePages, seedMessagePages, wireEnvelope } from '@
 import channelEnvelopes from '@/test/channelEnvelopes.json';
 import streamEnvelopes from '@/test/streamEnvelopes.json';
 import { ChatProvider } from '@/contexts/ChatContext';
+import { startVideoUpload, videoUploadState } from '@/utils/videoUpload';
 import { useChatStreaming } from './useChatStreaming';
 import { useInputState } from './useInputState';
 import { useStreamCallbacks } from './useStreamCallbacks';
@@ -124,6 +125,34 @@ function renderCallbacks(initialMessages: Message[] = [makeMessage('a1')]) {
       return { ...callbacks, messages, streamState, currentMessageId, pendingStopRef };
     },
     { wrapper },
+  );
+}
+
+function renderChatStreaming() {
+  const fetchedMessages: Message[] = [];
+  return renderHook(
+    () =>
+      useChatStreaming({
+        chatId: 'c1',
+        currentChat: undefined,
+        fetchedMessages,
+        hasFetchedMessages: false,
+        isInitialLoading: true,
+        queryClient,
+        selectedModelId: 'm1',
+        worktree: false,
+        baseBranch: undefined,
+        fastMode: false,
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <ChatProvider chatId="c1">{children}</ChatProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      ),
+    },
   );
 }
 
@@ -754,31 +783,7 @@ describe('useChatStreaming drafts while a turn is starting', () => {
         failStart = reject;
       }),
     );
-    const fetchedMessages: Message[] = [];
-    const { result, unmount } = renderHook(
-      () =>
-        useChatStreaming({
-          chatId: 'c1',
-          currentChat: undefined,
-          fetchedMessages,
-          hasFetchedMessages: false,
-          isInitialLoading: true,
-          queryClient,
-          selectedModelId: 'm1',
-          worktree: false,
-          baseBranch: undefined,
-          fastMode: false,
-        }),
-      {
-        wrapper: ({ children }) => (
-          <QueryClientProvider client={queryClient}>
-            <MemoryRouter>
-              <ChatProvider chatId="c1">{children}</ChatProvider>
-            </MemoryRouter>
-          </QueryClientProvider>
-        ),
-      },
-    );
+    const { result, unmount } = renderChatStreaming();
     act(() => {
       result.current.setInputMessage('failed');
       result.current.setInputFiles([sent]);
@@ -847,5 +852,45 @@ describe('useChatStreaming drafts while a turn is starting', () => {
     expect(stopStream).toHaveBeenCalledWith('c1');
     expect(result.current.isLoading).toBe(false);
     expect(result.current.inputFiles.map((file) => file.name)).toEqual(['added.mp3']);
+  });
+});
+
+describe('useChatStreaming attachments when a running turn is stopped', () => {
+  async function stopWithAttachment(file: File) {
+    const stopStream = vi.spyOn(chatService, 'stopStream').mockResolvedValue(undefined);
+    const { result } = renderChatStreaming();
+    await act(async () => {
+      result.current.setInputFiles([file]);
+      await streamService.replayStream({
+        chatId: 'c1',
+        messageId: 'a1',
+        onEnvelope: vi.fn(),
+        onComplete: vi.fn(),
+        onError: vi.fn(),
+        onQueueProcess: vi.fn(),
+      });
+    });
+    expect(result.current.isStreaming).toBe(true);
+
+    await act(async () => result.current.handleStop());
+    expect(stopStream).toHaveBeenCalledTimes(1);
+    expect(result.current.isStreaming).toBe(false);
+  }
+
+  it('keeps an unfinished video and its upload', async () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    startVideoUpload(video, LOCAL_MACHINE_ID);
+    await stopWithAttachment(video);
+
+    expect(useDraftStore.getState().getDraft('c1').files).toEqual([video]);
+    expect(videoUploadState(video)?.status).toBe('uploading');
+  });
+
+  it('keeps a photo', async () => {
+    const photo = new File(['p'], 'shot.png', { type: 'image/png' });
+    await stopWithAttachment(photo);
+
+    expect(useDraftStore.getState().getDraft('c1').files).toEqual([photo]);
   });
 });
