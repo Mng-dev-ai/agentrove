@@ -25,6 +25,7 @@ GZIP_MINIMUM_SIZE = 1000
 GZIP_COMPRESS_LEVEL = 6
 GZIP_THREAD_MINIMUM_SIZE = 1_048_576
 COMPRESSIBLE_CONTENT_TYPES = ("application/json", "text/")
+MEDIA_PATH_PREFIX = f"{settings.API_V1_STR}/media/"
 
 
 def accepts_gzip(headers: Headers) -> bool:
@@ -86,8 +87,10 @@ class _SecurityHeadersSend:
             headers["X-Content-Type-Options"] = settings.CONTENT_TYPE_OPTIONS
             headers["X-Frame-Options"] = settings.FRAME_OPTIONS
             headers["X-XSS-Protection"] = settings.XSS_PROTECTION
-            headers["Referrer-Policy"] = self.scope.get("state", {}).get(
-                "referrer_policy", settings.REFERRER_POLICY
+            headers["Referrer-Policy"] = (
+                "no-referrer"
+                if self.scope["path"].startswith(MEDIA_PATH_PREFIX)
+                else settings.REFERRER_POLICY
             )
             headers["Permissions-Policy"] = settings.PERMISSIONS_POLICY
 

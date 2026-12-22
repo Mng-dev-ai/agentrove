@@ -737,13 +737,18 @@ async def test_media_response_headers_protect_the_token_and_session(
     partial = await client.get(url, headers={"Range": "bytes=0-1"})
     unauthorized = await client.get(f"/api/v1/media/{attachment.id}?token=bad")
     malformed = await client.get(url.replace("/media/", "/media/not-a-uuid-", 1))
+    head = await client.head(url)
+    post = await client.post(url)
+    redirect = await client.get(url.replace("?", "/?", 1))
+    unmatched = await client.get(url.replace("?", "/extra?", 1))
 
     assert (full.status_code, partial.status_code) == (200, 206)
     for response in (full, partial):
         assert response.headers["content-security-policy"] == "sandbox"
-    assert (unauthorized.status_code, malformed.status_code) == (401, 422)
-    for response in (full, partial, unauthorized, malformed):
         assert response.headers["referrer-policy"] == "no-referrer"
+    not_served = (unauthorized, malformed, head, post, redirect, unmatched)
+    assert [r.status_code for r in not_served] == [401, 422, 405, 405, 307, 404]
+    assert [r.headers["referrer-policy"] for r in not_served] == ["no-referrer"] * 6
 
 
 async def test_other_routes_keep_the_default_referrer_policy(
