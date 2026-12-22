@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { UseMutationOptions, UseQueryOptions, QueryClient } from '@tanstack/react-query';
+import type { UseQueryOptions, QueryClient } from '@tanstack/react-query';
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { retryTransientOnce } from '@/hooks/queries/listLoad';
@@ -475,13 +475,10 @@ export const useGenerateChatTitleMutation = () => {
   });
 };
 
-export const useEnhancePromptMutation = (
-  options?: UseMutationOptions<string, Error, EnhancePromptParams>,
-) => {
+export const useEnhancePromptMutation = () => {
   return useMutation({
     mutationFn: ({ prompt, modelId }: EnhancePromptParams) =>
       chatService.enhancePrompt(prompt, modelId),
-    ...options,
   });
 };
 

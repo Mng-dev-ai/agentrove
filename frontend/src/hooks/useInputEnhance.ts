@@ -32,19 +32,29 @@ export function useInputEnhance({
     [textareaRef],
   );
 
-  const enhancePromptMutation = useEnhancePromptMutation({
-    onSuccess: (enhancedPrompt) => {
-      setMessage(enhancedPrompt);
-      focusTextarea(enhancedPrompt);
-    },
-  });
-
-  const isEnhancing = enhancePromptMutation.isPending;
+  const { mutate: enhancePrompt, isPending: isEnhancing } = useEnhancePromptMutation();
 
   const handleEnhancePrompt = useCallback(() => {
     if (!hasMessage || isEnhancing) return;
-    enhancePromptMutation.mutate({ prompt: messageRef.current.trim(), modelId: selectedModelId });
-  }, [hasMessage, isEnhancing, selectedModelId, enhancePromptMutation, messageRef]);
+    enhancePrompt(
+      { prompt: messageRef.current.trim(), modelId: selectedModelId },
+      {
+        // Per call, so it is dropped once this composer unmounts: a hook-level callback still runs.
+        onSuccess: (enhancedPrompt) => {
+          setMessage(enhancedPrompt);
+          focusTextarea(enhancedPrompt);
+        },
+      },
+    );
+  }, [
+    hasMessage,
+    isEnhancing,
+    selectedModelId,
+    enhancePrompt,
+    messageRef,
+    setMessage,
+    focusTextarea,
+  ]);
 
   return {
     isEnhancing,

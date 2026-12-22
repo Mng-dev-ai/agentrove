@@ -2,6 +2,7 @@ import { apiClient } from '@/lib/api';
 import { ensureResponse, serviceCall, withAuth } from '@/services/base/BaseService';
 import { ValidationError } from '@/services/base/ServiceError';
 import type { AuthResponse, User } from '@/types/user.types';
+import { logger } from '@/utils/logger';
 import { unregisterPushDevice } from '@/utils/push';
 import { authStorage } from '@/utils/storage';
 import {
@@ -112,6 +113,8 @@ async function logout(): Promise<void> {
     if (currentRefreshToken) {
       await apiClient.post('/auth/jwt/logout', { refresh_token: currentRefreshToken });
     }
+  } catch (error) {
+    logger.warn('Server session was not revoked', 'authService.logout', error);
   } finally {
     authStorage.clearAuth();
   }
