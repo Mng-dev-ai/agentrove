@@ -88,9 +88,12 @@ export function ChannelComposer({
   const selections = useUIStore(
     (state) => state.composerSelectionsByChat[channel.anchor_chat_id] ?? NO_SELECTIONS,
   );
-  const canSend = hasDraft || selections.length > 0 || files.some(isSendableWithoutText);
 
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
+  const canSend =
+    hasDraft ||
+    selections.length > 0 ||
+    (attachments.videosReady && files.some(isSendableWithoutText));
   useDiscardVideosOnUnmount(files);
   const recorder = useVoiceRecorder((file) => setFiles((current) => [...current, file]));
   const isRecording = recorder.state.status !== 'idle';

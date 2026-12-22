@@ -47,11 +47,13 @@ function Composer({
   selectedModelId = 'claude-x',
   attachedFiles = null,
   onSubmit,
+  onStopStream,
 }: {
   isStreaming: boolean;
   selectedModelId?: string;
   attachedFiles?: File[] | null;
   onSubmit: (e: FormEvent) => void;
+  onStopStream: () => void;
 }) {
   const [message, setMessage] = useState('');
   return (
@@ -61,6 +63,7 @@ function Composer({
           message={message}
           setMessage={setMessage}
           onSubmit={onSubmit}
+          onStopStream={onStopStream}
           isLoading={false}
           isStreaming={isStreaming}
           selectedModelId={selectedModelId}
@@ -80,13 +83,14 @@ function renderComposer(props: {
   attachedFiles?: File[];
 }) {
   const onSubmit = vi.fn((e: FormEvent) => e.preventDefault());
-  render(<Composer {...props} onSubmit={onSubmit} />);
+  const onStopStream = vi.fn();
+  render(<Composer {...props} onSubmit={onSubmit} onStopStream={onStopStream} />);
   const textbox = screen.getByLabelText<HTMLTextAreaElement>('Message input');
   const send = (text: string) => {
     fireEvent.change(textbox, { target: { value: text } });
     fireEvent.keyDown(textbox, { key: 'Enter' });
   };
-  return { onSubmit, textbox, send };
+  return { onSubmit, onStopStream, textbox, send };
 }
 
 describe('Input send/queue path', () => {
@@ -156,7 +160,7 @@ describe('Input send/queue path', () => {
     expect(screen.getByText('voice.mp3')).toBeTruthy();
   });
 
-  it('sends a video without text once it is uploaded', async () => {
+  it('keeps Stop until a video without text is uploaded, then sends it', async () => {
     vi.stubGlobal(
       'URL',
       Object.assign(URL, { createObjectURL: () => 'blob:video', revokeObjectURL: () => {} }),
@@ -169,12 +173,16 @@ describe('Input send/queue path', () => {
     let finishUpload = () => {};
     putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
     const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
-    renderComposer({ isStreaming: true, attachedFiles: [video] });
-    const send = screen.getByLabelText<HTMLButtonElement>('Send message');
+    const { onStopStream } = renderComposer({ isStreaming: true, attachedFiles: [video] });
     await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
-    expect(send.disabled).toBe(true);
+    const stop = screen.getByLabelText<HTMLButtonElement>('Stop generating');
+    expect(stop.disabled).toBe(false);
+    fireEvent.click(stop);
+    expect(onStopStream).toHaveBeenCalledTimes(1);
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
 
     await act(async () => finishUpload());
+    const send = screen.getByLabelText<HTMLButtonElement>('Send message');
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
 

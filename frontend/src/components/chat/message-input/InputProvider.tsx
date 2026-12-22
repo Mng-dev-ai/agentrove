@@ -113,11 +113,6 @@ export function InputProvider({
   messageRef.current = message;
 
   const hasMessage = message.trim().length > 0;
-  // A selection chip is prompt content on its own — it can be sent without text.
-  const hasContent =
-    hasMessage ||
-    attachedSelections.length > 0 ||
-    (attachedFiles?.some(isSendableWithoutText) ?? false);
 
   const {
     previewUrls,
@@ -136,6 +131,12 @@ export function InputProvider({
     handlePaste,
     videosReady,
   } = useInputAttachments({ machineId: modelMachineId, attachedFiles, onAttach });
+
+  // A selection chip is prompt content on its own — it can be sent without text.
+  const hasContent =
+    hasMessage ||
+    attachedSelections.length > 0 ||
+    (videosReady && (attachedFiles?.some(isSendableWithoutText) ?? false));
 
   const recorder = useVoiceRecorder((file) => onAttach?.((current) => [...current, file]));
 

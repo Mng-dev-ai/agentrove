@@ -167,17 +167,18 @@ describe('ChannelComposer in a busy channel with auto-steer on', () => {
     expect(queueMessage.mock.calls[0][3]).toBe(sendNow);
   });
 
-  it('sends a video without text once it is uploaded', async () => {
+  it('keeps Stop until a video without text is uploaded, then sends it', async () => {
     let finishUpload = () => {};
     putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
     const textbox = renderComposer('', true);
     const video = new File(['x'], 'clip.mp4', { type: 'video/mp4' });
     fireEvent.paste(textbox, { clipboardData: { files: [video] } });
-    const send = await screen.findByRole<HTMLButtonElement>('button', { name: 'Send message' });
     await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
-    expect(send.disabled).toBe(true);
+    const stop = screen.getByRole<HTMLButtonElement>('button', { name: 'Stop generating' });
+    expect(stop.disabled).toBe(false);
 
     await act(async () => finishUpload());
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send message' });
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
 
