@@ -25,7 +25,7 @@
 }
 
 .attachments {
-  max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.4);
+  max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.28);
   overflow-y: auto;
   transition: max-height var(--keyboard-duration, 0s) var(--keyboard-curve);
 }

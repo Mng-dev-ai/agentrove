@@ -20,7 +20,7 @@
 .queue-card-list {
   display: flex;
   flex-direction: column;
-  max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.4);
+  max-height: max(9.75rem, calc((100dvh - var(--keyboard-inset, 0px)) * 0.28));
   overflow: hidden auto;
   transition: max-height var(--keyboard-duration, 0s) var(--keyboard-curve);
   border: 1px solid colors.theme-color('border', 0.5);
