@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,7 +72,11 @@ async def create_media_url(
     return MediaUrlOut(url=AttachmentURL.build_media_url(attachment_id, token))
 
 
-@router.get("/media/{attachment_id}")
+def _omit_referrer(request: Request) -> None:
+    request.state.referrer_policy = "no-referrer"
+
+
+@router.get("/media/{attachment_id}", dependencies=[Depends(_omit_referrer)])
 async def serve_media(
     attachment_id: UUID,
     token: str = "",

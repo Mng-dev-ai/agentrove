@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import tests.bootstrap
 from app.catalog import MODELS
 from app.core import security
+from app.core.config import get_settings
 from app.models.db_models.channel import (
     Channel,
     ChannelMessage,
@@ -718,6 +719,39 @@ async def test_deleted_chat_attachment_is_not_served(
 
     for path in paths:
         assert (await client.get(path, headers=headers)).status_code == 404, path
+
+
+async def test_media_response_headers_protect_the_token_and_session(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    attachment = await create_stored_attachment(db_session, user, workspace)
+    url = await create_media_url(client, attachment.id, headers)
+
+    full = await client.get(url)
+    partial = await client.get(url, headers={"Range": "bytes=0-1"})
+    unauthorized = await client.get(f"/api/v1/media/{attachment.id}?token=bad")
+    malformed = await client.get(url.replace("/media/", "/media/not-a-uuid-", 1))
+
+    assert (full.status_code, partial.status_code) == (200, 206)
+    for response in (full, partial):
+        assert response.headers["content-security-policy"] == "sandbox"
+    assert (unauthorized.status_code, malformed.status_code) == (401, 422)
+    for response in (full, partial, unauthorized, malformed):
+        assert response.headers["referrer-policy"] == "no-referrer"
+
+
+async def test_other_routes_keep_the_default_referrer_policy(
+    client: AsyncClient,
+) -> None:
+    response = await client.get("/api/v1/instance")
+
+    assert response.headers["referrer-policy"] == get_settings().REFERRER_POLICY
 
 
 async def test_channel_reply_attachment_has_a_media_url(
