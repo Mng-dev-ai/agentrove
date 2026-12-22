@@ -470,6 +470,7 @@ export function useStreamCallbacks({
           stream_status: isCancelled ? 'interrupted' : 'completed',
           // Prefer complete-event duration so the rollup shows real time without refetch.
           duration_ms: durationMs ?? message.duration_ms,
+          unconfirmed_terminal: !streamId,
         });
         if (targetChatId) {
           updateMessageInCacheForChat(queryClient, targetChatId, messageId, finalizeMessage);
@@ -493,6 +494,9 @@ export function useStreamCallbacks({
         // would refetch pre-terminal state over the local patch.
         if (streamId) {
           queryClient.invalidateQueries({ queryKey: queryKeys.messages(targetChatId) });
+          if (messageId) {
+            queryClient.invalidateQueries({ queryKey: queryKeys.messageRender(messageId) });
+          }
         }
       }
 
@@ -592,7 +596,11 @@ export function useStreamCallbacks({
         // Same drain as onComplete — a stop ending in error must not keep stashing.
         pendingStopRef.current.delete(assistantMessageId);
         takePendingStopEnvelopes(assistantMessageId);
-        const markFailed = buildFailedMessageUpdate(streamError);
+        const applyFailure = buildFailedMessageUpdate(streamError);
+        const markFailed = (message: Message): Message => ({
+          ...applyFailure(message),
+          unconfirmed_terminal: !streamId,
+        });
         if (targetChatId) {
           updateMessageInCacheForChat(queryClient, targetChatId, assistantMessageId, markFailed);
         }
@@ -606,6 +614,9 @@ export function useStreamCallbacks({
       // Same gate as onComplete — a connection-failure error has no streamId.
       if (targetChatId && streamId) {
         queryClient.invalidateQueries({ queryKey: queryKeys.messages(targetChatId) });
+        if (assistantMessageId) {
+          queryClient.invalidateQueries({ queryKey: queryKeys.messageRender(assistantMessageId) });
+        }
       }
 
       if (!isCurrentChat) return;

@@ -48,6 +48,17 @@ describe('useMessageInitialization', () => {
     expect(result.current.messages[0]).toMatchObject({ id: 'm1', is_bot: true });
   });
 
+  it('keeps a locally ended turn marked when it is read back from cache until a page clears it', () => {
+    const stopped = makeMessage('a1', { stream_status: 'interrupted', tool_results_omitted: true });
+    const { result, rerender } = renderInit({
+      fetchedMessages: [{ ...stopped, unconfirmed_terminal: true }],
+    });
+    expect(result.current.messages[0].unconfirmed_terminal).toBe(true);
+
+    rerender({ ...defaults, fetchedMessages: [stopped] });
+    expect(result.current.messages[0].unconfirmed_terminal).toBeUndefined();
+  });
+
   it('persists the highest last_seq for stream-reconnect resumption', () => {
     renderInit({
       fetchedMessages: [makeMessage('a', { last_seq: 3 }), makeMessage('b', { last_seq: 8 })],

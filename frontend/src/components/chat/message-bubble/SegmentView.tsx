@@ -8,6 +8,7 @@ import { PlanCard } from './PlanCard';
 import { NoticeCard } from './NoticeCard';
 import { MessageAttachments } from './MessageAttachments';
 import { UserBubble } from './Message';
+import { LiveToolOutput } from './LiveToolOutput';
 import { getToolComponent } from '@/components/chat/tools/registry';
 import type { MessageSegment } from './segmentBuilder';
 import type { AgentKind } from '@/types/chat.types';
@@ -17,6 +18,7 @@ interface SegmentViewProps {
   segment: MessageSegment;
   chatId?: string;
   agentKind?: AgentKind;
+  liveToolOutput?: { chatId: string; messageId: string };
   isActiveThinking: boolean;
   isActiveText: boolean;
   isLastBotMessage: boolean;
@@ -71,6 +73,7 @@ export const SegmentView = memo(function SegmentView({
   segment,
   chatId,
   agentKind,
+  liveToolOutput,
   isActiveThinking,
   isActiveText,
   isLastBotMessage,
@@ -106,7 +109,11 @@ export const SegmentView = memo(function SegmentView({
       return (
         <div className={styles['tool-segment']}>
           <Suspense fallback={<ToolPlaceholder />}>
-            <Component tool={segment.tool} chatId={chatId} />
+            {liveToolOutput ? (
+              <LiveToolOutput tool={segment.tool} source={liveToolOutput} Card={Component} />
+            ) : (
+              <Component tool={segment.tool} chatId={chatId} />
+            )}
           </Suspense>
         </div>
       );

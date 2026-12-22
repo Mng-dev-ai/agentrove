@@ -17,6 +17,10 @@ interface MessageRendererProps {
   // Set when `events` lack tool results; the full render is fetched before the
   // trace mounts.
   omittedToolResults?: { chatId: string; messageId: string };
+  // Set instead when the turn is unsettled: each tool card loads its own output.
+  liveToolOutput?: { chatId: string; messageId: string };
+  // A running turn whose stream has not attached yet stays flat.
+  awaitingStream?: boolean;
   isStreaming?: boolean;
   isCompleted?: boolean;
   chatId?: string;
@@ -48,6 +52,8 @@ const movesToTrace = (segment: MessageSegment): boolean =>
 export const MessageRenderer = memo(function MessageRenderer({
   events: initialEvents,
   omittedToolResults,
+  liveToolOutput,
+  awaitingStream = false,
   isStreaming = false,
   isCompleted = false,
   chatId,
@@ -118,7 +124,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   // Finished turns: collapsible work trace ends at last tool/thinking/plan, except that a
   // completed turn's final text always stays in the tail; streaming stays flat.
   const { traceSegments, tailSegments } = React.useMemo(() => {
-    if (isStreaming) return { traceSegments: [], tailSegments: segments };
+    if (isStreaming || awaitingStream) return { traceSegments: [], tailSegments: segments };
     let traceEnd = -1;
     let lastText = -1;
     segments.forEach((segment, i) => {
@@ -141,7 +147,7 @@ export const MessageRenderer = memo(function MessageRenderer({
       traceSegments: [...segments.slice(0, tailStart), ...rest.filter(moved)],
       tailSegments: rest.filter((segment, i) => !moved(segment, i)),
     };
-  }, [segments, isStreaming, isCompleted]);
+  }, [segments, isStreaming, awaitingStream, isCompleted]);
   // If a turn is cut off before an answer, the trace is the only visible content —
   // unless its tool results were omitted, where showing it would mean fetching
   // the full render on chat open, or it has steering bubbles, which stay visible.
@@ -169,6 +175,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   const segmentViewProps = {
     chatId,
     agentKind,
+    liveToolOutput,
     isLastBotMessage,
     onSuggestionSelect,
     mentions,

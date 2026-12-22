@@ -47,6 +47,7 @@ function normalizeMessage(msg: Message): Message {
     duration_ms: msg.duration_ms,
     checkpoint_id: msg.checkpoint_id,
     tool_results_omitted: msg.tool_results_omitted,
+    unconfirmed_terminal: msg.unconfirmed_terminal,
   };
 }
 
