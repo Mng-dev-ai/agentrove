@@ -72,7 +72,7 @@ export function ComposerField({
   return (
     <form ref={ref} onSubmit={onSubmit} className={styles.composer}>
       <div {...dragHandlers} className={clsx(styles.field, isDragging && stateClasses.DRAGGING)}>
-        {attachments}
+        <div className={styles.attachments}>{attachments}</div>
         <div className={clsx(styles.row, multiline && styles['row--multiline'])}>
           <div className={styles.leading}>{leading}</div>
           <div ref={textRef} className={styles.text}>

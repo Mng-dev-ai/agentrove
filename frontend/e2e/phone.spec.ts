@@ -199,6 +199,13 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
 }
 
+async function bounds(element: Locator): Promise<{ top: number; bottom: number }> {
+  return element.evaluate((node) => {
+    const { top, bottom } = node.getBoundingClientRect();
+    return { top, bottom };
+  });
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForURL('/login');
@@ -285,7 +292,7 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
   );
 });
 
-test('an MP3 attached in the chat composer plays, fits the phone and can be removed', async ({
+test('MP3s attached in the chat composer play, fit the phone and can be removed', async ({
   page,
 }) => {
   const uploadLimits = page.waitForResponse(`${API_ORIGIN}/api/v1/instance`);
@@ -312,6 +319,29 @@ test('an MP3 attached in the chat composer plays, fits the phone and can be remo
 
   await composer.getByRole('button', { name: 'Remove voice-note.mp3' }).tap();
   await expect(player).toBeHidden();
+
+  await composer.getByRole('button', { name: 'Attach file' }).tap();
+  await dialog.locator('input[type="file"][multiple]').setInputFiles(
+    Array.from({ length: 8 }, (_, index) => ({
+      name: `voice-${index + 1}.mp3`,
+      mimeType: 'audio/mpeg',
+      buffer: SILENT_MP3,
+    })),
+  );
+  await dialog.getByRole('button', { name: 'Upload (8)' }).tap();
+  await expect(player).toHaveCount(8);
+  const send = await bounds(composer.getByRole('button', { name: 'Send message' }));
+  expect(send.top, 'Send top').toBeGreaterThanOrEqual(0);
+  expect(send.bottom, 'Send bottom').toBeLessThanOrEqual(PHONE_HEIGHT);
+
+  const removeLast = composer.getByRole('button', { name: 'Remove voice-8.mp3' });
+  await removeLast.scrollIntoViewIfNeeded();
+  const list = await bounds(composer.locator('[class*="_attachments_"]'));
+  const remove = await bounds(removeLast);
+  expect(remove.top, 'last remove button top').toBeGreaterThanOrEqual(list.top);
+  expect(remove.bottom, 'last remove button bottom').toBeLessThanOrEqual(list.bottom);
+  await removeLast.tap();
+  await expect(player).toHaveCount(7);
 });
 
 test('native keyboard inset slides the shell under a fixed header', async ({ page }) => {
