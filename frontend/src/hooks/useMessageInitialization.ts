@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { detectFileType } from '@/utils/fileTypes';
 import { createInitialMessage } from '@/utils/message';
 import { chatStorage } from '@/utils/storage';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
@@ -21,16 +20,6 @@ interface UseMessageInitializationParams {
 }
 
 function normalizeMessage(msg: Message): Message {
-  const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
-  const processedAttachments = attachments.map((attachment) => {
-    const fileType = detectFileType(
-      attachment.filename || '',
-      attachment.file_type === 'image' ? 'image/jpeg' : undefined,
-    );
-
-    return { ...attachment, file_type: fileType };
-  });
-
   return {
     id: msg.id,
     chat_id: msg.chat_id,
@@ -41,7 +30,7 @@ function normalizeMessage(msg: Message): Message {
     stream_status: msg.stream_status,
     role: msg.role,
     is_bot: msg.role === 'assistant',
-    attachments: processedAttachments,
+    attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
     created_at: msg.created_at,
     model_id: msg.model_id,
     duration_ms: msg.duration_ms,

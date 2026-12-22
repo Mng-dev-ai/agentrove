@@ -1,13 +1,15 @@
-import { memo, useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
+import { memo, use, useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import clsx from 'clsx';
 import { X, Pencil, CornerDownRight, FileText, FileSpreadsheet, Send } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { Textarea } from '@/components/ui/primitives/Textarea/Textarea';
 import { resolveChatClient } from '@/lib/api';
+import { AudioAttachment } from '@/components/ui/attachment-viewer/AudioAttachment';
+import { ChatContext } from '@/contexts/ChatContextDefinition';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useSetChatInputMessage } from '@/hooks/useChatInputMessageContext';
-import { detectFileType } from '@/utils/fileTypes';
+import { detectFileType, isUploadedAudioFile } from '@/utils/fileTypes';
 import { HighlightedText } from '@/components/ui/shared/HighlightedText/HighlightedText';
 import { fetchAttachmentBlob } from '@/utils/file';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
@@ -40,7 +42,7 @@ function UploadingOverlay() {
 
 function LocalFilePreview({ file, uploading }: { file: File; uploading: boolean }) {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | 'xlsx' | 'audio' | 'unknown'>(
+  const [fileType, setFileType] = useState<ReturnType<typeof detectFileType> | 'unknown'>(
     'unknown',
   );
 
@@ -88,7 +90,7 @@ function LocalFilePreview({ file, uploading }: { file: File; uploading: boolean 
     );
   }
 
-  if (fileType === 'pdf' || fileType === 'audio') {
+  if (fileType === 'pdf') {
     return (
       <div className={clsx(styles['file-thumb-icon'], styles['file-thumb-icon--overlay'])}>
         <FileText className={clsx(styles['thumb-icon'], styles['thumb-icon--error'])} />
@@ -149,7 +151,7 @@ function AuthenticatedPreview({ attachment }: { attachment: QueueAttachment }) {
     };
   }, [attachment.file_url, attachment.file_type, chatId]);
 
-  if (attachment.file_type === 'pdf' || attachment.file_type === 'audio') {
+  if (attachment.file_type === 'pdf') {
     return (
       <div className={styles['file-thumb-icon']}>
         <FileText className={clsx(styles['thumb-icon'], styles['thumb-icon--error'])} />
@@ -207,11 +209,47 @@ export const QueueMessageCard = memo(function QueueMessageCard({
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const chat = use(ChatContext);
   const setComposerMessage = useSetChatInputMessage();
   const draft = editContent.trim();
   const isDirty = isEditing && draft !== '' && draft !== message.content;
-  const hasLocalFiles = message.files && message.files.length > 0;
-  const hasServerAttachments = message.attachments && message.attachments.length > 0;
+  const previews = message.attachments?.length
+    ? message.attachments.map((att, idx) => {
+        const key = att.file_url || idx;
+        const isAudio = att.file_type === 'audio';
+        return {
+          isAudio,
+          element: isAudio ? (
+            <AudioAttachment
+              key={key}
+              source={att.file_url}
+              filename={att.filename || 'Attachment'}
+              chatId={chat?.chatId}
+            />
+          ) : (
+            <AuthenticatedPreview key={key} attachment={att} />
+          ),
+        };
+      })
+    : (message.files ?? []).map((file, idx) => {
+        const key = `${file.name}-${file.lastModified}-${idx}`;
+        const isAudio = isUploadedAudioFile(file);
+        return {
+          isAudio,
+          element: isAudio ? (
+            <AudioAttachment
+              key={key}
+              source={file}
+              filename={file.name}
+              isUploading={!message.synced}
+            />
+          ) : (
+            <LocalFilePreview key={key} file={file} uploading={!message.synced} />
+          ),
+        };
+      });
+  const audioPreviews = previews.filter((preview) => preview.isAudio);
+  const thumbPreviews = previews.filter((preview) => !preview.isAudio);
 
   useLayoutEffect(() => {
     if (textareaRef.current) fitHeight(textareaRef.current);
@@ -296,23 +334,8 @@ export const QueueMessageCard = memo(function QueueMessageCard({
       <div className={styles['card-row']}>
         <div className={clsx(styles['card-main'], isEditing && styles['card-main--editing'])}>
           <CornerDownRight className={styles['reply-icon']} />
-          {hasLocalFiles && !hasServerAttachments && (
-            <div className={styles.thumbs}>
-              {message.files!.map((file, idx) => (
-                <LocalFilePreview
-                  key={`${file.name}-${file.lastModified}-${idx}`}
-                  file={file}
-                  uploading={!message.synced}
-                />
-              ))}
-            </div>
-          )}
-          {hasServerAttachments && message.attachments && (
-            <div className={styles.thumbs}>
-              {message.attachments.map((att, idx) => (
-                <AuthenticatedPreview key={att.file_url || idx} attachment={att} />
-              ))}
-            </div>
+          {thumbPreviews.length > 0 && (
+            <div className={styles.thumbs}>{thumbPreviews.map((preview) => preview.element)}</div>
           )}
           {isEditing ? (
             <Textarea
@@ -371,6 +394,9 @@ export const QueueMessageCard = memo(function QueueMessageCard({
           </div>
         )}
       </div>
+      {audioPreviews.length > 0 && (
+        <div className={styles['audio-row']}>{audioPreviews.map((preview) => preview.element)}</div>
+      )}
       {rescued ? (
         <div className={styles['edit-footer']}>
           <span className={styles['rescued-note']}>Original already sent. Edit not saved.</span>

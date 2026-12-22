@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
+  API_ORIGIN,
   CHANNEL_NAME,
   LONG_CHAT_TITLE,
   STATIC_ORIGIN,
@@ -14,6 +15,9 @@ const KEYBOARD_HEIGHT = 336;
 const KEYBOARD_VIEWPORT_HEIGHT = PHONE_HEIGHT - KEYBOARD_HEIGHT;
 
 const problems: string[] = [];
+
+const SILENT_MP3_FRAME = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0xc4]), Buffer.alloc(413)]);
+const SILENT_MP3 = Buffer.concat(Array.from({ length: 80 }, () => SILENT_MP3_FRAME));
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -195,6 +199,13 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(scrollWidth, 'document scrollWidth').toBeLessThanOrEqual(390);
 }
 
+async function bounds(element: Locator): Promise<{ top: number; bottom: number }> {
+  return element.evaluate((node) => {
+    const { top, bottom } = node.getBoundingClientRect();
+    return { top, bottom };
+  });
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForURL('/login');
@@ -279,6 +290,58 @@ test('production bundle at a phone viewport: composer, sidebar drawer and channe
     22,
     'GitHub token input',
   );
+});
+
+test('MP3s attached in the chat composer play, fit the phone and can be removed', async ({
+  page,
+}) => {
+  const uploadLimits = page.waitForResponse(`${API_ORIGIN}/api/v1/instance`);
+  await signIn(page);
+  await uploadLimits;
+  const chatInput = page.getByRole('textbox', { name: 'Message input' });
+  const composer = page.locator('form', { has: chatInput });
+  await composer.getByRole('button', { name: 'Attach file' }).tap();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Upload Files' });
+  await dialog
+    .locator('input[type="file"][multiple]')
+    .setInputFiles({ name: 'voice-note.mp3', mimeType: 'audio/mpeg', buffer: SILENT_MP3 });
+  await expect(dialog.locator('audio')).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole('button', { name: 'Upload (1)' }).tap();
+  await expect(dialog).toBeHidden();
+
+  const player = composer.locator('audio');
+  await expect(player).toBeVisible();
+  await expect
+    .poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration))
+    .toBeCloseTo(2.1, 1);
+  await expect(player).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalOverflow(page);
+
+  await composer.getByRole('button', { name: 'Remove voice-note.mp3' }).tap();
+  await expect(player).toBeHidden();
+
+  await composer.getByRole('button', { name: 'Attach file' }).tap();
+  await dialog.locator('input[type="file"][multiple]').setInputFiles(
+    Array.from({ length: 8 }, (_, index) => ({
+      name: `voice-${index + 1}.mp3`,
+      mimeType: 'audio/mpeg',
+      buffer: SILENT_MP3,
+    })),
+  );
+  await dialog.getByRole('button', { name: 'Upload (8)' }).tap();
+  await expect(player).toHaveCount(8);
+  const send = await bounds(composer.getByRole('button', { name: 'Send message' }));
+  expect(send.top, 'Send top').toBeGreaterThanOrEqual(0);
+  expect(send.bottom, 'Send bottom').toBeLessThanOrEqual(PHONE_HEIGHT);
+
+  const removeLast = composer.getByRole('button', { name: 'Remove voice-8.mp3' });
+  await removeLast.scrollIntoViewIfNeeded();
+  const list = await bounds(composer.locator('[class*="_attachments_"]'));
+  const remove = await bounds(removeLast);
+  expect(remove.top, 'last remove button top').toBeGreaterThanOrEqual(list.top);
+  expect(remove.bottom, 'last remove button bottom').toBeLessThanOrEqual(list.bottom);
+  await removeLast.tap();
+  await expect(player).toHaveCount(7);
 });
 
 test('native keyboard inset slides the shell under a fixed header', async ({ page }) => {

@@ -2,7 +2,13 @@ import { memo } from 'react';
 import { X, Edit } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FileChip, TileImage } from '@/components/ui/attachment-viewer/AttachmentThumbnails';
-import { isUploadedImageFile, isUploadedPdfFile, isUploadedXlsxFile } from '@/utils/fileTypes';
+import { AudioAttachment } from '@/components/ui/attachment-viewer/AudioAttachment';
+import {
+  isUploadedAudioFile,
+  isUploadedImageFile,
+  isUploadedPdfFile,
+  isUploadedXlsxFile,
+} from '@/utils/fileTypes';
 import styles from './FilePreviewList.module.scss';
 
 interface FilePreviewItemProps {
@@ -48,26 +54,26 @@ const FilePreviewItem = memo(function FilePreviewItem({
     );
   }
 
+  const removeButton = (
+    <Button
+      type="button"
+      onClick={onRemove}
+      variant="unstyled"
+      className={styles['chip-remove']}
+      aria-label={`Remove ${file.name}`}
+    >
+      <X className={styles['action-icon']} />
+    </Button>
+  );
+
+  if (isUploadedAudioFile(file)) {
+    return <AudioAttachment source={file} filename={file.name} trailing={removeButton} />;
+  }
+
   const fileType = isUploadedPdfFile(file) ? 'pdf' : isUploadedXlsxFile(file) ? 'xlsx' : null;
   if (!fileType) return null;
 
-  return (
-    <FileChip
-      filename={file.name}
-      fileType={fileType}
-      trailing={
-        <Button
-          type="button"
-          onClick={onRemove}
-          variant="unstyled"
-          className={styles['chip-remove']}
-          aria-label={`Remove ${file.name}`}
-        >
-          <X className={styles['action-icon']} />
-        </Button>
-      }
-    />
-  );
+  return <FileChip filename={file.name} fileType={fileType} trailing={removeButton} />;
 });
 
 interface FilePreviewListProps {

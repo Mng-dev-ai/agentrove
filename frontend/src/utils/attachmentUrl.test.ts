@@ -40,6 +40,13 @@ describe('toDownloadUrl', () => {
     );
   });
 
+  it.each([
+    '/api/v1/attachments/temp/preview?path=temp/u1/audio/x.mp3',
+    'https://host/api/v1/attachments/temp/preview?path=temp/u1/audio/x.mp3',
+  ])('leaves the temp preview URL %s untouched', (url) => {
+    expect(toDownloadUrl(url)).toBe(url);
+  });
+
   it('leaves URLs without a /preview suffix untouched', () => {
     expect(toDownloadUrl('/api/v1/attachments/x/download')).toBe('/api/v1/attachments/x/download');
   });

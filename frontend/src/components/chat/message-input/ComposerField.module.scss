@@ -24,6 +24,12 @@
   }
 }
 
+.attachments {
+  max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.28);
+  overflow-y: auto;
+  transition: max-height var(--keyboard-duration, 0s) var(--keyboard-curve);
+}
+
 // The middle column is the single-row text width in both layouts: the multi-line text
 // spans all three columns, which the spec excludes from sizing the auto columns.
 .row {
