@@ -219,6 +219,13 @@ describe('filterChatAttachmentFiles', () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('5.0 MB limit'));
   });
 
+  it('drops an empty video and says so', () => {
+    const empty = new File([], 'clip.mp4', { type: 'video/mp4' });
+    const limits = { ...DEFAULT_UPLOAD_LIMITS, maxVideoSize: 1024 };
+    expect(filterChatAttachmentFiles([empty], limits)).toEqual([]);
+    expect(toast.error).toHaveBeenCalledWith('File "clip.mp4" is empty');
+  });
+
   it('suppresses toasts when toastOnError is false', () => {
     filterChatAttachmentFiles([upload('a.txt', 'text/plain', 10)], DEFAULT_UPLOAD_LIMITS, {
       toastOnError: false,

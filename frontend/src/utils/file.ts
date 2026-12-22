@@ -222,10 +222,12 @@ export function filterChatAttachmentFiles(
   const unsupportedFiles: File[] = [];
   const oversizedFiles: File[] = [];
   const oversizedVideos: File[] = [];
+  const emptyVideos: File[] = [];
 
   for (const file of files) {
     if (isUploadedVideoFile(file)) {
       if (limits.maxVideoSize === null) unsupportedFiles.push(file);
+      else if (file.size === 0) emptyVideos.push(file);
       else if (file.size > limits.maxVideoSize) oversizedVideos.push(file);
       else validFiles.push(file);
       continue;
@@ -249,6 +251,14 @@ export function filterChatAttachmentFiles(
       toast.error(`File "${unsupportedFiles[0].name}" is not a supported file type`);
     } else {
       toast.error(`${unsupportedFiles.length} files are not a supported file type`);
+    }
+  }
+
+  if (toastOnError && emptyVideos.length > 0) {
+    if (emptyVideos.length === 1) {
+      toast.error(`File "${emptyVideos[0].name}" is empty`);
+    } else {
+      toast.error(`${emptyVideos.length} files are empty`);
     }
   }
 
