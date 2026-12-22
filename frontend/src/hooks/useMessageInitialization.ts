@@ -100,7 +100,12 @@ export function useMessageInitialization({
   const lastMergedKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!fetchedMessages || !chatId || wasAborted) return;
+    if (!fetchedMessages || !chatId) return;
+
+    if (wasAborted) {
+      setMessages((prev) => addFetchedAttachments(prev, fetchedMessages));
+      return;
+    }
 
     if (isLoading || (isStreaming && initializedChatRef.current === chatId)) {
       const fetchedKey = `${chatId}:${fetchedMessages
