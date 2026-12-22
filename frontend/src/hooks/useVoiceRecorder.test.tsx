@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVoiceRecorder } from './useVoiceRecorder';
 
 const trackStop = vi.fn();
-const track = { stop: trackStop, addEventListener: vi.fn() };
+const track = { stop: trackStop, addEventListener: vi.fn(), readyState: 'live' };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
 const getUserMedia = vi.fn();
 const addModule = vi.fn();
@@ -37,7 +37,13 @@ const namedError = (name: string) => Object.assign(new Error(name), { name });
 
 function renderRecorder() {
   const onRecorded = vi.fn<(file: File) => void>();
-  return { onRecorded, ...renderHook(() => useVoiceRecorder(onRecorded)) };
+  const statuses: string[] = [];
+  const hook = renderHook(() => {
+    const recorder = useVoiceRecorder(onRecorded);
+    statuses.push(recorder.state.status);
+    return recorder;
+  });
+  return { onRecorded, statuses, ...hook };
 }
 
 type Recorder = ReturnType<typeof renderRecorder>;
@@ -50,6 +56,7 @@ async function startRecording({ result }: Recorder) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  track.readyState = 'live';
   port = { onmessage: null };
   getUserMedia.mockReset().mockResolvedValue(stream);
   addModule.mockReset().mockResolvedValue(undefined);
@@ -91,6 +98,18 @@ describe('useVoiceRecorder', () => {
     expect(trackStop).toHaveBeenCalledTimes(1);
     expect(contextClose).toHaveBeenCalledTimes(1);
     expect(recorder.result.current.state.status).toBe('idle');
+  });
+
+  it('never shows recording when the track ended before capture started', async () => {
+    track.readyState = 'ended';
+    const recorder = renderRecorder();
+    act(() => recorder.result.current.start());
+    await waitFor(() => expect(contextClose).toHaveBeenCalledTimes(1));
+
+    expect(recorder.result.current.state.status).toBe('idle');
+    expect(recorder.statuses).toContain('requesting');
+    expect(recorder.statuses).not.toContain('recording');
+    expect(recorder.onRecorded).not.toHaveBeenCalled();
   });
 
   it('creates the AudioContext before asking for the microphone and forces no sample rate', async () => {

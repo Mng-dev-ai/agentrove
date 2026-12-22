@@ -115,11 +115,13 @@ export class VoiceRecorder {
     };
     source.connect(worklet);
     worklet.connect(context.destination);
-    stream.getAudioTracks().forEach((track) => track.addEventListener('ended', this.stop));
+    const tracks = stream.getAudioTracks();
+    tracks.forEach((track) => track.addEventListener('ended', this.stop));
     context.addEventListener('statechange', () => {
       if (context.state !== 'running') this.stop();
     });
-    this.callbacks.onProgress(0);
+    if (tracks.some((track) => track.readyState === 'ended')) this.stop();
+    else this.callbacks.onProgress(0);
   }
 
   private stopTracks(): void {
