@@ -464,14 +464,18 @@ export function useStreamCallbacks({
 
       // Finalize cache even off-screen so return within staleTime isn't stuck.
       if (messageId) {
-        const finalizeMessage = (message: Message): Message => ({
-          ...message,
-          active_stream_id: null,
-          stream_status: isCancelled ? 'interrupted' : 'completed',
-          // Prefer complete-event duration so the rollup shows real time without refetch.
-          duration_ms: durationMs ?? message.duration_ms,
-          unconfirmed_terminal: !streamId,
-        });
+        const finalizeMessage = (message: Message): Message => {
+          // Stop finalizes again after its request, when the server may have ended the turn.
+          if (!streamId && message.stream_status !== 'in_progress') return message;
+          return {
+            ...message,
+            active_stream_id: null,
+            stream_status: isCancelled ? 'interrupted' : 'completed',
+            // Prefer complete-event duration so the rollup shows real time without refetch.
+            duration_ms: durationMs ?? message.duration_ms,
+            unconfirmed_terminal: !streamId,
+          };
+        };
         if (targetChatId) {
           updateMessageInCacheForChat(queryClient, targetChatId, messageId, finalizeMessage);
         }
@@ -681,6 +685,8 @@ export function useStreamCallbacks({
 
       const turnMessages = createTurnMessages(chatId, data);
       insertMessagesInCache(queryClient, chatId, turnMessages);
+      // No terminal event follows for the prior turn; the server saved it before the handoff.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
 
       if (!isCurrentChat) return;
 
@@ -762,6 +768,7 @@ export function useStreamCallbacks({
         if (!locallyFinalized) {
           onComplete(messageId, undefined, 'cancelled');
         }
+        void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
       } catch (error) {
         pendingStopRef.current.delete(messageId);
         for (const envelope of takePendingStopEnvelopes(messageId)) {
@@ -770,7 +777,7 @@ export function useStreamCallbacks({
         throw error;
       }
     },
-    [chatId, onComplete, onEnvelope, pendingStopRef],
+    [chatId, onComplete, onEnvelope, pendingStopRef, queryClient],
   );
 
   return {

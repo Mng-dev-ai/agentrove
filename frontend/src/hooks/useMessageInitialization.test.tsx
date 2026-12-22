@@ -59,6 +59,36 @@ describe('useMessageInitialization', () => {
     expect(result.current.messages[0].unconfirmed_terminal).toBeUndefined();
   });
 
+  it.each([{ wasAborted: true }, { isStreaming: true }])(
+    'settles only the locally ended turn from a finished page while %o',
+    (state) => {
+      const local = [
+        makeMessage('a1', { content_text: 'local', stream_status: 'interrupted' }),
+        makeMessage('a2', { content_text: 'local', stream_status: 'interrupted' }),
+        makeMessage('a3', { content_text: 'local' }),
+      ];
+      local[1].unconfirmed_terminal = true;
+      const { result, rerender } = renderInit(
+        { ...state, fetchedMessages: [makeMessage('a2')] },
+        local,
+      );
+      expect(result.current.messages.find(({ id }) => id === 'a2')).toBe(local[1]);
+
+      const server = { content_text: 'server', stream_status: 'interrupted' } as const;
+      rerender({
+        ...defaults,
+        ...state,
+        fetchedMessages: [makeMessage('a1', server), makeMessage('a2', server), makeMessage('a3')],
+      });
+      expect(result.current.messages.map((message) => message.content_text)).toEqual([
+        'local',
+        'server',
+        'local',
+      ]);
+      expect(result.current.messages[1].unconfirmed_terminal).toBeUndefined();
+    },
+  );
+
   it('persists the highest last_seq for stream-reconnect resumption', () => {
     renderInit({
       fetchedMessages: [makeMessage('a', { last_seq: 3 }), makeMessage('b', { last_seq: 8 })],

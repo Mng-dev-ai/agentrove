@@ -8,10 +8,13 @@ import { ChatProvider } from '@/contexts/ChatContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
 import { useChatData } from '@/hooks/useChatData';
+import { queryClient as productionClient } from '@/lib/queryClient';
 import { chatService } from '@/services/chatService';
+import { streamConnection } from '@/services/streamConnection';
 import { useStreamStore } from '@/store/streamStore';
 import { makeMessage } from '@/test/fixtures';
 import type { AssistantStreamEvent, Chat as ChatRecord, Message } from '@/types/chat.types';
+import type { PaginatedMessages } from '@/types/api.types';
 import { Chat } from './Chat';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
 
@@ -27,6 +30,9 @@ vi.mock('./MessageTrail', () => ({ MessageTrail: () => null }));
 vi.mock('./FindInChat', () => ({ FindInChat: () => null }));
 vi.mock('./ChatSelectionActions', () => ({ ChatSelectionActions: () => null }));
 
+// streamService registers its raw-data handler once, when the module loads.
+const deliverRawEnvelope = vi.mocked(streamConnection.configure).mock.calls[0][0].onEnvelopeData;
+
 const turnEvents = (id: string, result?: string): AssistantStreamEvent[] => [
   {
     type: 'tool_completed',
@@ -41,6 +47,12 @@ const turnEvents = (id: string, result?: string): AssistantStreamEvent[] => [
   },
   { type: 'assistant_text', text: `reply ${id}` },
 ];
+
+const pageResponse = (): PaginatedMessages => ({
+  items: [...page].reverse(),
+  next_cursor: null,
+  has_more: false,
+});
 
 const user = (id: string) =>
   makeMessage(id, {
@@ -60,6 +72,7 @@ const turn = (id: string, overrides: Partial<Message> = {}) =>
 
 let queryClient: QueryClient;
 let page: Message[];
+let nextSeq = 1;
 let savedRender: AssistantStreamEvent[];
 
 function Pane() {
@@ -97,6 +110,28 @@ const setActiveTurn = (messageId: string | null) =>
 const awaitAttached = () =>
   waitFor(() => expect(useStreamStore.getState().getStreamByChat('c1')).toBeTruthy());
 
+const deliver = (kind: string, payload: object) =>
+  deliverRawEnvelope(
+    JSON.stringify({
+      chatId: 'c1',
+      messageId: 'a1',
+      streamId: 's1',
+      seq: nextSeq++,
+      kind,
+      payload,
+    }),
+  );
+
+function holdNextPage() {
+  let release: (response: PaginatedMessages) => void = () => {};
+  const held = new Promise<PaginatedMessages>((resolve) => (release = resolve));
+  vi.mocked(chatService.getMessages).mockReturnValueOnce(held);
+  return () => release(pageResponse());
+}
+
+const awaitCachedRender = (id: string) =>
+  waitFor(() => expect(queryClient.getQueryData(queryKeys.messageRender(id))).toBeTruthy());
+
 const rollups = () => screen.queryAllByRole('button', { name: /^Worked/ });
 
 beforeEach(() => {
@@ -117,16 +152,12 @@ beforeEach(() => {
     'fetch',
     vi.fn(async () => new Response('[]')),
   );
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: productionClient.getDefaultOptions() });
   queryClient.setQueryData(queryKeys.chat('c1'), { id: 'c1' } as ChatRecord);
   vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c1' } as ChatRecord);
   vi.spyOn(chatService, 'markChatViewed').mockResolvedValue();
   vi.spyOn(chatService, 'stopStream').mockResolvedValue();
-  vi.spyOn(chatService, 'getMessages').mockImplementation(async () => ({
-    items: [...page].reverse(),
-    next_cursor: null,
-    has_more: false,
-  }));
+  vi.spyOn(chatService, 'getMessages').mockImplementation(async () => pageResponse());
   vi.spyOn(chatService, 'getMessageRender').mockImplementation(async () => ({
     events: savedRender,
   }));
@@ -158,52 +189,83 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(rollups()).toHaveLength(2);
   });
 
-  it('shows the full output after Stop once a page brings the finished turn', async () => {
+  it('shows the final output after Stop when the cancelled event comes before the response', async () => {
     page = [user('u1'), turn('a1')];
-    savedRender = turnEvents('a1', 'partial output');
     setActiveTurn('a1');
-    const view = openChat();
+    openChat();
     await awaitAttached();
+    vi.mocked(chatService.getMessages).mockReturnValue(new Promise(() => {}));
+    vi.mocked(chatService.stopStream).mockImplementation(async () => {
+      savedRender = turnEvents('a1', 'full output');
+      deliver('cancelled', { duration_ms: 1000 });
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(rollups()).toHaveLength(1));
+    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(3));
+    fireEvent.click(rollups()[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
+    expect(await screen.findByText('full output')).toBeTruthy();
+  });
+
+  it('settles from a refetched page when the Stop response comes first', async () => {
+    page = [user('u1'), turn('a1')];
+    savedRender = turnEvents('a1', 'partial output');
+    setActiveTurn('a1');
+    openChat();
+    await awaitAttached();
+    const releasePage = holdNextPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(rollups()).toHaveLength(1));
+    act(() => deliver('cancelled', { duration_ms: 1000 }));
     fireEvent.click(rollups()[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'Load output' }));
     expect(await screen.findByText('partial output')).toBeTruthy();
-    view.unmount();
+    expect(queryClient.getQueryData(queryKeys.messageRender('a1'))).toBeUndefined();
+    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
 
-    setActiveTurn(null);
     page = [user('u1'), turn('a1', { stream_status: 'interrupted' })];
     savedRender = turnEvents('a1', 'full output');
-    openChat();
-    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(rollups()).toHaveLength(1));
-    fireEvent.click(rollups()[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
+    await act(async () => releasePage());
+    await awaitCachedRender('a1');
+    fireEvent.click(screen.getByRole('button', { name: 'Ran: a1' }));
     expect(screen.getByText('full output')).toBeTruthy();
     expect(screen.queryByText('partial output')).toBeNull();
   });
 
-  it('caches no render of a handed-off turn until a page settles it', async () => {
-    page = [user('u1'), turn('a1'), user('u2'), turn('a2')];
+  it('settles the earlier turn of a queue handoff and caches no render before that', async () => {
+    page = [user('u1'), turn('a1')];
     savedRender = turnEvents('a1', 'partial output');
-    setActiveTurn('a2');
+    setActiveTurn('a1');
     openChat();
     await awaitAttached();
+    const releasePage = holdNextPage();
 
-    fireEvent.click(rollups()[0]);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Load output' }))[0]);
+    act(() =>
+      deliver('queue_processing', {
+        queued_message_id: 'q1',
+        user_message_id: 'u2',
+        assistant_message_id: 'a2',
+        checkpoint_id: null,
+        content: 'u2',
+        model_id: 'm',
+        attachments: null,
+        prior_duration_ms: 1000,
+      }),
+    );
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Worked/ }))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load output' }));
     expect(await screen.findByText('partial output')).toBeTruthy();
     expect(queryClient.getQueryData(queryKeys.messageRender('a1'))).toBeUndefined();
+    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
 
     page = [user('u1'), turn('a1', { stream_status: 'completed' }), user('u2'), turn('a2')];
     savedRender = turnEvents('a1', 'full output');
-    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.messages('c1') }));
-    await waitFor(() =>
-      expect(queryClient.getQueryData(queryKeys.messageRender('a1'))).toBeTruthy(),
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
-    expect(await screen.findByText('full output')).toBeTruthy();
+    await act(async () => releasePage());
+    await awaitCachedRender('a1');
+    fireEvent.click(screen.getByRole('button', { name: 'Ran: a1' }));
+    expect(screen.getByText('full output')).toBeTruthy();
     expect(screen.queryByText('partial output')).toBeNull();
   });
 });

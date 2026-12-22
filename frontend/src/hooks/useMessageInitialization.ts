@@ -51,6 +51,23 @@ function normalizeMessage(msg: Message): Message {
   };
 }
 
+function settleLocallyEndedTurns(local: Message[], fetched: Message[]): Message[] {
+  const settledRow = (message: Message) =>
+    message.unconfirmed_terminal
+      ? fetched.find(
+          (update) =>
+            update.id === message.id &&
+            update.stream_status !== 'in_progress' &&
+            !update.unconfirmed_terminal,
+        )
+      : undefined;
+  if (!local.some(settledRow)) return local;
+  return local.map((message) => {
+    const update = settledRow(message);
+    return update ? normalizeMessage(update) : message;
+  });
+}
+
 function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {
   const fetchedById = new Map(fetched.map((message) => [message.id, message]));
   let changed = false;
@@ -168,4 +185,9 @@ export function useMessageInitialization({
     setMessages,
     setInitialPrompt,
   ]);
+
+  // Not gated on wasAborted: a turn ended by Stop settles only from a fetched page.
+  useEffect(() => {
+    setMessages((prev) => settleLocallyEndedTurns(prev, fetchedMessages));
+  }, [fetchedMessages, setMessages]);
 }
