@@ -341,8 +341,14 @@ async def test_queue_message_upload_stores_previewable_file(
     # Codex reads images inline; anything else must also exist in the sandbox
     # because the agent opens it from the workspace.
     if copied_to_sandbox:
-        [(sandbox_id, path, written)] = sandbox_provider.writes
+        [ignore_write, (sandbox_id, path, written)] = sandbox_provider.writes
+        assert ignore_write == (
+            workspace.sandbox_id,
+            ".agentrove-attachments/.gitignore",
+            "*\n",
+        )
         assert sandbox_id == workspace.sandbox_id
+        assert path.startswith(".agentrove-attachments/")
         assert path.endswith(".pdf")
         assert written == content
     else:
@@ -597,7 +603,7 @@ async def put_attachment(
 
 
 def stored_audio(user: User) -> list[Path]:
-    return list(storage_path("temp", str(user.id), "audio").glob("*"))
+    return list(storage_path("temp", str(user.id), "attachments", "audio").glob("*"))
 
 
 async def attachment_rows() -> list[MessageAttachment]:

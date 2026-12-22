@@ -1165,8 +1165,50 @@ async def test_host_attachment_note_points_at_the_workspace_on_disk(
 
     prompt = fake_agent.main_turn_prompts()[-1]
     noted_path = Path(prompt["text"].split("memo.pdf is available at ")[1].split()[0])
-    assert noted_path.parent == Path(workspace.workspace_path).resolve()
+    assert noted_path.parent == (
+        Path(workspace.workspace_path).resolve() / ".agentrove-attachments"
+    )
     assert noted_path.read_bytes() == PDF_BYTES
+
+
+async def test_queued_attachment_notes_follow_the_stored_path(
+    client: httpx.AsyncClient,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    fake_agent: FakeAgentHandle,
+    endpoint_cache: EndpointCache,
+) -> None:
+    headers, workspace = auth_workspace
+    chat = await create_chat(client, headers, workspace, model_id="sonnet")
+    queue = QueueService(endpoint_cache.store)
+    for folder, filename in (("pdfs", "old.pdf"), ("attachments/pdfs", "new.pdf")):
+        await queue.add_message(
+            chat["id"],
+            QueuedMessageBase(
+                content=f"read {filename}", device_ids=frozenset(), model_id="sonnet"
+            ),
+            [
+                {
+                    "file_url": "/api/v1/attachments/temp/preview",
+                    "file_path": f"temp/{workspace.user_id}/{folder}/{filename}",
+                    "file_type": "pdf",
+                    "filename": filename,
+                }
+            ],
+        )
+
+    await run_chat_turn(client, headers, chat["id"], "first")
+    async with asyncio.timeout(10):
+        while len(fake_agent.main_turn_prompts()) < 3:
+            await asyncio.sleep(0.05)
+    await wait_for_latest_assistant(client, headers, chat["id"])
+
+    _, old_prompt, new_prompt = fake_agent.main_turn_prompts()
+    root = Path(workspace.workspace_path).resolve()
+    assert f"old.pdf is available at {root}/old.pdf\n" in old_prompt["text"]
+    assert (
+        f"new.pdf is available at {root}/.agentrove-attachments/new.pdf\n"
+        in new_prompt["text"]
+    )
 
 
 @pytest.mark.parametrize(

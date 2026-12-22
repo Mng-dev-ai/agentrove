@@ -14,10 +14,14 @@ import aiodocker
 import pytest
 from aiodocker.exceptions import DockerError
 from aiodocker.utils import mktar_from_dockerfile
+from fastapi import UploadFile
+from starlette.datastructures import Headers
 
 from app.constants import SANDBOX_GIT_ASKPASS_PATH, SANDBOX_HOME_DIR
 from app.core.config import get_settings
+from app.models.types import AgentKind
 from app.services.exceptions import SandboxException
+from app.services.sandbox import SandboxService
 from app.services.sandbox_providers.base import SandboxProvider
 from app.services.sandbox_providers.docker_provider import (
     DOCKER_SANDBOX_CONTAINER_PREFIX,
@@ -27,6 +31,8 @@ from app.services.sandbox_providers.docker_provider import (
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.sandbox_providers.registry import sandbox_provider_registry
 from app.services.sandbox_providers.types import SandboxProviderType
+from app.services.storage import StorageService
+from app.utils.attachment_paths import sandbox_attachment_path
 
 pytestmark = pytest.mark.anyio
 
@@ -215,6 +221,27 @@ async def test_git_list_files_honors_gitignore(sandbox: Sandbox) -> None:
         ("src", "directory"),
         ("src/a.py", "file"),
     ]
+
+
+async def test_uploaded_attachments_stay_out_of_git_and_survive_clean(
+    sandbox: Sandbox,
+) -> None:
+    await sandbox.run("git init -q")
+    attachment = await StorageService(SandboxService(sandbox.provider)).save_file(
+        UploadFile(
+            io.BytesIO(b"%PDF-1.4 fake"),
+            filename="memo.pdf",
+            headers=Headers({"content-type": "application/pdf"}),
+        ),
+        AgentKind.CODEX,
+        sandbox.sandbox_id,
+        "contract-user",
+    )
+    path = sandbox_attachment_path(attachment["file_path"])
+
+    assert await sandbox.run("git status --porcelain") == ""
+    await sandbox.run("git clean -fd")
+    assert await sandbox.run(f"cat {path}") == "%PDF-1.4 fake"
 
 
 @pytest.mark.parametrize("prefix", ["", "exec env -i "])

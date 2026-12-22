@@ -39,6 +39,7 @@ from app.services.acp.client import AcpClientHandler
 from app.services.exceptions import AgentException
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.registry import sandbox_provider_registry
+from app.utils.attachment_paths import sandbox_attachment_path
 
 ConfigOptions = list[SessionConfigOptionSelect | SessionConfigOptionBoolean] | None
 
@@ -272,7 +273,7 @@ class AcpSession:
             file_path = att.get("file_path")
             if not isinstance(file_path, str) or not file_path:
                 continue
-            sandbox_path = workspace_root + "/" + Path(file_path).name
+            sandbox_path = workspace_root + "/" + sandbox_attachment_path(file_path)
             filename = att.get("filename")
             label = (
                 filename
