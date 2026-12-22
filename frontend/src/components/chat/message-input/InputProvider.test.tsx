@@ -43,7 +43,6 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
   useAuthStore.setState({ isAuthenticated: true });
 });
 
@@ -53,11 +52,14 @@ afterEach(() => {
   useAuthStore.setState({ isAuthenticated: false });
 });
 
-it.each([
-  { text: 'hello', files: 0, chats: 0, resources: 0 },
-  { text: '@re', files: 1, chats: 1, resources: 0 },
-  { text: '/re', files: 0, chats: 0, resources: 1 },
-])('on a phone, typing $text requests only what it lists', async (row) => {
+it.each(
+  [390, 1400].flatMap((width) => [
+    { width, text: 'hello', files: 0, chats: 0, resources: 0 },
+    { width, text: '@re', files: 1, chats: 1, resources: 0 },
+    { width, text: '/re', files: 0, chats: 0, resources: 1 },
+  ]),
+)('at $width px, typing $text requests only what it lists', async (row) => {
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(row.width);
   const getFiles = vi
     .spyOn(sandboxService, 'getSandboxFilesMetadata')
     .mockImplementation(unanswered);

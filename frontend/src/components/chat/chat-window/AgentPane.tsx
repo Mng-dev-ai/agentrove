@@ -11,6 +11,7 @@ import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { PaneSessionPanel } from '@/components/chat/session-panel/PaneSessionPanel';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useLoadsPanelDataAtLaunch } from '@/hooks/useLoadsPanelDataAtLaunch';
 import { closeSplitChatPane } from '@/utils/sideQuestion';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
@@ -27,7 +28,7 @@ export const AgentPane = memo(function AgentPane({ chatId, agentTile }: AgentPan
   const { currentChat, fetchedMessages, hasFetchedMessages, messagesQuery } = useChatData(chatId);
   const isMobile = useIsMobile();
   const launchSettled = useLaunchSettled();
-  const loadsPanelData = launchSettled && !isMobile;
+  const loadsPanelData = useLoadsPanelDataAtLaunch() && launchSettled;
   const { fileStructure } = useSandboxFiles(currentChat, chatId, loadsPanelData);
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),

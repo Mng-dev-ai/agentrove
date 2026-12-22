@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useCallback, useRef, ReactNode } f
 import { useParams, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '@/components/layout/Sidebar/Sidebar';
 import { useLayoutSidebar } from '@/components/layout/Layout/layoutState';
-import { useLaunchSettled } from '@/store/launchGateStore';
+import { useLaunchSettled, useSidebarDataEnabled } from '@/store/launchGateStore';
 import { useUIStore } from '@/store/uiStore';
 import { useChatStore } from '@/store/chatStore';
 import { useCommandMenu } from '@/hooks/useCommandMenu';
@@ -14,6 +14,7 @@ import { ChatSessionOrchestrator } from '@/components/chat/chat-window/ChatSessi
 import { AgentPane } from '@/components/chat/chat-window/AgentPane';
 import { useChatData } from '@/hooks/useChatData';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useLoadsPanelDataAtLaunch } from '@/hooks/useLoadsPanelDataAtLaunch';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChatQuery, markChatViewed } from '@/hooks/queries/useChatQueries';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
@@ -42,6 +43,7 @@ export function ChatPage() {
   const splitChatIds = useUIStore((s) => s.splitChatIds);
   const isMobile = useIsMobile();
   const launchSettled = useLaunchSettled();
+  const loadsPanelData = useLoadsPanelDataAtLaunch() && launchSettled;
   const isWorkspaceLoaded = useUIStore((s) => s.currentWorkspaceChatId === chatId);
 
   const { currentChat, chatError, fetchedMessages, hasFetchedMessages, messagesQuery } =
@@ -162,7 +164,7 @@ export function ChatPage() {
   const { fileStructure, refetchFilesMetadata } = useSandboxFiles(
     currentChat,
     chatId,
-    launchSettled && !isMobile,
+    loadsPanelData,
   );
 
   const worktreeCwd = currentChat?.worktree_cwd ?? undefined;
@@ -190,14 +192,14 @@ export function ChatPage() {
     }
   }, [activeViews, chatId, isWorkspaceLoaded, currentChat?.sandbox_id, refetchFilesMetadata]);
 
-  const workspaces = useWorkspacesList({ enabled: launchSettled });
+  const workspaces = useWorkspacesList({ enabled: useSidebarDataEnabled() });
   // Remote chats resolve personas against their machine's settings list.
   const { data: settings } = useSettingsForChatQuery(chatId, launchSettled);
 
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),
     currentChat?.workspace_id,
-    isMobile ? subThreadDialogOpen : launchSettled,
+    loadsPanelData || subThreadDialogOpen,
   );
 
   useEffect(() => {

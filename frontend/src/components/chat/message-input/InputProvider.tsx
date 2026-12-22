@@ -12,7 +12,7 @@ import { useInputAttachments } from '@/hooks/useInputAttachments';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
 import { useInputSuggestions } from '@/hooks/useInputSuggestions';
 import { useInputSubmit } from '@/hooks/useInputSubmit';
-import { useIsMobile } from '@/hooks/useIsMobile';
+import { useLoadsPanelDataAtLaunch } from '@/hooks/useLoadsPanelDataAtLaunch';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   InputContext,
@@ -98,8 +98,8 @@ export function InputProvider({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [cursorPosition, setCursorPosition] = useState(0);
   const launchSettled = useLaunchSettled();
-  // On a phone the chat page doesn't fetch what these suggestions list; typing the token does
-  const fetchesOnToken = useIsMobile() && !!chatId;
+  // The chat page doesn't fetch what these suggestions list; typing the token does
+  const fetchesOnToken = !useLoadsPanelDataAtLaunch() && !!chatId;
   const mentionNeedsData = fetchesOnToken && parseTokenQuery(message, cursorPosition, '@').isActive;
   const slashNeedsData = fetchesOnToken && parseTokenQuery(message, cursorPosition, '/').isActive;
   useFilesMetadataQuery(chat?.sandbox_id, chat?.worktree_cwd ?? undefined, {

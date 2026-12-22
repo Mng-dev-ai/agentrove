@@ -23,13 +23,13 @@ function toModelMap(models: Model[] | undefined): Map<string, Model> {
   return models ? new Map(models.map((m) => [m.model_id, m])) : EMPTY_MODEL_MAP;
 }
 
-export const useModelsQuery = (options?: MachineQueryOptions) => {
+export const useModelsQuery = (options?: MachineQueryOptions & { skipsLaunchHold?: boolean }) => {
   const machineId = options?.machineId ?? LOCAL_MACHINE_ID;
   const online = useMachineOnline(machineId);
   const launchSettled = useLaunchSettled();
   return useQuery({
     ...modelsQuery(machineId),
-    enabled: (options?.enabled ?? true) && online && launchSettled,
+    enabled: (options?.enabled ?? true) && online && (launchSettled || !!options?.skipsLaunchHold),
   });
 };
 

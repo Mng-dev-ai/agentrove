@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat } from '@/types/chat.types';
 import { ChatPage } from './ChatPage';
 
 const chatData = vi.hoisted(() => ({ currentChat: undefined as Chat | undefined }));
 const viewport = vi.hoisted(() => ({ isMobile: false }));
-const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn() }));
+const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn(), workspaces: vi.fn() }));
 
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/layout/Layout/layoutState', () => ({ useLayoutSidebar: () => {} }));
@@ -36,7 +37,10 @@ vi.mock('@/hooks/useSandboxFiles', () => ({
   },
 }));
 vi.mock('@/hooks/queries/useWorkspaceQueries', () => ({
-  useWorkspacesList: () => [],
+  useWorkspacesList: ({ enabled }: { enabled: boolean }) => {
+    fetches.workspaces(enabled);
+    return [];
+  },
   useWorkspaceResourcesQuery: (_machineId: unknown, _workspaceId: unknown, enabled: boolean) => {
     fetches.resources(enabled);
     return { data: undefined };
@@ -223,17 +227,15 @@ describe('ChatPage opening an archived chat', () => {
   });
 });
 
-describe('ChatPage on a phone', () => {
-  beforeEach(() => {
-    viewport.isMobile = true;
-  });
+describe('ChatPage launch data', () => {
   afterEach(() => {
     viewport.isMobile = false;
+    useLaunchGateStore.setState({ settled: true });
     useUIStore.setState({ subThreadDialogOpen: false });
     useUIStore.getState().resetWorkspace();
   });
 
-  it('fetches the slash commands only while the sub-thread dialog is open', () => {
+  const renderPage = () =>
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={['/chat/recorded']}>
@@ -243,6 +245,20 @@ describe('ChatPage on a phone', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+
+  it.each([true, false])('fetches the sidebar workspaces while held: %s', (sidebarOpen) => {
+    useLaunchGateStore.setState({ settled: false });
+    useUIStore.setState({ sidebarOpen });
+    renderPage();
+    expect(fetches.workspaces).toHaveBeenLastCalledWith(sidebarOpen);
+  });
+
+  it.each([
+    { width: 'phone', isMobile: true },
+    { width: 'desktop', isMobile: false },
+  ])('fetches slash commands on $width only for the sub-thread dialog', ({ isMobile }) => {
+    viewport.isMobile = isMobile;
+    renderPage();
     expect(fetches.resources).toHaveBeenLastCalledWith(false);
 
     act(() => useUIStore.getState().setSubThreadDialogOpen(true));

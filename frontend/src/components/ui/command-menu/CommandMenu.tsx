@@ -34,6 +34,7 @@ export function CommandMenu() {
     trimmedQuery,
     isMobile,
     listItems,
+    isLoadingFiles,
     leafTileIds,
     activeSlot,
     handleOpenChatResult,
@@ -157,6 +158,7 @@ export function CommandMenu() {
             trimmedQuery={trimmedQuery}
             isMobile={isMobile}
             listItems={listItems}
+            isLoadingFiles={isLoadingFiles}
             leafTileIds={leafTileIds}
             activeSlot={activeSlot}
             onOpenChat={handleOpenChatResult}

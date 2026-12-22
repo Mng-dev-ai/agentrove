@@ -27,6 +27,7 @@ interface CommandMenuListProps {
   trimmedQuery: string;
   isMobile: boolean;
   listItems: MenuListItem[];
+  isLoadingFiles: boolean;
   leafTileIds: Set<string>;
   activeSlot: SplitSlot | null;
   onOpenChat: (id: string) => void;
@@ -54,6 +55,7 @@ export function CommandMenuList({
   trimmedQuery,
   isMobile,
   listItems,
+  isLoadingFiles,
   leafTileIds,
   activeSlot,
   onOpenChat,
@@ -273,13 +275,15 @@ export function CommandMenuList({
           {listItems.map(renderMainRow)}
           {listItems.length === 0 && (
             <p className={styles.empty}>
-              {mode === 'chats'
-                ? 'No matching chats'
-                : mode === 'files'
-                  ? 'No matching files'
-                  : mode === 'actions'
-                    ? 'No matching actions'
-                    : 'No results'}
+              {isLoadingFiles && (mode === 'files' || mode === 'all')
+                ? 'Loading files…'
+                : mode === 'chats'
+                  ? 'No matching chats'
+                  : mode === 'files'
+                    ? 'No matching files'
+                    : mode === 'actions'
+                      ? 'No matching actions'
+                      : 'No results'}
             </p>
           )}
         </>

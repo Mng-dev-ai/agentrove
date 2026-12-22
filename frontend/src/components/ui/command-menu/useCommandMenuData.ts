@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useUIStore } from '@/store/uiStore';
 import { useAuthStore } from '@/store/authStore';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useLoadsPanelDataAtLaunch } from '@/hooks/useLoadsPanelDataAtLaunch';
 import { activeSplitSlot } from '@/utils/tileHelpers';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useActiveChat } from '@/hooks/useActiveChat';
@@ -59,8 +60,12 @@ export function useCommandMenuData(mode: MenuMode, query: string) {
   const sandboxId = activeSlot ? (splitChat?.sandbox_id ?? undefined) : primaryCtx.sandboxId;
   const worktreeCwd = activeSlot ? (splitChat?.worktree_cwd ?? undefined) : primaryCtx.worktreeCwd;
 
-  // A phone's chat page only observes this query, so opening the menu is what fetches it.
-  useFilesMetadataQuery(sandboxId, worktreeCwd, { enabled: isMobile && isOpen && !!sandboxId });
+  // The chat page only observes this query, so opening the menu is what fetches it.
+  const fetchesFilesOnOpen = !useLoadsPanelDataAtLaunch();
+  const filesQuery = useFilesMetadataQuery(sandboxId, worktreeCwd, {
+    enabled: fetchesFilesOnOpen && isOpen && !!sandboxId,
+  });
+  const isLoadingFiles = fetchesFilesOnOpen && !isMobile && filesQuery.isLoading;
 
   // Fetch branches whenever the menu is open so we can both render the branches mode and
   // filter the switch-branch command out of the list for chats without a repo. Cache is
@@ -210,6 +215,7 @@ export function useCommandMenuData(mode: MenuMode, query: string) {
     checkoutBranch,
     listItems,
     listLength,
+    isLoadingFiles,
     filteredBranches,
     filteredThemes,
     trimmedQuery,

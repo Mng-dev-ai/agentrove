@@ -6,7 +6,15 @@ import type { Chat } from '@/types/chat.types';
 
 const REMOTE_ID = 'vps';
 
-async function launch({ path = '/chat/A', sidebarOpen = false, remote = false } = {}) {
+async function launch({
+  path = '/chat/A',
+  sidebarOpen = false,
+  remote = false,
+  width = 1400,
+  platform = '',
+} = {}) {
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width);
+  vi.stubEnv('VITE_PLATFORM', platform);
   window.history.replaceState(null, '', path);
   const { useUIStore } = await import('./uiStore');
   useUIStore.setState({ sidebarOpen, lastThread: { kind: 'chat', id: 'A' } });
@@ -30,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   window.history.replaceState(null, '', '/');
 });
 
@@ -39,7 +48,9 @@ describe('launch gate start', () => {
     { launchedAs: { path: '/' }, settled: false },
     { launchedAs: { path: '/inbox' }, settled: true },
     { launchedAs: { remote: true }, settled: true },
-    { launchedAs: { sidebarOpen: true }, settled: true },
+    { launchedAs: { sidebarOpen: true }, settled: false },
+    { launchedAs: { sidebarOpen: true, width: 390 }, settled: true },
+    { launchedAs: { sidebarOpen: true, platform: 'mobile' }, settled: true },
   ])('settled is $settled for $launchedAs', async ({ launchedAs, settled }) => {
     const { isSettled } = await launch(launchedAs);
     expect(isSettled()).toBe(settled);
@@ -81,6 +92,12 @@ describe('launch gate release', () => {
     expect(isSettled()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(isSettled()).toBe(true);
+  });
+
+  it('stays held through other UI changes while the sidebar was open at launch', async () => {
+    const { isSettled, useUIStore } = await launch({ sidebarOpen: true });
+    useUIStore.setState({ currentWorkspaceChatId: 'A' });
+    expect(isSettled()).toBe(false);
   });
 
   it.each(['sidebarOpen', 'commandMenuOpen'])('releases when %s turns true', async (key) => {

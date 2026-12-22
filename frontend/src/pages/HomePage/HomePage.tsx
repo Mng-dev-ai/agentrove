@@ -12,7 +12,7 @@ import { useMachinesChannels } from '@/hooks/queries/useChannelQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
-import { useLaunchSettled } from '@/store/launchGateStore';
+import { useLaunchSettled, useSidebarDataEnabled } from '@/store/launchGateStore';
 import { useNewThreadStore } from '@/store/newThreadStore';
 import { useUIStore } from '@/store/uiStore';
 import { recordedThreadStatus, resolveRootTarget } from './rootTarget';
@@ -25,7 +25,7 @@ export function HomePage() {
   const navigate = useNavigate();
   useCommandMenu();
   const launchSettled = useLaunchSettled();
-  const workspaces = useWorkspacesList({ enabled: launchSettled });
+  const workspaces = useWorkspacesList({ enabled: useSidebarDataEnabled() });
   const lastThread = useUIStore((state) => state.lastThread);
   const { pinnedChats, recentChats, isLoadingChats, isLoadingPinned } = useSidebarChatLists(
     workspaces,

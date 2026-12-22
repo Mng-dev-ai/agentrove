@@ -1,10 +1,12 @@
 import { matchPath } from 'react-router-dom';
 import { create } from 'zustand';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { queryClient } from '@/lib/queryClient';
 import { chatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { isMobileApp } from '@/utils/platform';
 
 const MAX_HOLD_MS = 4000;
 
@@ -28,25 +30,35 @@ export const useLaunchGateStore = create<LaunchGateState>((set, get) => ({
   settled:
     !launchChatId ||
     chatMachineId(launchChatId) !== LOCAL_MACHINE_ID ||
-    useUIStore.getState().sidebarOpen,
+    (useUIStore.getState().sidebarOpen && (isMobileViewport() || isMobileApp())),
   release: () => {
     if (get().settled) return;
-    // Lists enabled after mount refetch only when stale, whatever their refetchOnMount
+    // Lists enabled after mount refetch only when stale, whatever their refetchOnMount; an open
+    // sidebar's lists are active and already fetched
     void queryClient.invalidateQueries({
       queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
+      type: 'inactive',
+      refetchType: 'none',
     });
     set({ settled: true });
   },
 }));
 
 if (!useLaunchGateStore.getState().settled) {
-  const unsubscribe = useUIStore.subscribe(({ sidebarOpen, commandMenuOpen }) => {
-    if (sidebarOpen || commandMenuOpen) useLaunchGateStore.getState().release();
+  const unsubscribe = useUIStore.subscribe((state, previous) => {
+    const opensSidebar = state.sidebarOpen && !previous.sidebarOpen;
+    if (opensSidebar || state.commandMenuOpen) useLaunchGateStore.getState().release();
     if (useLaunchGateStore.getState().settled) unsubscribe();
   });
 }
 
 export const useLaunchSettled = (): boolean => useLaunchGateStore((state) => state.settled);
+
+export const useSidebarDataEnabled = (): boolean => {
+  const launchSettled = useLaunchSettled();
+  const sidebarOpen = useUIStore((state) => state.sidebarOpen);
+  return launchSettled || sidebarOpen;
+};
 
 export function releaseLaunchGateAfter(reads: Promise<unknown>): () => void {
   const { release } = useLaunchGateStore.getState();

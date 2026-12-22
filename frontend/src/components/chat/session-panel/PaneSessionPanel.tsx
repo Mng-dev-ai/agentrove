@@ -3,11 +3,15 @@ import { createPortal } from 'react-dom';
 import { PanelHeader } from '@/components/layout/PaneHeader/PaneHeader';
 import { SessionPanelSlotContext, type Slots } from '@/contexts/SessionPanelSlotContext';
 import { createContextHook } from '@/hooks/createContextHook';
+import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat } from '@/types/chat.types';
 import type { AgentTileId } from '@/types/ui.types';
+import { isMobileApp } from '@/utils/platform';
 import { SessionPanel } from './SessionPanel';
 import styles from './SessionPanel.module.scss';
 
@@ -49,7 +53,13 @@ export function PaneSessionPanelSlot({
 }
 
 function ChatSessionPanel({ chat }: { chat: Chat }) {
-  const workspaces = useWorkspacesList({ machineId: useChatMachineId(chat.id) });
+  const machineId = useChatMachineId(chat.id);
+  const isDesktop = !useIsMobile() && !isMobileApp();
+  // The launch gate holds both elsewhere. The panel's rows read the models, and once those are in
+  // the composer can send, which needs the personas
+  useModelsQuery({ machineId, skipsLaunchHold: isDesktop });
+  useSettingsQuery({ machineId, enabled: isDesktop });
+  const workspaces = useWorkspacesList({ machineId });
   const workspace = workspaces.find((w) => w.id === chat.workspace_id);
   return <SessionPanel chat={chat} workspace={workspace} />;
 }

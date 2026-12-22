@@ -11,7 +11,7 @@ import type { Workspace } from '@/types/workspace.types';
 import { useShowMoreUntilMatch, useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useMachinesChannels } from '@/hooks/queries/useChannelQueries';
 import { useUIStore } from '@/store/uiStore';
-import { useLaunchSettled } from '@/store/launchGateStore';
+import { useSidebarDataEnabled } from '@/store/launchGateStore';
 import { channelActivity, useChannelStore } from '@/store/channelStore';
 import { useModelStore } from '@/store/modelStore';
 import { useMachinesModelMaps } from '@/hooks/queries/useModelQueries';
@@ -129,8 +129,8 @@ export function Sidebar({
   });
 
   const archivedView = filters.show === 'archived';
-  const launchSettled = useLaunchSettled();
-  const chatLists = useSidebarChatLists(workspaces, launchSettled, filters.source, archivedView);
+  const dataEnabled = useSidebarDataEnabled();
+  const chatLists = useSidebarChatLists(workspaces, dataEnabled, filters.source, archivedView);
   const {
     pinnedChats,
     recentChats,
@@ -147,7 +147,7 @@ export function Sidebar({
     machineChannels,
     isLoading: isLoadingChannels,
     load: channelsLoad,
-  } = useMachinesChannels(isAuthenticated && launchSettled);
+  } = useMachinesChannels(isAuthenticated && dataEnabled);
   const listedChannels = useMemo(
     () => (archivedView ? [] : machineChannels),
     [archivedView, machineChannels],
