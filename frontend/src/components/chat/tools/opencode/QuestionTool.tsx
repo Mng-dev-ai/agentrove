@@ -41,10 +41,12 @@ export const QuestionTool = memo(function QuestionTool({ tool }: { tool: ToolAgg
             return (
               <div key={idx} className={styles.item}>
                 <div className={styles.question}>{q.question ?? q.header ?? ''}</div>
-                <div className={styles.answer}>
-                  <span className={styles['answer-label']}>answer: </span>
-                  {answerText}
-                </div>
+                {result && (
+                  <div className={styles.answer}>
+                    <span className={styles['answer-label']}>answer: </span>
+                    {answerText}
+                  </div>
+                )}
               </div>
             );
           })}

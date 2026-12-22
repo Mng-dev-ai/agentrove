@@ -42,8 +42,10 @@ export interface Message {
   attachments: MessageAttachment[];
   created_at: string;
   checkpoint_id: string | null;
-  // History omits completed turns' tool results; fetch the full render on demand.
+  // Fetch the full render on demand.
   tool_results_omitted: boolean;
+  // Client-only: the turn was ended locally, so the server may still be saving its render.
+  unconfirmed_terminal?: boolean;
 }
 
 // Plan events replace the whole list (not append).

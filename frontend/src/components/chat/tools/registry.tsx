@@ -1,12 +1,17 @@
 import { lazy } from 'react';
 import type { ToolComponent } from '@/types/ui.types';
 import type { AgentKind } from '@/types/chat.types';
-type ToolModuleLoader = () => Promise<{ default: ToolComponent }>;
+// inputOnly: the card never shows its tool's result.
+type ToolModuleLoader = (() => Promise<{ default: ToolComponent }>) & { inputOnly?: true };
+type ToolCardComponent = ToolComponent & { inputOnly?: true };
 
-const lazyToolComponents = new Map<string, ToolComponent>();
+const lazyToolComponents = new Map<string, ToolCardComponent>();
 
-const toLazy = (loader: ToolModuleLoader): ToolComponent =>
-  lazy(loader) as unknown as ToolComponent;
+const toLazy = (loader: ToolModuleLoader): ToolCardComponent =>
+  Object.assign(lazy(loader) as unknown as ToolComponent, { inputOnly: loader.inputOnly });
+
+const inputOnly = (loader: ToolModuleLoader): ToolModuleLoader =>
+  Object.assign(loader, { inputOnly: true as const });
 
 const codexShellLoader: ToolModuleLoader = () =>
   import('./codex/ShellTool').then((m) => ({ default: m.ShellTool }));
@@ -46,14 +51,18 @@ const antigravityToolLoaders: Record<string, ToolModuleLoader> = {
 // no x.ai/tool meta, so they arrive under the ACP kind "search".
 const grokToolLoaders: Record<string, ToolModuleLoader> = {
   run_terminal_command: () => import('./grok/BashTool').then((m) => ({ default: m.BashTool })),
-  write: () => import('./grok/WriteTool').then((m) => ({ default: m.WriteTool })),
-  search_replace: () => import('./grok/EditTool').then((m) => ({ default: m.EditTool })),
+  write: inputOnly(() => import('./grok/WriteTool').then((m) => ({ default: m.WriteTool }))),
+  search_replace: inputOnly(() => import('./grok/EditTool').then((m) => ({ default: m.EditTool }))),
   read_file: () => import('./grok/ReadTool').then((m) => ({ default: m.ReadTool })),
   list_dir: () => import('./grok/ListDirTool').then((m) => ({ default: m.ListDirTool })),
   grep: () => import('./grok/GrepTool').then((m) => ({ default: m.GrepTool })),
   web_fetch: () => import('./grok/WebFetchTool').then((m) => ({ default: m.WebFetchTool })),
-  search: () => import('./grok/WebSearchTool').then((m) => ({ default: m.WebSearchTool })),
-  todo_write: () => import('./grok/TodoWriteTool').then((m) => ({ default: m.TodoWriteTool })),
+  search: inputOnly(() =>
+    import('./grok/WebSearchTool').then((m) => ({ default: m.WebSearchTool })),
+  ),
+  todo_write: inputOnly(() =>
+    import('./grok/TodoWriteTool').then((m) => ({ default: m.TodoWriteTool })),
+  ),
 };
 
 // OpenCode uses its raw tool names rather than ACP kinds, since its kinds
@@ -63,14 +72,16 @@ const opencodeToolLoaders: Record<string, ToolModuleLoader> = {
   shell: () => import('./opencode/BashTool').then((m) => ({ default: m.BashTool })),
   bash: () => import('./opencode/BashTool').then((m) => ({ default: m.BashTool })),
   read: () => import('./opencode/ReadTool').then((m) => ({ default: m.ReadTool })),
-  write: () => import('./opencode/WriteTool').then((m) => ({ default: m.WriteTool })),
-  edit: () => import('./opencode/EditTool').then((m) => ({ default: m.EditTool })),
+  write: inputOnly(() => import('./opencode/WriteTool').then((m) => ({ default: m.WriteTool }))),
+  edit: inputOnly(() => import('./opencode/EditTool').then((m) => ({ default: m.EditTool }))),
   grep: () => import('./opencode/GrepTool').then((m) => ({ default: m.GrepTool })),
   glob: () => import('./opencode/GlobTool').then((m) => ({ default: m.GlobTool })),
   webfetch: () => import('./opencode/WebFetchTool').then((m) => ({ default: m.WebFetchTool })),
   subagent: () => import('./opencode/TaskTool').then((m) => ({ default: m.TaskTool })),
   task: () => import('./opencode/TaskTool').then((m) => ({ default: m.TaskTool })),
-  todowrite: () => import('./opencode/TodoWriteTool').then((m) => ({ default: m.TodoWriteTool })),
+  todowrite: inputOnly(() =>
+    import('./opencode/TodoWriteTool').then((m) => ({ default: m.TodoWriteTool })),
+  ),
   skill: () => import('./opencode/SkillTool').then((m) => ({ default: m.SkillTool })),
   question: () => import('./opencode/QuestionTool').then((m) => ({ default: m.QuestionTool })),
 };
@@ -78,33 +89,44 @@ const opencodeToolLoaders: Record<string, ToolModuleLoader> = {
 const toolLoaders: Record<string, ToolModuleLoader> = {
   Agent: () => import('./claude/AgentTool').then((m) => ({ default: m.AgentTool })),
   WebSearch: () => import('./claude/WebSearch').then((m) => ({ default: m.WebSearch })),
-  TodoWrite: () => import('./claude/TodoWrite').then((m) => ({ default: m.TodoWrite })),
-  Write: () => import('./claude/FileOperationTool').then((m) => ({ default: m.WriteTool })),
+  TodoWrite: inputOnly(() => import('./claude/TodoWrite').then((m) => ({ default: m.TodoWrite }))),
+  Write: inputOnly(() =>
+    import('./claude/FileOperationTool').then((m) => ({ default: m.WriteTool })),
+  ),
   Read: () => import('./claude/FileOperationTool').then((m) => ({ default: m.ReadTool })),
-  Edit: () => import('./claude/FileOperationTool').then((m) => ({ default: m.EditTool })),
+  Edit: inputOnly(() =>
+    import('./claude/FileOperationTool').then((m) => ({ default: m.EditTool })),
+  ),
   Bash: () => import('./claude/BashTool').then((m) => ({ default: m.BashTool })),
   Glob: () => import('./claude/GlobTool').then((m) => ({ default: m.GlobTool })),
   Grep: () => import('./claude/GrepTool').then((m) => ({ default: m.GrepTool })),
-  NotebookEdit: () =>
+  NotebookEdit: inputOnly(() =>
     import('./claude/NotebookEditTool').then((m) => ({ default: m.NotebookEditTool })),
+  ),
   WebFetch: () => import('./claude/WebFetchTool').then((m) => ({ default: m.WebFetchTool })),
   LSP: () => import('./claude/LSPTool').then((m) => ({ default: m.LSPTool })),
   AgentOutput: () =>
     import('./claude/AgentOutputTool').then((m) => ({ default: m.AgentOutputTool })),
   BashOutput: () => import('./claude/AgentOutputTool').then((m) => ({ default: m.BashOutputTool })),
-  KillShell: () => import('./claude/KillShellTool').then((m) => ({ default: m.KillShellTool })),
-  EnterPlanMode: () =>
+  KillShell: inputOnly(() =>
+    import('./claude/KillShellTool').then((m) => ({ default: m.KillShellTool })),
+  ),
+  EnterPlanMode: inputOnly(() =>
     import('./claude/PlanModeTool').then((m) => ({ default: m.EnterPlanModeTool })),
-  ExitPlanMode: () =>
+  ),
+  ExitPlanMode: inputOnly(() =>
     import('./claude/PlanModeTool').then((m) => ({ default: m.ExitPlanModeTool })),
+  ),
 
   execute: codexShellLoader,
   search: () => import('./codex/SearchTool').then((m) => ({ default: m.SearchTool })),
   read: () => import('./codex/ReadTool').then((m) => ({ default: m.ReadTool })),
   edit: () => import('./codex/EditTool').then((m) => ({ default: m.EditTool })),
   fetch: () => import('./codex/FetchTool').then((m) => ({ default: m.FetchTool })),
-  delete: () => import('./codex/FileActionTool').then((m) => ({ default: m.DeleteTool })),
-  move: () => import('./codex/FileActionTool').then((m) => ({ default: m.MoveTool })),
+  delete: inputOnly(() =>
+    import('./codex/FileActionTool').then((m) => ({ default: m.DeleteTool })),
+  ),
+  move: inputOnly(() => import('./codex/FileActionTool').then((m) => ({ default: m.MoveTool }))),
 };
 
 const mcpLoader: ToolModuleLoader = () =>
@@ -113,8 +135,9 @@ const webSearchLoader: ToolModuleLoader = () =>
   import('./claude/WebSearch').then((m) => ({ default: m.WebSearch }));
 const agentRoveLoader: ToolModuleLoader = () =>
   import('./agentrove/AgentRoveTool').then((m) => ({ default: m.AgentRoveTool }));
-const renderUiLoader: ToolModuleLoader = () =>
-  import('./agentrove/RenderUiTool').then((m) => ({ default: m.RenderUiTool }));
+const renderUiLoader: ToolModuleLoader = inputOnly(() =>
+  import('./agentrove/RenderUiTool').then((m) => ({ default: m.RenderUiTool })),
+);
 
 const getOrCreateLazy = (key: string, loader: ToolModuleLoader) => {
   const existing = lazyToolComponents.get(key);
@@ -124,7 +147,7 @@ const getOrCreateLazy = (key: string, loader: ToolModuleLoader) => {
   return component;
 };
 
-export const getToolComponent = (toolName: string, agentKind?: AgentKind): ToolComponent => {
+export const getToolComponent = (toolName: string, agentKind?: AgentKind): ToolCardComponent => {
   if (toolName === 'mcp__agentrove__render_ui') {
     return getOrCreateLazy(toolName, renderUiLoader);
   }

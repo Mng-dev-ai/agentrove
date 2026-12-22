@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { assignChatsToMachine } from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
+import { useUIStore } from '@/store/uiStore';
 import type { PaginatedChats } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
@@ -59,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useMachineStore.setState({ machines: [] });
+  useUIStore.setState({ lastThread: null });
 });
 
 describe('evictThread', () => {
@@ -81,6 +83,18 @@ describe('evictThread', () => {
     evictThread(queryClient, { kind: 'chat', id: 'remote-gone' });
 
     expect(ids(queryClient.getQueryData<PaginatedChats>(remotePageKey))).toEqual(['remote-kept']);
+  });
+
+  it.each([
+    { lastThread: { kind: 'chat' as const, id: 'gone' }, left: null },
+    { lastThread: { kind: 'channel' as const, id: 'gone' }, left: 'channel' },
+    { lastThread: { kind: 'chat' as const, id: 'kept' }, left: 'chat' },
+  ])('leaves $left recorded when chat gone goes and $lastThread was', ({ lastThread, left }) => {
+    useUIStore.setState({ lastThread });
+
+    evictThread(queryClient, { kind: 'chat', id: 'gone' });
+
+    expect(useUIStore.getState().lastThread).toEqual(left && lastThread);
   });
 });
 

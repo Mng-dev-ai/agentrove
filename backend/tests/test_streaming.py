@@ -2690,6 +2690,55 @@ async def test_history_omits_tool_results_only_when_requested(
     assert denied.status_code == 404
 
 
+async def test_history_omits_live_tool_results_only_when_requested(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    tool = {"id": "t1", "name": "Read", "title": "Read file", "status": "completed"}
+    completed, live = (
+        Message(
+            chat_id=chat.id,
+            content_text="",
+            content_render={
+                "events": [
+                    {"type": "tool_completed", "tool": {**tool, "result": "contents"}}
+                ]
+            },
+            role=MessageRole.ASSISTANT,
+            model_id=TEST_MODEL_ID,
+            stream_status=status,
+            last_seq=7,
+        )
+        for status in (MessageStreamStatus.COMPLETED, MessageStreamStatus.IN_PROGRESS)
+    )
+    db_session.add_all([completed, live])
+    await db_session.commit()
+
+    async def omitted(params: dict[str, str]) -> set[str]:
+        response = await client.get(
+            f"/api/v1/chat/chats/{chat.id}/messages", params=params, headers=headers
+        )
+        slim = set()
+        for item in response.json()["items"]:
+            assert item["last_seq"] == 7
+            has_result = "result" in item["content_render"]["events"][0]["tool"]
+            assert item["tool_results_omitted"] is not has_result
+            if not has_result:
+                slim.add(item["id"])
+        return slim
+
+    assert await omitted({"omit_live_tool_results": "true"}) == {str(live.id)}
+    assert await omitted(
+        {"omit_tool_results": "true", "omit_live_tool_results": "true"}
+    ) == {str(completed.id), str(live.id)}
+
+
 @pytest.mark.parametrize(
     ("accept_encoding", "content_encoding"), [("gzip", "gzip"), ("identity", None)]
 )
