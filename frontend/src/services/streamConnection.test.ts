@@ -222,4 +222,95 @@ describe('streamConnection', () => {
     expect(sources()).toHaveLength(2);
     expect(sources()[0].closed).toBe(true);
   });
+
+  it('reports no gap on the first open or when attaching a chat reopens the feed', async () => {
+    startStream('c1');
+    await settle();
+    latest().onerror?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+
+    startStream('c2');
+    streamConnection.requestReplay('c2');
+    await settle();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenCalledTimes(2);
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+  });
+
+  const attachChat = async () => {
+    startStream('c2');
+    streamConnection.requestReplay('c2');
+    await settle();
+  };
+
+  it.each([
+    {
+      source: 'an error',
+      interrupt: async () => {
+        latest().onerror?.();
+        await vi.advanceTimersByTimeAsync(1000);
+      },
+    },
+    {
+      source: 'a stall',
+      interrupt: async () => {
+        latest().emit('stall');
+        await settle();
+      },
+    },
+    {
+      source: 'going offline',
+      interrupt: async () => {
+        window.dispatchEvent(new Event('offline'));
+        await attachChat();
+      },
+    },
+    {
+      source: 'resuming a stale feed',
+      interrupt: async () => {
+        latest().stalled = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(100);
+      },
+    },
+    {
+      source: 'a failed connect',
+      interrupt: async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.mocked(apiClient.getValidToken).mockRejectedValueOnce(new Error('network'));
+        await attachChat();
+        await vi.advanceTimersByTimeAsync(1000);
+      },
+    },
+    {
+      source: 'a lost token',
+      interrupt: async () => {
+        vi.mocked(apiClient.getValidToken).mockResolvedValueOnce(null);
+        await attachChat();
+        await vi.advanceTimersByTimeAsync(15000);
+      },
+    },
+  ])('reports a gap after $source, once', async ({ interrupt }) => {
+    const release = streamConnection.retain(apiClient);
+    startStream('c1');
+    await settle();
+    streamConnection.requestReplay('c1');
+    await settle();
+    latest().onopen?.();
+    const opened = latest();
+
+    await interrupt();
+    expect(latest()).not.toBe(opened);
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: true });
+
+    startStream('c3');
+    streamConnection.requestReplay('c3');
+    await settle();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+    release();
+  });
 });
