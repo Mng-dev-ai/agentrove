@@ -709,8 +709,11 @@ describe('channel envelopes', () => {
   });
 });
 
-describe('useChatStreaming failed send', () => {
-  it('restores the sent files ahead of a file attached since', async () => {
+describe('useChatStreaming files attached while a turn is starting', () => {
+  const sent = new File(['a'], 'sent.mp3', { type: 'audio/mpeg' });
+  const added = new File(['b'], 'added.mp3', { type: 'audio/mpeg' });
+
+  function sendThenAttach() {
     let failStart!: (error: Error) => void;
     vi.spyOn(streamService, 'startStream').mockReturnValue(
       new Promise((_, reject) => {
@@ -742,19 +745,36 @@ describe('useChatStreaming failed send', () => {
         ),
       },
     );
-    const sent = new File(['a'], 'sent.mp3', { type: 'audio/mpeg' });
-    const added = new File(['b'], 'added.mp3', { type: 'audio/mpeg' });
     act(() => result.current.setInputFiles([sent]));
     act(
       () =>
-        void result.current.handleMessageSend({ preventDefault: vi.fn() } as unknown as FormEvent),
+        void result.current.handleMessageSend({
+          preventDefault: vi.fn(),
+        } as unknown as FormEvent),
     );
     expect(result.current.isLoading).toBe(true);
     expect(result.current.inputFiles).toEqual([]);
-
     act(() => result.current.setInputFiles((current) => [...current, added]));
+    return { result, failStart };
+  }
+
+  it('restores the sent files ahead of them when the send fails', async () => {
+    const { result, failStart } = sendThenAttach();
     await act(async () => failStart(new Error('start failed')));
 
     expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.mp3', 'added.mp3']);
+  });
+
+  it('keeps them when the turn is stopped', async () => {
+    const stopStream = vi.spyOn(chatService, 'stopStream').mockResolvedValue(undefined);
+    const { result, failStart } = sendThenAttach();
+    await act(async () => {
+      result.current.handleStop();
+      failStart(new Error('aborted'));
+    });
+
+    expect(stopStream).toHaveBeenCalledWith('c1');
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['added.mp3']);
   });
 });

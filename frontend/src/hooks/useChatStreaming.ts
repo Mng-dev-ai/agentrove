@@ -321,7 +321,6 @@ export function useChatStreaming({
           })
           .then(() => setWasAborted(false));
       }
-      clearInput();
       return;
     }
     void stopActiveStreams(currentMessageIdRef.current || undefined);
