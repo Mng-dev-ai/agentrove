@@ -29,7 +29,7 @@ interface GuardianReviewEvent {
 }
 
 const REVIEW_VERDICTS: Record<string, string> = {
-  inProgress: 'reviewing',
+  inProgress: '',
   approved: 'approved',
   denied: 'denied',
   aborted: 'aborted',
