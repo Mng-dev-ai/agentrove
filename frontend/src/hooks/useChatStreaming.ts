@@ -367,7 +367,7 @@ export function useChatStreaming({
       }
       if (!result?.success) {
         setInputMessageWithRef(draftMessage);
-        setInputFiles(draftFiles);
+        setInputFiles((current) => [...draftFiles, ...current]);
         if (chatId) {
           selections.forEach((sel) => useUIStore.getState().addComposerSelection(chatId, sel));
         }
