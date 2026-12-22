@@ -603,7 +603,11 @@ class MessageService(BaseDbService[Message]):
             select(MessageAttachment)
             .join(Message, Message.id == MessageAttachment.message_id)
             .join(Chat, Chat.id == Message.chat_id)
-            .where(Chat.is_visible())
+            .where(
+                Chat.is_visible(),
+                Message.deleted_at.is_(None),
+                Chat.deleted_at.is_(None),
+            )
             .options(selectinload(MessageAttachment.message).selectinload(Message.chat))
             .where(MessageAttachment.id == attachment_id)
         )
