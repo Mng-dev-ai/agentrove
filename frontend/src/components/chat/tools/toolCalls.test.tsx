@@ -101,6 +101,18 @@ describe('tool cards without their result', () => {
     expect(text).toBe('Edited files');
   });
 
+  it('claims no running review on a finished Codex Guardian review', async () => {
+    const review: ToolAggregate = {
+      id: 'g1',
+      name: 'think',
+      title: 'Guardian Review',
+      status: 'completed',
+      input: { review: { status: 'inProgress' }, action: { type: 'command', command: 'ls' } },
+      children: [],
+    };
+    expect(await renderCard(review, 'codex')).toBe('Guardian reviewActionls');
+  });
+
   it('claims no answer on an OpenCode question', async () => {
     const question: ToolAggregate = {
       id: 'q1',

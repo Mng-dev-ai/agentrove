@@ -1,6 +1,7 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import clsx from 'clsx';
 import { Terminal } from 'lucide-react';
+import { LiveToolSourceContext } from '@/contexts/LiveToolSourceContext';
 import type { ToolAggregate } from '@/types/tools.types';
 import { ToolCard } from '../common/ToolCard/ToolCard';
 import toolText from '../common/toolText.module.scss';
@@ -17,6 +18,9 @@ export const ExecuteTool = memo(function ExecuteTool({ tool }: { tool: ToolAggre
   const failed = typeof exitCode === 'number' && exitCode !== 0;
   const displayStatus = tool.status === 'completed' && failed ? 'failed' : tool.status;
   const label = command || 'command';
+  // The agent reports a non-zero exit as completed, so only the result tells the outcome.
+  const isLive = useContext(LiveToolSourceContext) !== null;
+  const outcomeOmitted = isLive && tool.result === undefined;
 
   return (
     <ToolCard
@@ -25,7 +29,7 @@ export const ExecuteTool = memo(function ExecuteTool({ tool }: { tool: ToolAggre
       title={(status) => {
         switch (status) {
           case 'completed':
-            return `Ran: ${label}`;
+            return outcomeOmitted ? `Command: ${label}` : `Ran: ${label}`;
           case 'failed':
             return failed ? `Failed (exit ${exitCode}): ${label}` : `Failed: ${label}`;
           default:

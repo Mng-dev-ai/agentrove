@@ -2,16 +2,27 @@ import { lazy } from 'react';
 import type { ToolComponent } from '@/types/ui.types';
 import type { AgentKind } from '@/types/chat.types';
 // inputOnly: the card never shows its tool's result.
-type ToolModuleLoader = (() => Promise<{ default: ToolComponent }>) & { inputOnly?: true };
-type ToolCardComponent = ToolComponent & { inputOnly?: true };
+// resultOnFailure: a failed call can hold a result beside its error, and the card shows both.
+interface ToolCardMarks {
+  inputOnly?: true;
+  resultOnFailure?: true;
+}
+type ToolModuleLoader = (() => Promise<{ default: ToolComponent }>) & ToolCardMarks;
+type ToolCardComponent = ToolComponent & ToolCardMarks;
 
 const lazyToolComponents = new Map<string, ToolCardComponent>();
 
 const toLazy = (loader: ToolModuleLoader): ToolCardComponent =>
-  Object.assign(lazy(loader) as unknown as ToolComponent, { inputOnly: loader.inputOnly });
+  Object.assign(lazy(loader) as unknown as ToolComponent, {
+    inputOnly: loader.inputOnly,
+    resultOnFailure: loader.resultOnFailure,
+  });
 
 const inputOnly = (loader: ToolModuleLoader): ToolModuleLoader =>
   Object.assign(loader, { inputOnly: true as const });
+
+const resultOnFailure = (loader: ToolModuleLoader): ToolModuleLoader =>
+  Object.assign(loader, { resultOnFailure: true as const });
 
 const codexShellLoader: ToolModuleLoader = () =>
   import('./codex/ShellTool').then((m) => ({ default: m.ShellTool }));
@@ -121,7 +132,7 @@ const toolLoaders: Record<string, ToolModuleLoader> = {
   execute: codexShellLoader,
   search: () => import('./codex/SearchTool').then((m) => ({ default: m.SearchTool })),
   read: () => import('./codex/ReadTool').then((m) => ({ default: m.ReadTool })),
-  edit: () => import('./codex/EditTool').then((m) => ({ default: m.EditTool })),
+  edit: resultOnFailure(() => import('./codex/EditTool').then((m) => ({ default: m.EditTool }))),
   fetch: () => import('./codex/FetchTool').then((m) => ({ default: m.FetchTool })),
   delete: inputOnly(() =>
     import('./codex/FileActionTool').then((m) => ({ default: m.DeleteTool })),
