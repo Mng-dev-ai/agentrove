@@ -30,7 +30,7 @@ import {
   type Chat,
   type Model,
 } from '@/types/chat.types';
-import { isUploadedAudioFile } from '@/utils/fileTypes';
+import { isSendableWithoutText } from '@/utils/fileTypes';
 import { parseTokenQuery } from '@/utils/mentionParser';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
@@ -117,7 +117,7 @@ export function InputProvider({
   const hasContent =
     hasMessage ||
     attachedSelections.length > 0 ||
-    (attachedFiles?.some(isUploadedAudioFile) ?? false);
+    (attachedFiles?.some(isSendableWithoutText) ?? false);
 
   const {
     previewUrls,

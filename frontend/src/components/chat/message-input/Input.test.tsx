@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 
 import { useState, type FormEvent } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Input } from './Input';
 import { isSendDisabled, type InputState } from './InputContext';
 import { ChatProvider } from '@/contexts/ChatContext';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
 import { queueService } from '@/services/queueService';
 import { useAuthStore } from '@/store/authStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+
+const { putBlob } = vi.hoisted(() => ({ putBlob: vi.fn() }));
 
 vi.mock('@/services/queueService', () => ({
   queueService: {
@@ -25,6 +29,15 @@ vi.mock('@/services/settingsService', () => ({
 }));
 vi.mock('@/services/chatService', () => ({
   chatService: { getChat: () => new Promise(() => {}) },
+}));
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  getMachineClient: () => ({
+    post: vi.fn().mockResolvedValue({ upload_id: 'up1.mp4', chunk_size: 1024 }),
+    putBlob,
+    delete: vi.fn().mockResolvedValue(null),
+  }),
 }));
 
 vi.mock('./InputControls', () => ({ ComposerFooter: () => null, ModelControls: () => null }));
@@ -141,6 +154,38 @@ describe('Input send/queue path', () => {
     fireEvent.click(screen.getByLabelText('Send message'));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByText('voice.mp3')).toBeTruthy();
+  });
+
+  it('sends a video without text once it is uploaded', async () => {
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:video', revokeObjectURL: () => {} }),
+    );
+    queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
+      instance_id: 'i1',
+      capabilities: ['video_attachments'],
+      max_video_size: 1024,
+    });
+    let finishUpload = () => {};
+    putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    renderComposer({ isStreaming: true, attachedFiles: [video] });
+    const send = screen.getByLabelText<HTMLButtonElement>('Send message');
+    await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+    expect(send.disabled).toBe(true);
+
+    await act(async () => finishUpload());
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() =>
+      expect(queueService.queueMessage).toHaveBeenCalledWith(
+        'chat-1',
+        'Video message',
+        'claude-x',
+        expect.objectContaining({ files: [video], sendNow: false }),
+      ),
+    );
   });
 
   it('does not submit or queue an empty draft', () => {

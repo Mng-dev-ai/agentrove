@@ -29,7 +29,7 @@ import { channelMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
-import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
+import { isSendableWithoutText, isUploadedVideoFile } from '@/utils/fileTypes';
 import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, Model } from '@/types/chat.types';
@@ -88,7 +88,7 @@ export function ChannelComposer({
   const selections = useUIStore(
     (state) => state.composerSelectionsByChat[channel.anchor_chat_id] ?? NO_SELECTIONS,
   );
-  const canSend = hasDraft || selections.length > 0 || files.some(isUploadedAudioFile);
+  const canSend = hasDraft || selections.length > 0 || files.some(isSendableWithoutText);
 
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
   useDiscardVideosOnUnmount(files);

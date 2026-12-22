@@ -8,8 +8,9 @@ import type { Channel } from '@/types/channel.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { ChannelComposer } from './ChannelComposer';
 
-const { mutateAsync, queueMessage } = vi.hoisted(() => ({
+const { mutateAsync, putBlob, queueMessage } = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
+  putBlob: vi.fn(),
   queueMessage: vi.fn(),
 }));
 
@@ -30,7 +31,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   getMachineClient: () => ({
     post: vi.fn().mockResolvedValue({ upload_id: 'up1.mp4', chunk_size: 1024 }),
-    putBlob: vi.fn().mockResolvedValue({ complete: true }),
+    putBlob,
     delete: vi.fn().mockResolvedValue(null),
   }),
 }));
@@ -147,6 +148,7 @@ describe('ChannelComposer in a busy channel with auto-steer on', () => {
         revokeObjectURL: vi.fn(),
       }),
     );
+    putBlob.mockReset().mockResolvedValue({ complete: true });
     queueMessage.mockReset().mockResolvedValue({ id: 'q1', send_now_failed: false });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -163,5 +165,23 @@ describe('ChannelComposer in a busy channel with auto-steer on', () => {
 
     await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
     expect(queueMessage.mock.calls[0][3]).toBe(sendNow);
+  });
+
+  it('sends a video without text once it is uploaded', async () => {
+    let finishUpload = () => {};
+    putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
+    const textbox = renderComposer('', true);
+    const video = new File(['x'], 'clip.mp4', { type: 'video/mp4' });
+    fireEvent.paste(textbox, { clipboardData: { files: [video] } });
+    const send = await screen.findByRole<HTMLButtonElement>('button', { name: 'Send message' });
+    await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+    expect(send.disabled).toBe(true);
+
+    await act(async () => finishUpload());
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+    expect(queueMessage.mock.calls[0].slice(1)).toEqual(['Video message', [video], false]);
   });
 });
