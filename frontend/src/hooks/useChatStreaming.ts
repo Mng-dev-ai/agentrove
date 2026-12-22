@@ -20,12 +20,13 @@ import { useClipboard } from '@/hooks/useClipboard';
 import { useStreamCallbacks } from '@/hooks/useStreamCallbacks';
 import { useStreamReconnect } from '@/hooks/useStreamReconnect';
 import { chatService } from '@/services/chatService';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { useUIStore } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
 import { discardVideoUpload } from '@/utils/videoUpload';
 
 interface UseChatStreamingParams {
-  chatId: string | undefined;
+  chatId: string;
   currentChat: Chat | undefined;
   fetchedMessages: Message[];
   hasFetchedMessages: boolean;
@@ -107,17 +108,6 @@ export function useChatStreaming({
   const { inputMessage, setInputMessage, inputFiles, setInputFiles, clearInput } = useInputState({
     chatId,
   });
-  const inputMessageRef = useRef(inputMessage);
-  inputMessageRef.current = inputMessage;
-
-  const setInputMessageWithRef = useCallback(
-    (value: SetStateAction<string>) => {
-      const next = typeof value === 'function' ? value(inputMessageRef.current) : value;
-      inputMessageRef.current = next;
-      setInputMessage(next);
-    },
-    [setInputMessage],
-  );
   const { copiedMessageId, handleCopy } = useClipboard({ chatId });
 
   const {
@@ -346,43 +336,28 @@ export function useChatStreaming({
       event.preventDefault();
       // Selection chips live in the UI store; serialize them into the prompt
       // only now so the visible input text stays clean while they're attached.
-      const selections = chatId
-        ? (useUIStore.getState().composerSelectionsByChat[chatId] ?? [])
-        : [];
-      const draftMessage = inputMessageRef.current;
-      const draftFiles = inputFiles;
-      if (chatId) beginTurnStart(chatId);
+      const selections = useUIStore.getState().composerSelectionsByChat[chatId] ?? [];
+      const { getDraft, openReturn, closeReturn } = useDraftStore.getState();
+      const { text, files } = getDraft(chatId);
+      const ticket = openReturn(chatId);
+      beginTurnStart(chatId);
       // Clear optimistically — the send awaits a server round-trip (startStream),
       // and the draft would otherwise linger in the input bar until it resolves.
       clearInput();
-      if (chatId && selections.length > 0) {
+      if (selections.length > 0) {
         useUIStore.getState().clearComposerSelections(chatId);
       }
       let result;
       try {
-        result = await handleMessageSendAction(
-          buildComposerPrompt(selections, draftMessage, draftFiles),
-          draftFiles,
-        );
+        result = await handleMessageSendAction(buildComposerPrompt(selections, text, files), files);
       } finally {
-        if (chatId) endTurnStart(chatId);
+        endTurnStart(chatId);
       }
-      if (!result?.success) {
-        setInputMessageWithRef(draftMessage);
-        setInputFiles((current) => [...draftFiles, ...current]);
-        if (chatId) {
-          selections.forEach((sel) => useUIStore.getState().addComposerSelection(chatId, sel));
-        }
+      if (closeReturn(ticket) && !result?.success) {
+        returnDraft(chatId, { text, files, selections });
       }
     },
-    [
-      chatId,
-      handleMessageSendAction,
-      inputFiles,
-      clearInput,
-      setInputMessageWithRef,
-      setInputFiles,
-    ],
+    [chatId, handleMessageSendAction, clearInput],
   );
 
   return {
@@ -390,7 +365,7 @@ export function useChatStreaming({
     setMessages,
     pendingUserMessageId,
     inputMessage,
-    setInputMessage: setInputMessageWithRef,
+    setInputMessage,
     inputFiles,
     setInputFiles,
     copiedMessageId,

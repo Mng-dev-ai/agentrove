@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { removeMachine } from '@/services/machineActions';
 import { DEFAULT_CHAT_SETTINGS_KEY, useChatSettingsStore } from '@/store/chatSettingsStore';
 import { useDiffCommentsStore, type DiffComment } from '@/store/diffCommentsStore';
 import { useDiffReviewStore } from '@/store/diffReviewStore';
+import { useDraftStore } from '@/store/draftStore';
 import { useElicitationStore } from '@/store/elicitationStore';
 import { forgetChat, forgetChatsForMachine, forgetWorkspace } from '@/store/forgetChat';
 import {
@@ -25,6 +26,7 @@ import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { terminalStorageKey } from '@/utils/terminal';
+import { startVideoUpload, videoUploadState } from '@/utils/videoUpload';
 
 const REMOTE_ID = 'machine-remote';
 const SETTINGS_MAPS = [
@@ -109,6 +111,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('forgetChat', () => {
   it('removes every persisted entry of the chat and leaves other chats alone', () => {
     seedChat('chat-gone');
@@ -164,6 +170,33 @@ describe('forgetChat', () => {
     expect(useUIStore.getState().composerSelectionsByChat).toEqual({
       'chat-kept': [{ kind: 'chat', text: 'kept' }],
     });
+  });
+
+  it("drops the chat's unsent draft and keeps another chat's", () => {
+    const { updateDraft } = useDraftStore.getState();
+    updateDraft('chat-gone', () => ({ text: 'gone', files: [new File([], 'gone.png')] }));
+    updateDraft('chat-kept', () => ({ text: 'kept', files: [] }));
+
+    forgetChat('chat-gone');
+
+    expect(useDraftStore.getState().drafts).toEqual({ 'chat-kept': { text: 'kept', files: [] } });
+  });
+});
+
+describe('forgetChat with videos uploading', () => {
+  it("stops the forgotten draft's upload and keeps another chat's", () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const [gone, kept] = ['gone', 'kept'].map((name) => {
+      const video = new File(['v'], `${name}.mp4`, { type: 'video/mp4' });
+      useDraftStore.getState().updateDraft(`chat-${name}`, () => ({ text: '', files: [video] }));
+      startVideoUpload(video, LOCAL_MACHINE_ID);
+      return video;
+    });
+
+    forgetChat('chat-gone');
+
+    expect(videoUploadState(gone)).toBeUndefined();
+    expect(videoUploadState(kept)).toEqual({ status: 'uploading', progress: 0 });
   });
 });
 

@@ -7,14 +7,18 @@ import { MemoryRouter } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
+import { authService } from '@/services/authService';
 import { chatService } from '@/services/chatService';
 import { streamConnection } from '@/services/streamConnection';
 import { streamService, type ChannelNotice } from '@/services/streamService';
 import { useChannelStore } from '@/store/channelStore';
 import { useChatSettingsStore, type PermissionMode } from '@/store/chatSettingsStore';
+import { useDraftStore } from '@/store/draftStore';
 import { useChannelQueueStore } from '@/store/messageQueueStore';
 import { useStreamStore } from '@/store/streamStore';
+import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import type { ChannelEnvelope } from '@/types/channel.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { Chat, Message, PermissionOption } from '@/types/chat.types';
@@ -24,6 +28,7 @@ import channelEnvelopes from '@/test/channelEnvelopes.json';
 import streamEnvelopes from '@/test/streamEnvelopes.json';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { useChatStreaming } from './useChatStreaming';
+import { useInputState } from './useInputState';
 import { useStreamCallbacks } from './useStreamCallbacks';
 
 const notifyBackground = vi.hoisted(() => vi.fn());
@@ -149,6 +154,8 @@ beforeEach(() => {
   seedCache('c1', [makeMessage('a1')]);
   vi.spyOn(chatService, 'markChatViewed').mockResolvedValue();
   useChatSettingsStore.setState({ permissionModeByChat: {} });
+  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
+  useUIStore.setState({ composerSelectionsByChat: {} });
 });
 
 afterEach(() => {
@@ -735,11 +742,12 @@ describe('channel envelopes', () => {
   });
 });
 
-describe('useChatStreaming files attached while a turn is starting', () => {
+describe('useChatStreaming drafts while a turn is starting', () => {
   const sent = new File(['a'], 'sent.mp3', { type: 'audio/mpeg' });
   const added = new File(['b'], 'added.mp3', { type: 'audio/mpeg' });
+  const chip: ComposerSelection = { kind: 'chat', text: 'quoted' };
 
-  function sendThenAttach() {
+  function sendDraft() {
     let failStart!: (error: Error) => void;
     vi.spyOn(streamService, 'startStream').mockReturnValue(
       new Promise((_, reject) => {
@@ -747,7 +755,7 @@ describe('useChatStreaming files attached while a turn is starting', () => {
       }),
     );
     const fetchedMessages: Message[] = [];
-    const { result } = renderHook(
+    const { result, unmount } = renderHook(
       () =>
         useChatStreaming({
           chatId: 'c1',
@@ -771,7 +779,11 @@ describe('useChatStreaming files attached while a turn is starting', () => {
         ),
       },
     );
-    act(() => result.current.setInputFiles([sent]));
+    act(() => {
+      result.current.setInputMessage('failed');
+      result.current.setInputFiles([sent]);
+      useUIStore.getState().addComposerSelection('c1', chip);
+    });
     act(
       () =>
         void result.current.handleMessageSend({
@@ -779,21 +791,54 @@ describe('useChatStreaming files attached while a turn is starting', () => {
         } as unknown as FormEvent),
     );
     expect(result.current.isLoading).toBe(true);
+    expect(result.current.inputMessage).toBe('');
     expect(result.current.inputFiles).toEqual([]);
-    act(() => result.current.setInputFiles((current) => [...current, added]));
-    return { result, failStart };
+    expect(useUIStore.getState().composerSelectionsByChat.c1).toEqual([]);
+    return { result, unmount, failStart };
   }
 
-  it('restores the sent files ahead of them when the send fails', async () => {
-    const { result, failStart } = sendThenAttach();
+  it('restores a failed send ahead of what was typed and attached meanwhile', async () => {
+    const { result, failStart } = sendDraft();
+    act(() => {
+      result.current.setInputMessage('newer');
+      result.current.setInputFiles([added]);
+    });
     await act(async () => failStart(new Error('start failed')));
 
+    expect(result.current.inputMessage).toBe('failed\n\nnewer');
     expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.mp3', 'added.mp3']);
+    expect(useUIStore.getState().composerSelectionsByChat.c1).toEqual([chip]);
+  });
+
+  it('shows a send that failed after the composer unmounted in its next mount', async () => {
+    const { unmount, failStart } = sendDraft();
+    unmount();
+    const { result } = renderHook(() => useInputState({ chatId: 'c1' }));
+    await act(async () => failStart(new Error('start failed')));
+
+    expect(result.current.inputMessage).toBe('failed');
+    expect(result.current.inputFiles).toEqual([sent]);
+  });
+
+  it('does not restore a send that fails after logout', async () => {
+    vi.spyOn(authService, 'logout').mockResolvedValue();
+    const { failStart } = sendDraft();
+    const { result: logout } = renderHook(() => useLogoutMutation(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(() => logout.current.mutateAsync());
+    await act(async () => failStart(new Error('upload failed')));
+
+    expect(useDraftStore.getState().drafts).toEqual({});
+    expect(useUIStore.getState().composerSelectionsByChat).toEqual({});
   });
 
   it('keeps them when the turn is stopped', async () => {
     const stopStream = vi.spyOn(chatService, 'stopStream').mockResolvedValue(undefined);
-    const { result, failStart } = sendThenAttach();
+    const { result, failStart } = sendDraft();
+    act(() => result.current.setInputFiles([added]));
     await act(async () => {
       result.current.handleStop();
       failStart(new Error('aborted'));

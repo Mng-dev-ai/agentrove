@@ -2,7 +2,7 @@
 
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, type FormEvent, type ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 import type { UserSettings } from '@/types/user.types';
@@ -21,6 +21,7 @@ vi.mock('@/utils/sideQuestion', async (importOriginal) => ({
   startSideQuestion: vi.fn(),
 }));
 
+import { useInputState } from './useInputState';
 import { useInputSubmit } from './useInputSubmit';
 import { useInputContext } from './useInputContext';
 import { InputProvider } from '@/components/chat/message-input/InputProvider';
@@ -29,6 +30,8 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { queryClient as appQueryClient } from '@/lib/queryClient';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
+import { useDraftStore } from '@/store/draftStore';
+import { forgetChat } from '@/store/forgetChat';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { startSideQuestion } from '@/utils/sideQuestion';
@@ -95,14 +98,39 @@ function render(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = {}) {
 
 type SubmitOptions = Parameters<typeof useInputSubmit>[0];
 
-function useSubmitWithFiles(opts: SubmitOptions, initialFiles: File[]) {
-  const [files, setFiles] = useState(initialFiles);
-  const submit = useInputSubmit({ ...opts, attachedFiles: files, onAttach: setFiles });
-  return { files, setFiles, submit };
+function useSubmitWithDraft(opts: SubmitOptions) {
+  const draft = useInputState({ chatId: 'chat-1' });
+  const messageRef = useRef(draft.inputMessage);
+  messageRef.current = draft.inputMessage;
+  const submit = useInputSubmit({
+    ...opts,
+    messageRef,
+    setMessage: draft.setInputMessage,
+    attachedFiles: draft.inputFiles,
+    onAttach: draft.setInputFiles,
+  });
+  return { ...draft, submit };
 }
 
-function renderWithFiles(opts: SubmitOptions, initialFiles: File[]) {
-  return renderHook(() => useSubmitWithFiles(opts, initialFiles), { wrapper });
+function renderWithDraft(opts: SubmitOptions, text: string, files: File[]) {
+  useDraftStore.getState().updateDraft('chat-1', () => ({ text, files }));
+  return renderHook(() => useSubmitWithDraft(opts), { wrapper });
+}
+
+async function queueThatFailsLater() {
+  let failQueue!: (error: Error) => void;
+  queueMessage.mockReturnValue(
+    new Promise((_, reject) => {
+      failQueue = reject;
+    }),
+  );
+  const sent = new File(['a'], 'sent.png', { type: 'image/png' });
+  const { result } = renderWithDraft(makeOptions({ isStreaming: true }), 'failed', [sent]);
+  act(() => result.current.submit.submitOrStop());
+  await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+  expect(result.current.inputMessage).toBe('');
+  expect(result.current.inputFiles).toEqual([]);
+  return { result, failQueue };
 }
 
 function fakeForm() {
@@ -137,6 +165,7 @@ beforeEach(() => {
   queueMessage.mockResolvedValue({ id: 'queued-id', send_now_failed: false, started: false });
   useMessageQueueStore.setState({ queues: new Map() });
   useUIStore.setState({ composerSelectionsByChat: {} });
+  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
   useChatSettingsStore.setState({ worktreeByChat: {}, worktreeBaseBranchByChat: {} });
 });
 
@@ -188,23 +217,34 @@ describe('useInputSubmit — submitOrStop queue path', () => {
     expect(queuedContents()[0]).toMatch(/hello$/);
   });
 
-  it('restores failed sent files ahead of files attached while the queue request ran', async () => {
-    let failQueue!: (error: Error) => void;
-    queueMessage.mockReturnValue(
-      new Promise((_, reject) => {
-        failQueue = reject;
-      }),
-    );
-    const sent = new File(['a'], 'sent.png', { type: 'image/png' });
+  it('restores a failed add ahead of text and files added while the queue request ran', async () => {
     const added = new File(['b'], 'added.png', { type: 'image/png' });
-    const { result } = renderWithFiles(makeOptions({ isStreaming: true }), [sent]);
-    act(() => result.current.submit.submitOrStop());
-    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
-    expect(result.current.files).toEqual([]);
-    act(() => result.current.setFiles((current) => [...current, added]));
+    const { result, failQueue } = await queueThatFailsLater();
+    act(() => {
+      result.current.setInputMessage('newer');
+      result.current.setInputFiles((current) => [...current, added]);
+    });
     await act(async () => failQueue(new Error('queue failed')));
 
-    expect(result.current.files.map((file) => file.name)).toEqual(['sent.png', 'added.png']);
+    expect(result.current.inputMessage).toBe('failed\n\nnewer');
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.png', 'added.png']);
+  });
+
+  it('does not restore a failed add to a chat deleted meanwhile', async () => {
+    const { failQueue } = await queueThatFailsLater();
+    act(() => forgetChat('chat-1'));
+    await act(async () => failQueue(new Error('queue failed')));
+
+    expect(useDraftStore.getState().drafts).toEqual({});
+  });
+
+  it('restores a failed add when only another chat was deleted meanwhile', async () => {
+    const { result, failQueue } = await queueThatFailsLater();
+    act(() => forgetChat('chat-2'));
+    await act(async () => failQueue(new Error('queue failed')));
+
+    expect(result.current.inputMessage).toBe('failed');
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.png']);
   });
 });
 
@@ -367,15 +407,14 @@ describe('useInputSubmit — /btw side question', () => {
     const opts = makeOptions({
       chat: forkableChat,
       chatModel: forkableModel,
-      messageRef: { current: '/btw where is retry?' },
     });
-    const { result } = renderWithFiles(opts, [sent]);
+    const { result } = renderWithDraft(opts, '/btw where is retry?', [sent]);
     act(() => result.current.submit.submitOrStop());
-    act(() => result.current.setFiles((current) => [...current, added]));
+    act(() => result.current.setInputFiles((current) => [...current, added]));
     await act(async () => finishStart());
 
     expect(vi.mocked(startSideQuestion).mock.calls[0][1].attachedFiles).toEqual([sent]);
-    expect(result.current.files.map((file) => file.name)).toEqual(['added.png']);
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['added.png']);
   });
 
   it('takes the files out of the composer at once and puts them back when it fails', async () => {
@@ -389,13 +428,30 @@ describe('useInputSubmit — /btw side question', () => {
     const opts = makeOptions({
       chat: forkableChat,
       chatModel: forkableModel,
-      messageRef: { current: '/btw where is retry?' },
     });
-    const { result } = renderWithFiles(opts, [sent]);
+    const { result } = renderWithDraft(opts, '/btw where is retry?', [sent]);
     act(() => result.current.submit.submitOrStop());
-    expect(result.current.files).toEqual([]);
+    expect(result.current.inputFiles).toEqual([]);
 
     await act(async () => failStart(new Error('offline')));
-    expect(result.current.files).toEqual([sent]);
+    expect(result.current.inputFiles).toEqual([sent]);
+    expect(result.current.inputMessage).toBe('/btw where is retry?');
+  });
+
+  it('does not put the files back in a chat deleted meanwhile', async () => {
+    let failStart!: (error: Error) => void;
+    vi.mocked(startSideQuestion).mockReturnValue(
+      new Promise<void>((_, reject) => {
+        failStart = reject;
+      }),
+    );
+    const sent = new File(['a'], 'clip.mp4', { type: 'video/mp4' });
+    const opts = makeOptions({ chat: forkableChat, chatModel: forkableModel });
+    const { result } = renderWithDraft(opts, '/btw where is retry?', [sent]);
+    act(() => result.current.submit.submitOrStop());
+    act(() => forgetChat('chat-1'));
+    await act(async () => failStart(new Error('offline')));
+
+    expect(useDraftStore.getState().drafts).toEqual({});
   });
 });

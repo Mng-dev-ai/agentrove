@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/queryClient';
 import { ServiceError } from '@/services/base/ServiceError';
 import { chatService } from '@/services/chatService';
 import { DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { beginTurnStart, endTurnStart, turnStartsByChat } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat, Model } from '@/types/chat.types';
@@ -165,6 +166,8 @@ describe('closeSplitChatPane', () => {
     vi.restoreAllMocks();
     queryClient.clear();
     turnStartsByChat.clear();
+    useDraftStore.setState({ drafts: {} });
+    useUIStore.setState({ composerSelectionsByChat: {} });
   });
 
   function showSideChatPane() {
@@ -192,6 +195,19 @@ describe('closeSplitChatPane', () => {
     closeSplitChatPane(sideChat.id);
 
     expect(turnStartsByChat.has(sideChat.id)).toBe(true);
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['file', { text: '', files: [new File([], 'photo.png')], selections: [] }],
+    ['chip', { text: '', files: [], selections: [{ kind: 'chat' as const, text: 'quoted' }] }],
+  ])('does not ask to discard a side chat that holds only a %s', (_label, draft) => {
+    const discard = vi.spyOn(chatService, 'discardUnusedChat').mockResolvedValue();
+    showSideChatPane();
+    returnDraft(sideChat.id, draft);
+
+    closeSplitChatPane(sideChat.id);
+
     expect(discard).not.toHaveBeenCalled();
   });
 

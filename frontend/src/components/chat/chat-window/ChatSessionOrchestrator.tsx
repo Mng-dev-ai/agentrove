@@ -6,6 +6,7 @@ import { ChatInputMessageProvider } from '@/contexts/ChatInputMessageContext';
 import { ChatCopiedMessageProvider } from '@/contexts/ChatCopiedMessageContext';
 import type { ChatSessionState, ChatSessionActions } from '@/contexts/ChatSessionContextDefinition';
 import { useChatStore } from '@/store/chatStore';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import {
   useChatSettingsStore,
   DEFAULT_WORKTREE,
@@ -115,16 +116,7 @@ export function ChatSessionOrchestrator({
     onElicitationDismissed: handleElicitationDismissed,
   });
 
-  const {
-    messages,
-    sendMessage,
-    isLoading,
-    isStreaming,
-    wasAborted,
-    setMessages,
-    setInputMessage,
-    setInputFiles,
-  } = streamingState;
+  const { messages, sendMessage, isLoading, isStreaming, wasAborted, setMessages } = streamingState;
 
   useMessageInitialization({
     fetchedMessages,
@@ -176,14 +168,17 @@ export function ChatSessionOrchestrator({
         clearAttachedFilesForChat: clearFiles,
       } = initialPromptActionsRef.current;
       const userMessage = messages[0];
-      send(effectiveInitialPrompt, cid, userMessage, files).catch((error: unknown) => {
-        logger.error('Failed to send first message', 'ChatSessionOrchestrator', error);
-        setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
-        setInputMessage((current) =>
-          current ? `${effectiveInitialPrompt}\n${current}` : effectiveInitialPrompt,
-        );
-        setInputFiles((current) => [...files, ...current]);
-      });
+      const { openReturn, closeReturn } = useDraftStore.getState();
+      const ticket = openReturn(cid);
+      send(effectiveInitialPrompt, cid, userMessage, files)
+        .then(() => closeReturn(ticket))
+        .catch((error: unknown) => {
+          logger.error('Failed to send first message', 'ChatSessionOrchestrator', error);
+          setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
+          if (closeReturn(ticket)) {
+            returnDraft(cid, { text: effectiveInitialPrompt, files, selections: [] });
+          }
+        });
       setSent(true);
       consumePrompt();
       clearFiles(cid);
@@ -197,8 +192,6 @@ export function ChatSessionOrchestrator({
     messagesQuery.isLoading,
     hasFetchedMessages,
     setMessages,
-    setInputMessage,
-    setInputFiles,
   ]);
 
   const prevChatIdForPromptRef = useRef(chatId);
