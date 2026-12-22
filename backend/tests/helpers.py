@@ -152,6 +152,9 @@ class FakeSandboxProvider(SandboxProvider):
             is_binary=False,
         )
 
+    async def copy_file(self, sandbox_id: str, source: Path, path: str) -> None:
+        await self.write_file(sandbox_id, path, source.read_bytes())
+
     async def read_file(
         self,
         sandbox_id: str,

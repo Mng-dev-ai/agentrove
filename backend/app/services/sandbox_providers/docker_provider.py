@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import io
 import logging
+import os
 import posixpath
 import shlex
 import tarfile
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 DOCKER_SANDBOX_CONTAINER_PREFIX = "agentrove-sandbox-"
 DOCKER_KILL_TIMEOUT = 5
 DOCKER_READ_TIMEOUT = 30
+DOCKER_COPY_CHUNK_SIZE = 1024 * 1024
 DOCKER_READ_STDERR_MAX_BYTES = 64 * 1024
 DOCKER_READ_FILE_MAX_BYTES = 50 * 1024 * 1024
 DOCKER_ACP_MANIFEST_PATH = Path("/opt/acp-providers.env")
@@ -59,6 +61,13 @@ exec 3<"$1" || exit 1
     exit 1
 }
 cat <&3
+"""
+DOCKER_COPY_FILE_SCRIPT = """\
+mkdir -p "$(dirname "$2")" && cat > "$1" &&
+    [ "$(wc -c < "$1")" -eq "$3" ] && mv -f "$1" "$2" || {
+    rm -f "$1"
+    exit 1
+}
 """
 # argv: path, cap. Exit 3 not found, 4 denied, 5 not regular, 6 too large.
 DOCKER_READ_OUTSIDE_SCRIPT = """\
@@ -586,6 +595,46 @@ class LocalDockerProvider(SandboxProvider):
                 )
             tar = self._build_file_tar(Path(normalized_path).name, content_bytes)
             await container.put_archive(parent_dir, tar)
+
+    async def copy_file(self, sandbox_id: str, source: Path, path: str) -> None:
+        async with self._docker_operation("copy file into Docker sandbox"):
+            await self._get_container(sandbox_id)
+            target = self.resolve_workspace_path(path)
+            with source.open("rb") as file:
+                process = await self.spawn_process(
+                    sandbox_id,
+                    [
+                        "sh",
+                        "-c",
+                        DOCKER_COPY_FILE_SCRIPT,
+                        "sh",
+                        f"{target}.{uuid.uuid4().hex}.part",
+                        target,
+                        str(os.fstat(file.fileno()).st_size),
+                    ],
+                    cwd=None,
+                    sandbox_env={},
+                    runtime_env={},
+                    user_id="",
+                    limit=DOCKER_READ_STDERR_MAX_BYTES,
+                    as_agent=False,
+                )
+                assert process.stdin is not None
+                try:
+                    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                        while chunk := await asyncio.to_thread(
+                            file.read, DOCKER_COPY_CHUNK_SIZE
+                        ):
+                            process.stdin.write(chunk)
+                            await process.stdin.drain()
+                    _, stderr = await process.communicate()
+                finally:
+                    if process.returncode is None:
+                        process.kill()
+                        await process.wait()
+            if process.returncode != 0:
+                error = stderr.decode("utf-8", errors="replace").strip()
+                raise SandboxException(f"Cannot copy {path}: {error}")
 
     async def write_temp_file(self, sandbox_id: str, content: str) -> str:
         async with self._docker_operation("write temporary file in Docker sandbox"):

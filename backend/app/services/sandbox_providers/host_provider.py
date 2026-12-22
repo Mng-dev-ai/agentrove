@@ -6,6 +6,7 @@ import logging
 import os
 import pty
 import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -175,6 +176,21 @@ class LocalHostProvider(SandboxProvider):
         resolved.parent.mkdir(parents=True, exist_ok=True)
         payload = content.encode("utf-8") if isinstance(content, str) else content
         await asyncio.to_thread(resolved.write_bytes, payload)
+
+    async def copy_file(self, sandbox_id: str, source: Path, path: str) -> None:
+        await asyncio.to_thread(self._copy_file, source, self._resolve_path(path))
+
+    @staticmethod
+    def _copy_file(source: Path, target: Path) -> None:
+        part = target.with_name(f"{target.name}.{uuid.uuid4().hex}.part")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, part)
+            os.replace(part, target)
+        except OSError as e:
+            with contextlib.suppress(OSError):
+                part.unlink()
+            raise SandboxException(f"Cannot copy {target.name}: {e.strerror}") from e
 
     async def write_temp_file(self, sandbox_id: str, content: str) -> str:
         return await asyncio.to_thread(self._write_temp_file, content.encode("utf-8"))
