@@ -157,30 +157,28 @@ describe('useMessageInitialization', () => {
   it('while streaming, adds an attachment that lands on an earlier reply', () => {
     const user2 = makeMessage('u2', { role: 'user', stream_status: 'completed' });
     const live = makeMessage('a2', { content_text: 'live content' });
-    const { result, rerender } = renderInit(
-      { fetchedMessages: [makeMessage('a1'), user2, makeMessage('a2')], isStreaming: true },
-      [makeMessage('a1', { content_text: 'local reply' }), user2, live],
+    const fetched = [makeMessage('a1'), user2, makeMessage('a2')];
+    const { result, rerender } = renderInit({ fetchedMessages: fetched, isStreaming: true });
+    act(() =>
+      result.current.setMessages([makeMessage('a1', { content_text: 'local reply' }), user2, live]),
     );
-    act(() => result.current.setMessages((prev) => [...prev.slice(0, -1), live]));
+    rerender({ ...defaults, fetchedMessages: [...fetched], isStreaming: true });
 
+    const attached = makeMessage('a1', {
+      attachments: [
+        {
+          id: 'att1',
+          message_id: 'a1',
+          file_url: '/api/v1/attachments/att1/preview',
+          file_type: 'pdf',
+          filename: 'report.pdf',
+          created_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+    });
     rerender({
       ...defaults,
-      fetchedMessages: [
-        makeMessage('a1', {
-          attachments: [
-            {
-              id: 'att1',
-              message_id: 'a1',
-              file_url: '/api/v1/attachments/att1/preview',
-              file_type: 'pdf',
-              filename: 'report.pdf',
-              created_at: '2024-01-01T00:00:00Z',
-            },
-          ],
-        }),
-        user2,
-        makeMessage('a2'),
-      ],
+      fetchedMessages: [attached, ...fetched.slice(1)],
       isStreaming: true,
     });
 
