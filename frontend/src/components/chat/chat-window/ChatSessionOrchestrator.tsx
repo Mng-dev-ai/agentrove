@@ -67,6 +67,7 @@ export function ChatSessionOrchestrator({
     initialPromptSent,
     setInitialPromptSent,
     initialPromptFromRoute,
+    consumeRoutePrompt,
   } = useInitialPrompt();
   const effectiveInitialPrompt = useRouteInitialPrompt ? initialPrompt : null;
   const effectiveInitialPromptFromRoute = useRouteInitialPrompt ? initialPromptFromRoute : null;
@@ -144,6 +145,7 @@ export function ChatSessionOrchestrator({
     chatId,
     attachedFiles,
     setInitialPromptSent,
+    consumeRoutePrompt,
     clearAttachedFilesForChat,
   });
   initialPromptActionsRef.current = {
@@ -151,6 +153,7 @@ export function ChatSessionOrchestrator({
     chatId,
     attachedFiles,
     setInitialPromptSent,
+    consumeRoutePrompt,
     clearAttachedFilesForChat,
   };
 
@@ -169,6 +172,7 @@ export function ChatSessionOrchestrator({
         chatId: cid,
         attachedFiles: files,
         setInitialPromptSent: setSent,
+        consumeRoutePrompt: consumePrompt,
         clearAttachedFilesForChat: clearFiles,
       } = initialPromptActionsRef.current;
       const userMessage = messages[0];
@@ -181,6 +185,7 @@ export function ChatSessionOrchestrator({
         setInputFiles((current) => [...files, ...current]);
       });
       setSent(true);
+      consumePrompt();
       clearFiles(cid);
     }
   }, [

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { useChatData } from '@/hooks/useChatData';
@@ -47,7 +47,7 @@ function Pane() {
   );
 }
 
-it('puts the prompt and files of a rejected first send back in the composer', async () => {
+it('puts a rejected first send back in the composer and does not repeat it on reopening', async () => {
   vi.spyOn(chatService, 'getChat').mockResolvedValue({
     id: 'c1',
     last_model_id: 'sonnet',
@@ -55,7 +55,7 @@ it('puts the prompt and files of a rejected first send back in the composer', as
   vi.spyOn(modelService, 'getModels').mockResolvedValue([
     { model_id: 'sonnet', agent_kind: 'claude', thinking_modes: [] } as unknown as Model,
   ]);
-  vi.spyOn(chatService, 'getMessages').mockResolvedValue({
+  const getMessages = vi.spyOn(chatService, 'getMessages').mockResolvedValue({
     items: [],
     next_cursor: null,
     has_more: false,
@@ -70,15 +70,18 @@ it('puts the prompt and files of a rejected first send back in the composer', as
   const file = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
   useChatStore.getState().setAttachedFilesForChat('c1', [file]);
 
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <MemoryRouter initialEntries={[{ pathname: '/chat/c1', state: { initialPrompt: 'watch' } }]}>
-        <Pane />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  const router = createMemoryRouter([{ path: '*', element: <Pane /> }], {
+    initialEntries: [{ pathname: '/chat/c1', state: { initialPrompt: 'watch' } }],
+  });
+  const openChat = () =>
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  const { unmount } = openChat();
   await waitFor(() => expect(createCompletion).toHaveBeenCalledTimes(1));
   expect(screen.getByText('1 messages, draft:')).toBeTruthy();
 
@@ -87,5 +90,10 @@ it('puts the prompt and files of a rejected first send back in the composer', as
   expect(screen.getByText('0 messages, draft: watch')).toBeTruthy();
   expect(composerFiles).toHaveLength(1);
   expect(composerFiles?.[0]).toBe(file);
+
+  unmount();
+  openChat();
+  await waitFor(() => expect(getMessages).toHaveBeenCalledTimes(2));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(createCompletion).toHaveBeenCalledTimes(1);
 });

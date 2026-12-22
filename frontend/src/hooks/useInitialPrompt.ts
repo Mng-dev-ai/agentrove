@@ -1,8 +1,9 @@
 import { useState, useRef, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 export function useInitialPrompt() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [initialPrompt, setInitialPrompt] = useState<string | null>(null);
   const [initialPromptSent, setInitialPromptSent] = useState(false);
 
@@ -20,11 +21,18 @@ export function useInitialPrompt() {
     }
   }
 
+  const consumeRoutePrompt = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete('initialPrompt');
+    navigate({ ...location, search: params.toString() }, { replace: true, state: null });
+  };
+
   return {
     initialPrompt,
     setInitialPrompt,
     initialPromptSent,
     setInitialPromptSent,
     initialPromptFromRoute,
+    consumeRoutePrompt,
   };
 }
