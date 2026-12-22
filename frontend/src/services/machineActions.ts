@@ -15,6 +15,8 @@ import {
   claimRemovedMachineOrigins,
   recordRemovedMachine,
 } from '@/store/machineOrigin';
+import { useElicitationStore } from '@/store/elicitationStore';
+import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
 import { parsePairingLink } from '@/utils/machineUrl';
 import { isDesktopApp } from '@/utils/platform';
@@ -155,13 +157,17 @@ async function releaseMachineSession(machine: Machine, revoke: boolean): Promise
   } catch {
     revoked = false;
   }
-  dropMachineAccess(machine.id);
-  disposeMachineClient(machine.id);
-  // No status answer can settle a removed machine's running entries.
+  // No status answer can settle a removed machine's running entries. Dropped before the client:
+  // each removal makes the stream feed look up the clients of the chats still attached.
   const { activeStreamMetadata, removeStreamMetadata } = useStreamStore.getState();
   for (const { chatId } of activeStreamMetadata) {
-    if (chatMachineId(chatId) === machine.id) removeStreamMetadata(chatId);
+    if (chatMachineId(chatId) !== machine.id) continue;
+    removeStreamMetadata(chatId);
+    usePermissionStore.getState().clearPermissionRequests(chatId);
+    useElicitationStore.getState().clearElicitationRequests(chatId);
   }
+  dropMachineAccess(machine.id);
+  disposeMachineClient(machine.id);
   return revoked;
 }
 
