@@ -668,24 +668,23 @@ export function useStreamCallbacks({
         clearStreamSession(streamId);
       }
 
-      // The prior turn's complete event is suppressed during a handoff, so stamp
-      // its persisted duration here — otherwise the rollup shows plain "Worked".
-      if (data.priorDurationMs != null) {
-        const applyDuration = (message: Message): Message => ({
-          ...message,
-          duration_ms: data.priorDurationMs,
-        });
-        updateMessageInCacheForChat(queryClient, chatId, data.priorMessageId, applyDuration);
-        if (isCurrentChat) {
-          setMessages((prev) =>
-            prev.map((msg) => (msg.id === data.priorMessageId ? applyDuration(msg) : msg)),
-          );
-        }
+      // The prior turn's terminal event is suppressed during a handoff, so settle it here.
+      // The payload doesn't say if Send Now cut it off; a fetched page corrects the status.
+      const settlePriorTurn = (message: Message): Message => ({
+        ...message,
+        stream_status:
+          message.stream_status === 'in_progress' ? 'completed' : message.stream_status,
+        duration_ms: data.priorDurationMs ?? message.duration_ms,
+      });
+      updateMessageInCacheForChat(queryClient, chatId, data.priorMessageId, settlePriorTurn);
+      if (isCurrentChat) {
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === data.priorMessageId ? settlePriorTurn(msg) : msg)),
+        );
       }
 
       const turnMessages = createTurnMessages(chatId, data);
       insertMessagesInCache(queryClient, chatId, turnMessages);
-      // No terminal event follows for the prior turn; the server saved it before the handoff.
       void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
 
       if (!isCurrentChat) return;

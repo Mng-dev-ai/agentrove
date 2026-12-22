@@ -12,9 +12,10 @@ import { queryClient as productionClient } from '@/lib/queryClient';
 import { chatService } from '@/services/chatService';
 import { streamConnection } from '@/services/streamConnection';
 import { useStreamStore } from '@/store/streamStore';
-import { makeMessage } from '@/test/fixtures';
+import { makeMessage, readMessagePages } from '@/test/fixtures';
 import type { AssistantStreamEvent, Chat as ChatRecord, Message } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
+import type { StreamEnvelope } from '@/types/stream.types';
 import { Chat } from './Chat';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
 
@@ -110,17 +111,23 @@ const setActiveTurn = (messageId: string | null) =>
 const awaitAttached = () =>
   waitFor(() => expect(useStreamStore.getState().getStreamByChat('c1')).toBeTruthy());
 
-const deliver = (kind: string, payload: object) =>
-  deliverRawEnvelope(
-    JSON.stringify({
-      chatId: 'c1',
-      messageId: 'a1',
-      streamId: 's1',
-      seq: nextSeq++,
-      kind,
-      payload,
-    }),
-  );
+const deliver = (
+  kind: string,
+  payload: object,
+  ids: Pick<StreamEnvelope, 'messageId' | 'streamId'> = { messageId: 'a1', streamId: 's1' },
+) => deliverRawEnvelope(JSON.stringify({ chatId: 'c1', ...ids, seq: nextSeq++, kind, payload }));
+
+const deliverHandoff = (priorDurationMs: number | null) =>
+  deliver('queue_processing', {
+    queued_message_id: 'q1',
+    user_message_id: 'u2',
+    assistant_message_id: 'a2',
+    checkpoint_id: null,
+    content: 'u2',
+    model_id: 'm',
+    attachments: null,
+    prior_duration_ms: priorDurationMs,
+  });
 
 function holdNextPage() {
   let release: (response: PaginatedMessages) => void = () => {};
@@ -234,38 +241,47 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(screen.queryByText('partial output')).toBeNull();
   });
 
-  it('settles the earlier turn of a queue handoff and caches no render before that', async () => {
-    page = [user('u1'), turn('a1')];
-    savedRender = turnEvents('a1', 'partial output');
-    setActiveTurn('a1');
-    openChat();
-    await awaitAttached();
-    const releasePage = holdNextPage();
+  it.each([1000, null])(
+    'settles the earlier turn at a queue handoff with a prior duration of %s, before any page',
+    async (priorDurationMs) => {
+      page = [user('u1'), turn('a1')];
+      savedRender = turnEvents('a1', 'full output');
+      setActiveTurn('a1');
+      openChat();
+      await awaitAttached();
+      holdNextPage();
 
-    act(() =>
-      deliver('queue_processing', {
-        queued_message_id: 'q1',
-        user_message_id: 'u2',
-        assistant_message_id: 'a2',
-        checkpoint_id: null,
-        content: 'u2',
-        model_id: 'm',
-        attachments: null,
-        prior_duration_ms: 1000,
+      act(() => deliverHandoff(priorDurationMs));
+      await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
+      fireEvent.click(rollups()[0]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
+      expect(await screen.findByText('full output')).toBeTruthy();
+    },
+  );
+
+  it('keeps the earlier turn settled when a handoff and the follow-up stream off screen', async () => {
+    page = [user('u1'), turn('a1')];
+    savedRender = turnEvents('a1', 'full output');
+    setActiveTurn('a1');
+    const view = openChat();
+    await awaitAttached();
+    view.unmount();
+
+    deliverHandoff(1000);
+    deliver('assistant_text', { text: 'follow-up' }, { messageId: 'a2', streamId: 's2' });
+    await waitFor(() =>
+      expect(readMessagePages(queryClient, 'c1')?.[0][0]).toMatchObject({
+        id: 'a2',
+        content_text: 'follow-up',
       }),
     );
-    fireEvent.click((await screen.findAllByRole('button', { name: /^Worked/ }))[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load output' }));
-    expect(await screen.findByText('partial output')).toBeTruthy();
-    expect(queryClient.getQueryData(queryKeys.messageRender('a1'))).toBeUndefined();
-    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
 
-    page = [user('u1'), turn('a1', { stream_status: 'completed' }), user('u2'), turn('a2')];
-    savedRender = turnEvents('a1', 'full output');
-    await act(async () => releasePage());
-    await awaitCachedRender('a1');
-    fireEvent.click(screen.getByRole('button', { name: 'Ran: a1' }));
-    expect(screen.getByText('full output')).toBeTruthy();
-    expect(screen.queryByText('partial output')).toBeNull();
+    setActiveTurn('a2');
+    openChat();
+    expect(await screen.findByText('follow-up')).toBeTruthy();
+    fireEvent.click(rollups()[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
+    expect(await screen.findByText('full output')).toBeTruthy();
+    expect(chatService.getMessages).toHaveBeenCalledTimes(1);
   });
 });
