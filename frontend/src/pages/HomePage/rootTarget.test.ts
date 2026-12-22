@@ -23,19 +23,19 @@ describe('resolveRootTarget', () => {
         channels,
         isLoadingThreads: true,
       }),
-    ).toEqual({ kind: 'thread', path: '/chat/sub-thread' });
+    ).toEqual({ kind: 'thread', path: '/chat/sub-thread', restored: true });
   });
 
-  it('waits while the recorded thread is being checked', () => {
+  it('opens the recorded thread before its detail answers', () => {
     expect(
       resolveRootTarget({
         lastThread: { kind: 'channel', id: 'c' },
-        lastThreadStatus: 'pending',
+        lastThreadStatus: recordedThreadStatus(undefined),
         chats,
         channels,
-        isLoadingThreads: false,
+        isLoadingThreads: true,
       }),
-    ).toEqual({ kind: 'loading' });
+    ).toEqual({ kind: 'thread', path: '/channels/c', restored: true });
   });
 
   it('falls back to the newest other thread when the recorded one is gone', () => {
@@ -86,7 +86,7 @@ describe('resolveRootTarget', () => {
           channels,
           isLoadingThreads: false,
         }),
-      ).toEqual({ kind: 'thread', path: '/chat/remote-chat' });
+      ).toEqual({ kind: 'thread', path: '/chat/remote-chat', restored: true });
     }
   });
 

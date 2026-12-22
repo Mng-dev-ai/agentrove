@@ -25,6 +25,7 @@ GZIP_MINIMUM_SIZE = 1000
 GZIP_COMPRESS_LEVEL = 6
 GZIP_THREAD_MINIMUM_SIZE = 1_048_576
 COMPRESSIBLE_CONTENT_TYPES = ("application/json", "text/")
+MEDIA_PATH_PREFIX = f"{settings.API_V1_STR}/media/"
 
 
 def accepts_gzip(headers: Headers) -> bool:
@@ -76,8 +77,9 @@ class RequestIdMiddleware:
 
 
 class _SecurityHeadersSend:
-    def __init__(self, send: Send) -> None:
+    def __init__(self, send: Send, scope: Scope) -> None:
         self.send = send
+        self.scope = scope
 
     async def __call__(self, message: Message) -> None:
         if message["type"] == "http.response.start":
@@ -85,7 +87,11 @@ class _SecurityHeadersSend:
             headers["X-Content-Type-Options"] = settings.CONTENT_TYPE_OPTIONS
             headers["X-Frame-Options"] = settings.FRAME_OPTIONS
             headers["X-XSS-Protection"] = settings.XSS_PROTECTION
-            headers["Referrer-Policy"] = settings.REFERRER_POLICY
+            headers["Referrer-Policy"] = (
+                "no-referrer"
+                if self.scope["path"].startswith(MEDIA_PATH_PREFIX)
+                else settings.REFERRER_POLICY
+            )
             headers["Permissions-Policy"] = settings.PERMISSIONS_POLICY
 
             if settings.ENVIRONMENT == "production":
@@ -107,7 +113,7 @@ class SecurityHeadersMiddleware:
         if scope["type"] != "http" or not settings.ENABLE_SECURITY_HEADERS:
             await self.app(scope, receive, send)
             return
-        await self.app(scope, receive, _SecurityHeadersSend(send))
+        await self.app(scope, receive, _SecurityHeadersSend(send, scope))
 
 
 class _TextGZipResponder(GZipResponder):

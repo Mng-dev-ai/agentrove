@@ -14,6 +14,7 @@ import type { UserSettings, UserSettingsUpdate } from '@/types/user.types';
 import { SecretInput } from '@/components/settings/inputs/SecretInput/SecretInput';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { useMachineCapability } from '@/hooks/queries/useMachineQueries';
+import { BUILD_STAMP } from '@/config/buildInfo';
 import styles from './GeneralSettingsTab.module.scss';
 
 const AUTO_ARCHIVE_IDLE_DAYS = [7, 14, 30, 90];
@@ -169,6 +170,8 @@ export function GeneralSettingsTab({ fields, onDeleteAllChats }: GeneralSettings
           </Button>
         </SettingRow>
       </SectionCard>
+
+      <p className={styles['build-stamp']}>{BUILD_STAMP}</p>
     </div>
   );
 }

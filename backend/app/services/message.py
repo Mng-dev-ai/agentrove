@@ -114,19 +114,28 @@ class MessageService(BaseDbService[Message]):
             return message
 
     async def create_attachment(
-        self, message_id: UUID, attachment_data: MessageAttachmentDict
+        self,
+        message_id: UUID,
+        attachment_data: MessageAttachmentDict,
+        attachment_id: UUID | None = None,
     ) -> MessageAttachment:
         async with self.session_factory() as db:
-            attachment = await self._add_attachment(db, message_id, attachment_data)
+            attachment = await self._add_attachment(
+                db, message_id, attachment_data, attachment_id
+            )
             await db.commit()
             await db.refresh(attachment)
             return attachment
 
     @staticmethod
     async def _add_attachment(
-        db: AsyncSession, message_id: UUID, attachment_data: MessageAttachmentDict
+        db: AsyncSession,
+        message_id: UUID,
+        attachment_data: MessageAttachmentDict,
+        attachment_id: UUID | None = None,
     ) -> MessageAttachment:
         attachment = MessageAttachment(
+            id=attachment_id or uuid4(),
             message_id=message_id,
             file_url=attachment_data["file_url"],
             file_path=attachment_data.get("file_path"),
@@ -137,6 +146,13 @@ class MessageService(BaseDbService[Message]):
         await db.flush()
         attachment.file_url = AttachmentURL.build_preview_url(attachment.id)
         return attachment
+
+    async def find_attachment(self, attachment_id: UUID) -> MessageAttachment | None:
+        async with self.session_factory() as db:
+            attachment = await db.scalar(
+                select(MessageAttachment).where(MessageAttachment.id == attachment_id)
+            )
+            return cast(MessageAttachment | None, attachment)
 
     async def get_message(self, message_id: UUID) -> Message | None:
         async with self.session_factory() as db:
@@ -376,6 +392,7 @@ class MessageService(BaseDbService[Message]):
         limit: int = 20,
         *,
         omit_tool_results: bool = False,
+        omit_live_tool_results: bool = False,
     ) -> CursorPaginatedResponse[MessageSchema]:
         # (created_at, id) tiebreak matters — user + empty-assistant pairs
         # created in the same tick share a timestamp.
@@ -428,11 +445,12 @@ class MessageService(BaseDbService[Message]):
                     continue
                 message.checkpoint_id = checkpoint_id
                 item = MessageSchema.model_validate(message)
-                if (
-                    omit_tool_results
-                    and message.role == MessageRole.ASSISTANT
-                    and message.stream_status != MessageStreamStatus.IN_PROGRESS
-                ):
+                omit_results = (
+                    omit_live_tool_results
+                    if message.stream_status == MessageStreamStatus.IN_PROGRESS
+                    else omit_tool_results
+                )
+                if omit_results and message.role == MessageRole.ASSISTANT:
                     item = self._omit_tool_results(item)
                 items.append(item)
 
@@ -450,8 +468,7 @@ class MessageService(BaseDbService[Message]):
     @staticmethod
     def _omit_tool_results(item: MessageSchema) -> MessageSchema:
         # Tool results dominate history size and render only inside the expanded
-        # trace, so they're fetched per message on demand. Live turns keep them:
-        # their snapshot seeds the stream buffer on reconnect.
+        # trace, so they're fetched per message on demand.
         events = item.content_render.get("events", [])
         if not any(
             key in (event.get("tool") or {})
@@ -603,7 +620,11 @@ class MessageService(BaseDbService[Message]):
             select(MessageAttachment)
             .join(Message, Message.id == MessageAttachment.message_id)
             .join(Chat, Chat.id == Message.chat_id)
-            .where(Chat.is_visible())
+            .where(
+                Chat.is_visible(),
+                Message.deleted_at.is_(None),
+                Chat.deleted_at.is_(None),
+            )
             .options(selectinload(MessageAttachment.message).selectinload(Message.chat))
             .where(MessageAttachment.id == attachment_id)
         )

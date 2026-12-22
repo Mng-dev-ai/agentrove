@@ -64,6 +64,47 @@ describe('useMessageInitialization', () => {
     expect(result.current.messages[0].attachments).toEqual([attachment]);
   });
 
+  it('keeps a locally ended turn marked when it is read back from cache until a page clears it', () => {
+    const stopped = makeMessage('a1', { stream_status: 'interrupted', tool_results_omitted: true });
+    const { result, rerender } = renderInit({
+      fetchedMessages: [{ ...stopped, unconfirmed_terminal: true }],
+    });
+    expect(result.current.messages[0].unconfirmed_terminal).toBe(true);
+
+    rerender({ ...defaults, fetchedMessages: [stopped] });
+    expect(result.current.messages[0].unconfirmed_terminal).toBeUndefined();
+  });
+
+  it.each([{ wasAborted: true }, { isStreaming: true }])(
+    'settles only the locally ended turn from a finished page while %o',
+    (state) => {
+      const local = [
+        makeMessage('a1', { content_text: 'local', stream_status: 'interrupted' }),
+        makeMessage('a2', { content_text: 'local', stream_status: 'interrupted' }),
+        makeMessage('a3', { content_text: 'local' }),
+      ];
+      local[1].unconfirmed_terminal = true;
+      const { result, rerender } = renderInit(
+        { ...state, fetchedMessages: [makeMessage('a2')] },
+        local,
+      );
+      expect(result.current.messages.find(({ id }) => id === 'a2')).toBe(local[1]);
+
+      const server = { content_text: 'server', stream_status: 'interrupted' } as const;
+      rerender({
+        ...defaults,
+        ...state,
+        fetchedMessages: [makeMessage('a1', server), makeMessage('a2', server), makeMessage('a3')],
+      });
+      expect(result.current.messages.map((message) => message.content_text)).toEqual([
+        'local',
+        'server',
+        'local',
+      ]);
+      expect(result.current.messages[1].unconfirmed_terminal).toBeUndefined();
+    },
+  );
+
   it('persists the highest last_seq for stream-reconnect resumption', () => {
     renderInit({
       fetchedMessages: [makeMessage('a', { last_seq: 3 }), makeMessage('b', { last_seq: 8 })],
@@ -86,6 +127,38 @@ describe('useMessageInitialization', () => {
   it('does not re-seed after an abort', () => {
     const { result } = renderInit({ fetchedMessages: [makeMessage('m1')], wasAborted: true });
     expect(result.current.messages).toEqual([]);
+  });
+
+  it('after an abort, adds only a missing attachment to an earlier reply', () => {
+    const stopped = makeMessage('a2', { content_text: 'local partial' });
+    const local = [makeMessage('a1', { content_text: 'local reply' }), stopped];
+    const attached = makeMessage('a1', {
+      attachments: [
+        {
+          id: 'att1',
+          message_id: 'a1',
+          file_url: '/api/v1/attachments/att1/preview',
+          file_type: 'pdf',
+          filename: 'report.pdf',
+          created_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+    });
+    const props = {
+      fetchedMessages: [attached, makeMessage('a2'), makeMessage('a3')],
+      wasAborted: true,
+    };
+
+    const { result } = renderInit(props, local);
+    const empty = renderInit(props);
+
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.messages[0]).toMatchObject({
+      content_text: 'local reply',
+      attachments: [{ id: 'att1' }],
+    });
+    expect(result.current.messages[1]).toBe(stopped);
+    expect(empty.result.current.messages).toEqual([]);
   });
 
   it('injects a synthetic user message for the initial-prompt flow, once', () => {
@@ -168,5 +241,40 @@ describe('useMessageInitialization', () => {
       stream_status: 'completed',
     });
     expect(result.current.messages[3]).toBe(live);
+  });
+
+  it('while streaming, adds an attachment that lands on an earlier reply', () => {
+    const user2 = makeMessage('u2', { role: 'user', stream_status: 'completed' });
+    const live = makeMessage('a2', { content_text: 'live content' });
+    const fetched = [makeMessage('a1'), user2, makeMessage('a2')];
+    const { result, rerender } = renderInit({ fetchedMessages: fetched, isStreaming: true });
+    act(() =>
+      result.current.setMessages([makeMessage('a1', { content_text: 'local reply' }), user2, live]),
+    );
+    rerender({ ...defaults, fetchedMessages: [...fetched], isStreaming: true });
+
+    const attached = makeMessage('a1', {
+      attachments: [
+        {
+          id: 'att1',
+          message_id: 'a1',
+          file_url: '/api/v1/attachments/att1/preview',
+          file_type: 'pdf',
+          filename: 'report.pdf',
+          created_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+    });
+    rerender({
+      ...defaults,
+      fetchedMessages: [attached, ...fetched.slice(1)],
+      isStreaming: true,
+    });
+
+    expect(result.current.messages[0]).toMatchObject({
+      content_text: 'local reply',
+      attachments: [{ id: 'att1' }],
+    });
+    expect(result.current.messages[2]).toBe(live);
   });
 });

@@ -46,6 +46,7 @@ export const CHAT_EVENT_KEYS = {
   pane_requested: { kind: true, chat_id: true, channel_id: true, view: true },
   chat_archived: { kind: true, chat_id: true },
   chat_unarchived: { kind: true, chat_id: true },
+  message_attachment_added: { kind: true, chat_id: true, message_id: true, attachment: true },
 } satisfies { [K in ChatEvent['kind']]: Record<keyof Extract<ChatEvent, { kind: K }>, true> };
 
 export const DESKTOP_UPDATE_STATE_KEYS = {

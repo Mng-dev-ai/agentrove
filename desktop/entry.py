@@ -48,6 +48,7 @@ def main() -> None:
         port=port,
         workers=1,
         log_level="info",
+        access_log=False,
         proxy_headers=False,
         ws_per_message_deflate=False,
     )

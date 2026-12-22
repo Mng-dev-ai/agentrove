@@ -1,5 +1,5 @@
-import { BrowserRouter, Navigate, Routes, Route, matchPath } from 'react-router-dom';
-import { useEffect, useState, Suspense } from 'react';
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazyNamed } from '@/utils/lazyNamed';
@@ -8,6 +8,12 @@ import { useDesktopZoom } from '@/hooks/useDesktopZoom';
 import { useAppBadge } from '@/hooks/useAppBadge';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
+import {
+  launchChatId,
+  releaseLaunchGateAfter,
+  useLaunchGateStore,
+  useLaunchSettled,
+} from '@/store/launchGateStore';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { useAppliedPalette, useResolvedTheme } from '@/hooks/useResolvedTheme';
 import { useUIStore } from '@/store/uiStore';
@@ -68,6 +74,15 @@ function RemoteMachineSync({ machineId }: { machineId: string }) {
   return null;
 }
 
+function LaunchGateRoute() {
+  const { pathname } = useLocation();
+  const hasLeftLaunchChat = pathname !== '/' && pathname !== `/chat/${launchChatId}`;
+  useLayoutEffect(() => {
+    if (hasLeftLaunchChat) useLaunchGateStore.getState().release();
+  }, [hasLeftLaunchChat]);
+  return null;
+}
+
 function AppContent() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const hasToken = !!authService.getToken();
@@ -96,20 +111,16 @@ function AppContent() {
     if (!isSessionAuthenticated) return;
     // Desktop preloads before auth hydration, in App's mount effect.
     if (!isDesktopApp()) preloadStartupRoutes();
-    const { pathname } = window.location;
-    const chatId = matchPath('/chat/:chatId', pathname)?.params.chatId;
-    const lastThread = useUIStore.getState().lastThread;
-    if (chatId) prefetchChatOpen(queryClient, chatId);
-    else if (pathname === '/' && lastThread?.kind === 'chat') {
-      prefetchChatOpen(queryClient, lastThread.id);
-    }
+    if (!launchChatId) return;
+    return releaseLaunchGateAfter(prefetchChatOpen(queryClient, launchChatId));
   });
 
-  useLocalStreamRestoration({ enabled: isSessionAuthenticated });
+  const launchSettled = useLaunchSettled();
+  useLocalStreamRestoration({ enabled: isSessionAuthenticated && launchSettled });
   useChatEvents({ enabled: isSessionAuthenticated });
   useMachineStatusPolling(isSessionAuthenticated);
   const onlineMachineIds = useOnlineRemoteMachineIds();
-  useNotificationPermissionPrompt(isSessionAuthenticated);
+  useNotificationPermissionPrompt(isSessionAuthenticated && launchSettled);
   usePushNotifications(isSessionAuthenticated);
 
   // Initial load only: an errored query with no data goes back to pending when a child's
@@ -399,6 +410,7 @@ export default function App() {
       {/* #root isolates its stacking context; modals portal to body, so toasts must too. */}
       {createPortal(<Toaster {...toasterConfig} />, document.body)}
       <ErrorBoundary>
+        <LaunchGateRoute />
         <AppContent />
       </ErrorBoundary>
     </BrowserRouter>

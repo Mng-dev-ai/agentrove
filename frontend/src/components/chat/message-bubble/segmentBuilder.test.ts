@@ -328,4 +328,24 @@ describe('buildSegments — compacted history', () => {
     );
     expect(buildSegments(compacted)).toEqual(full);
   });
+
+  it('folds a live completion with a result into the card of a compacted snapshot', () => {
+    const input = { command: 'ls' };
+    const segments = buildSegments([
+      { type: 'tool_started', tool: toolPayload({ id: 't1', title: 'List files', input }) },
+      { type: 'tool_completed', tool: { id: 't1', name: 'Bash', title: '', status: 'completed' } },
+      {
+        type: 'tool_completed',
+        tool: { id: 't1', name: 'Bash', title: '', status: 'completed', result: 'a.txt' },
+      },
+    ]);
+
+    expect(segments).toHaveLength(1);
+    expect((segments[0] as ToolSegment).tool).toMatchObject({
+      title: 'List files',
+      input,
+      status: 'completed',
+      result: 'a.txt',
+    });
+  });
 });

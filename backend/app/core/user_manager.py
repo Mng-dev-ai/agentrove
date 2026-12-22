@@ -189,12 +189,24 @@ def password_fingerprint(hashed_password: str) -> str:
 
 
 class AccessTokenStrategy(JWTStrategy[User, uuid.UUID]):
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        token_audience: list[str] | None = None,
+        lifetime_seconds: int | None = None,
+    ) -> None:
         super().__init__(
             secret=settings.SECRET_KEY,
-            lifetime_seconds=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            lifetime_seconds=(
+                settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+                if lifetime_seconds is None
+                else lifetime_seconds
+            ),
             algorithm=settings.ALGORITHM,
         )
+        if token_audience is not None:
+            self.token_audience = token_audience
         self.db = db
 
     async def read_token(

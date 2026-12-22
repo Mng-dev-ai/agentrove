@@ -3,6 +3,7 @@ import type { FileStructure } from '@/types/file-system.types';
 import type { Persona } from '@/types/user.types';
 import type { SlashCommand } from '@/types/ui.types';
 import type { AgentKind } from '@/types/chat.types';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useWorkspacesQuery } from '@/hooks/queries/useWorkspaceQueries';
@@ -39,9 +40,10 @@ export function ChatProvider({
   const resolvedBuiltinSlashCommands = builtinSlashCommands ?? EMPTY_BUILTIN_COMMANDS;
   const resolvedPersonas = personas ?? EMPTY_PERSONAS;
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const launchSettled = useLaunchSettled();
   const { data: workspacesData } = useWorkspacesQuery({
     machineId: useChatMachineId(chatId),
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && launchSettled,
   });
   const workspaces = workspacesData ?? EMPTY_WORKSPACES;
   const workspacesLoaded = workspacesData !== undefined;

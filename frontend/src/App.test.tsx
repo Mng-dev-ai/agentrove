@@ -3,6 +3,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Chat } from '@/types/chat.types';
 import type { LastThread } from '@/types/ui.types';
 
 const tauri = vi.hoisted(() => ({
@@ -70,9 +71,10 @@ function deferInvoke() {
 async function renderApp({
   strict = false,
   lastThread = null,
-}: { strict?: boolean; lastThread?: LastThread | null } = {}) {
+  sidebarOpen = true,
+}: { strict?: boolean; lastThread?: LastThread | null; sidebarOpen?: boolean } = {}) {
   const { useUIStore } = await import('@/store/uiStore');
-  useUIStore.setState({ lastThread });
+  useUIStore.setState({ lastThread, sidebarOpen });
   const { default: App } = await import('./App');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (node: ReactNode) => (strict ? <StrictMode>{node}</StrictMode> : node);
@@ -206,5 +208,63 @@ describe('App signed-in web launch', () => {
 
     expect(requests.chats).not.toContain('A');
     expect(requests.messages).not.toContain('A');
+  });
+
+  describe('held at the root for chat A', () => {
+    const heldLaunch = { lastThread: { kind: 'chat' as const, id: 'A' }, sidebarOpen: false };
+
+    async function isSettled() {
+      const { useLaunchGateStore } = await import('@/store/launchGateStore');
+      return useLaunchGateStore.getState().settled;
+    }
+
+    beforeEach(() => mockPage('ChannelPage'));
+
+    it.each([
+      { path: '/inbox', page: 'InboxPage', settled: true },
+      { path: '/channels/C', page: 'ChannelPage', settled: true },
+      { path: '/chat/B', page: 'ChatPage', settled: true },
+      { path: '/chat/A', page: 'ChatPage', settled: false },
+    ])('has settled: $settled after going to $path', async ({ path, page, settled }) => {
+      await renderApp(heldLaunch);
+      expect(await isSettled()).toBe(false);
+
+      pages.rendered.clear();
+      await act(async () => {
+        window.history.pushState(null, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await vi.waitFor(() => expect(pages.rendered.has(page)).toBe(true));
+
+      expect(await isSettled()).toBe(settled);
+    });
+
+    it('settles a signed-out start', async () => {
+      tauri.token = null;
+      await renderApp(heldLaunch);
+
+      expect(await screen.findByText('login form')).toBeTruthy();
+      expect(await isSettled()).toBe(true);
+    });
+
+    it('requests the active streams only once both reads settle', async () => {
+      const { chatService } = await import('@/services/chatService');
+      const getActiveStreams = vi.spyOn(chatService, 'getActiveStreams').mockResolvedValue([]);
+      let answerChat!: (chat: Chat) => void;
+      let failMessages!: (error: Error) => void;
+      vi.mocked(chatService.getChat).mockReturnValue(
+        new Promise((resolve) => (answerChat = resolve)),
+      );
+      vi.mocked(chatService.getMessages).mockReturnValue(
+        new Promise((_, reject) => (failMessages = reject)),
+      );
+      await renderApp(heldLaunch);
+
+      await act(async () => answerChat({ id: 'A' } as Chat));
+      expect(getActiveStreams).not.toHaveBeenCalled();
+
+      await act(async () => failMessages(new Error('offline')));
+      await vi.waitFor(() => expect(getActiveStreams).toHaveBeenCalledTimes(1));
+    });
   });
 });

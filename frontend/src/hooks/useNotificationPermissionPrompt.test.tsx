@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useNotificationPermissionPrompt } from './useNotificationPermissionPrompt';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { settingsService } from '@/services/settingsService';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { UserSettings } from '@/types/user.types';
 
@@ -92,6 +93,18 @@ describe('useNotificationPermissionPrompt', () => {
 
     gesture();
     expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('does not request the settings in Tauri', () => {
+    queryClient.clear();
+    const getSettings = vi
+      .spyOn(settingsService, 'getSettings')
+      .mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal('isTauri', true);
+    renderPrompt();
+
+    expect(getSettings).not.toHaveBeenCalled();
+    getSettings.mockRestore();
   });
 
   it('disarms on unmount', () => {

@@ -135,7 +135,7 @@ export const EditTool = memo(function EditTool({ tool }: { tool: ToolAggregate }
 
   const Icon = isNewFile ? FilePlus : FileEdit;
 
-  const target = fileCount > 1 ? `${fileCount} files` : firstFileName;
+  const target = fileCount > 1 ? `${fileCount} files` : firstFileName || 'files';
 
   return (
     <ToolCard

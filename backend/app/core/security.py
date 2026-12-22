@@ -25,6 +25,7 @@ from ..services.session_registry import session_registry
 from .config import get_settings
 from .user_manager import (
     DEVICE_IDS,
+    AccessTokenStrategy,
     UserDatabase,
     UserManager,
     get_jwt_strategy,
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 SANDBOX_MCP_AUDIENCE = "agentrove:sandbox-mcp"
 SCOPED_MCP_TOKEN_LIFETIME_SECONDS = 120
+MEDIA_TOKEN_LIFETIME_SECONDS = 600
 
 
 def _get_fernet_key() -> bytes:
@@ -70,8 +72,20 @@ def get_password_hash(password: str) -> str:
     return str(password_helper.hash(password))
 
 
-async def get_user_from_token(token: str, db: AsyncSession) -> User | None:
-    user = await get_jwt_strategy(db).read_token(
+def media_token_strategy(attachment_id: UUID, db: AsyncSession) -> AccessTokenStrategy:
+    # The attachment id is part of the audience, so a token for one attachment
+    # is rejected for every other one and as a bearer token.
+    return AccessTokenStrategy(
+        db,
+        token_audience=[f"agentrove:media:{attachment_id}"],
+        lifetime_seconds=MEDIA_TOKEN_LIFETIME_SECONDS,
+    )
+
+
+async def get_user_from_token(
+    token: str, db: AsyncSession, strategy: AccessTokenStrategy | None = None
+) -> User | None:
+    user = await (strategy or get_jwt_strategy(db)).read_token(
         token, UserManager(UserDatabase(db, User))
     )
     if user is None or not user.is_active:

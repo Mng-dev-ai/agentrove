@@ -1,14 +1,18 @@
 import { useRef, useState, useMemo, type ReactNode } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useModelMap, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatQuery, useRecentChatsQuery } from '@/hooks/queries/useChatQueries';
+import { useFilesMetadataQuery } from '@/hooks/queries/useSandboxQueries';
+import { useWorkspaceResourcesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useInputAttachments } from '@/hooks/useInputAttachments';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
 import { useInputSuggestions } from '@/hooks/useInputSuggestions';
 import { useInputSubmit } from '@/hooks/useInputSubmit';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   InputContext,
@@ -27,6 +31,7 @@ import {
   type Model,
 } from '@/types/chat.types';
 import { isUploadedAudioFile } from '@/utils/fileTypes';
+import { parseTokenQuery } from '@/utils/mentionParser';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
 // Stable fallback so chat-less composers (New thread) don't churn the selector.
@@ -63,7 +68,6 @@ export function InputProvider({
     enabled: isAuthenticated,
     machineId: modelMachineId,
   });
-  const { data: recentChats } = useRecentChatsQuery(isAuthenticated);
   const selectedModel = modelMap.get(selectedModelId);
   const agentKind = selectedModel?.agent_kind ?? getAgentKindForModelId(selectedModelId);
   const { data: chat } = useChatQuery(chatId);
@@ -93,6 +97,18 @@ export function InputProvider({
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [cursorPosition, setCursorPosition] = useState(0);
+  const launchSettled = useLaunchSettled();
+  // On a phone the chat page doesn't fetch what these suggestions list; typing the token does
+  const fetchesOnToken = useIsMobile() && !!chatId;
+  const mentionNeedsData = fetchesOnToken && parseTokenQuery(message, cursorPosition, '@').isActive;
+  const slashNeedsData = fetchesOnToken && parseTokenQuery(message, cursorPosition, '/').isActive;
+  useFilesMetadataQuery(chat?.sandbox_id, chat?.worktree_cwd ?? undefined, {
+    enabled: mentionNeedsData && !!chat,
+  });
+  useWorkspaceResourcesQuery(chatMachineId, chat?.workspace_id, slashNeedsData);
+  const { data: recentChats } = useRecentChatsQuery(
+    isAuthenticated && (fetchesOnToken ? mentionNeedsData : launchSettled),
+  );
   const messageRef = useRef(message);
   messageRef.current = message;
 

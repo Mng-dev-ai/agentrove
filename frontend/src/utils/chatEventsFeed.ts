@@ -10,15 +10,16 @@ export function subscribeChatEventsFeed(options: {
   createSource: () => Promise<AuthEventSource>;
   onChatEvent: (event: MessageEvent) => void;
   onResync: () => void;
+  resyncOnOpen: boolean;
   logContext: string;
 }): () => void {
-  const { createSource, onChatEvent, onResync, logContext } = options;
+  const { createSource, onChatEvent, onResync, resyncOnOpen, logContext } = options;
   let source: AuthEventSource | undefined;
   let cancelled = false;
   let opening = false;
   // Undefined whenever no reopen is scheduled.
   let retryTimer: number | undefined;
-  let needsResync = false;
+  let needsResync = resyncOnOpen;
 
   const scheduleReopen = () => {
     if (cancelled || retryTimer !== undefined) return;

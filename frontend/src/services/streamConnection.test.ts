@@ -222,4 +222,93 @@ describe('streamConnection', () => {
     expect(sources()).toHaveLength(2);
     expect(sources()[0].closed).toBe(true);
   });
+
+  const attachChat = async () => {
+    startStream('c2');
+    streamConnection.requestReplay('c2');
+    await settle();
+  };
+
+  it('reports no gap on a clean first open, then one on every reopen', async () => {
+    startStream('c1');
+    await settle();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+
+    await attachChat();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenCalledTimes(2);
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: true });
+  });
+
+  it('reports no gap when a replay request replaces a feed that never opened', async () => {
+    startStream('c1');
+    await settle();
+    await attachChat();
+    expect(sources()).toHaveLength(2);
+
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+  });
+
+  it.each([
+    {
+      source: 'an error',
+      interrupt: async () => {
+        latest().onerror?.();
+        await vi.advanceTimersByTimeAsync(1000);
+      },
+    },
+    {
+      source: 'a stall',
+      interrupt: async () => {
+        latest().emit('stall');
+        await settle();
+      },
+    },
+    {
+      source: 'going offline',
+      interrupt: async () => {
+        window.dispatchEvent(new Event('offline'));
+        await attachChat();
+      },
+    },
+    {
+      source: 'resuming a stale feed',
+      interrupt: async () => {
+        latest().stalled = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(100);
+      },
+    },
+    {
+      source: 'a failed connect',
+      interrupt: async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.mocked(apiClient.getValidToken).mockRejectedValueOnce(new Error('network'));
+        await attachChat();
+        await vi.advanceTimersByTimeAsync(1000);
+      },
+    },
+    {
+      source: 'a lost token',
+      interrupt: async () => {
+        vi.mocked(apiClient.getValidToken).mockResolvedValueOnce(null);
+        await attachChat();
+        await vi.advanceTimersByTimeAsync(15000);
+      },
+    },
+  ])('reports a gap on a first open after $source', async ({ interrupt }) => {
+    const release = streamConnection.retain(apiClient);
+    startStream('c1');
+    streamConnection.requestReplay('c1');
+    await settle();
+    const unopened = latest();
+
+    await interrupt();
+    expect(latest()).not.toBe(unopened);
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: true });
+    release();
+  });
 });

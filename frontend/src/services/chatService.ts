@@ -2,6 +2,7 @@ import { apiClient, getMachineClient, resolveChatClient, StreamResponse } from '
 import { ensureResponse, serviceCall, buildQueryString } from '@/services/base/BaseService';
 import { AuthEventSource } from '@/services/authEventSource';
 import { validateRequired, validateId } from '@/utils/validation';
+import { isMobileApp } from '@/utils/platform';
 import { chatStorage } from '@/utils/storage';
 import {
   assignChannelsToMachine,
@@ -146,6 +147,7 @@ async function getMessages(
   return serviceCall(async () => {
     // Tool results load on demand via getMessageRender when a trace expands.
     const params: Record<string, string | number | boolean> = { omit_tool_results: true };
+    if (isMobileApp()) params.omit_live_tool_results = true;
     if (pagination?.cursor) params.cursor = pagination.cursor;
     if (pagination?.limit) params.limit = pagination.limit;
 
@@ -160,12 +162,14 @@ async function getMessages(
 async function getMessageRender(
   chatId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<Message['content_render']> {
   validateId(messageId, 'Message ID');
 
   return serviceCall(async () => {
     const response = await resolveChatClient(chatId).get<Message['content_render']>(
       `/chat/messages/${messageId}/render`,
+      signal,
     );
     return ensureResponse(response, 'Failed to fetch message');
   });
