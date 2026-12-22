@@ -4,6 +4,7 @@ import type { DiffMode } from '@/types/sandbox.types';
 export const queryKeys = {
   chatAll: ['chat'] as const,
   chat: (chatId?: string) => ['chat', chatId] as const,
+  messagesAll: ['messages'] as const,
   messages: (chatId?: string) => ['messages', chatId] as const,
   messageRender: (messageId: string) => ['message-render', messageId] as const,
   contextUsage: (chatId?: string) => ['chat', chatId, 'context-usage'] as const,

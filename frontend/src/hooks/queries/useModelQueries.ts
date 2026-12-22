@@ -4,6 +4,7 @@ import { modelService } from '@/services/modelService';
 import type { Model } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID, type MachineQueryOptions } from '@/types/machine.types';
 import { DEFAULT_MODEL_KEY, useModelStore } from '@/store/modelStore';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useMachineOnline, useMachineStore, useRemoteMachineIds } from '@/store/machineStore';
 import { queryKeys } from './queryKeys';
@@ -25,13 +26,15 @@ function toModelMap(models: Model[] | undefined): Map<string, Model> {
 export const useModelsQuery = (options?: MachineQueryOptions) => {
   const machineId = options?.machineId ?? LOCAL_MACHINE_ID;
   const online = useMachineOnline(machineId);
+  const launchSettled = useLaunchSettled();
   return useQuery({
     ...modelsQuery(machineId),
-    enabled: (options?.enabled ?? true) && online,
+    enabled: (options?.enabled ?? true) && online && launchSettled,
   });
 };
 
 export const useMachinesModelMaps = (enabled: boolean) => {
+  const launchSettled = useLaunchSettled();
   const remoteIds = useRemoteMachineIds();
   const connections = useMachineStore((state) => state.connections);
   const machineIds = useMemo(() => [LOCAL_MACHINE_ID, ...remoteIds], [remoteIds]);
@@ -44,7 +47,9 @@ export const useMachinesModelMaps = (enabled: boolean) => {
     queries: machineIds.map((machineId) => ({
       ...modelsQuery(machineId),
       enabled:
-        enabled && (machineId === LOCAL_MACHINE_ID || connections[machineId]?.status === 'online'),
+        enabled &&
+        launchSettled &&
+        (machineId === LOCAL_MACHINE_ID || connections[machineId]?.status === 'online'),
     })),
     combine,
   });

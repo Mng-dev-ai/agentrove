@@ -10,6 +10,7 @@ import {
 import { MoreHorizontal } from 'lucide-react';
 import { useSubThreadsQuery } from '@/hooks/queries/useChatQueries';
 import { useChatAgentKind } from '@/hooks/useChatAgentKind';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { AsciiSpinner } from '@/components/ui/AsciiSpinner/AsciiSpinner';
 import { ChatStatusDot } from '@/components/ui/ChatStatusDot/ChatStatusDot';
 import { chatStatusTone, CHAT_STATUS_LABEL, type ChatStatusTone } from '@/utils/message';
@@ -294,11 +295,12 @@ export const SubThreadList = memo(function SubThreadList({
   blockedChatIdSet,
   completedChatIdSet,
 }: SubThreadListProps) {
+  const launchSettled = useLaunchSettled();
   const {
     data: subThreads,
     isError,
     refetch,
-  } = useSubThreadsQuery(hasSubThreads ? parentChatId : undefined);
+  } = useSubThreadsQuery(hasSubThreads && launchSettled ? parentChatId : undefined);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 

@@ -1,6 +1,4 @@
 import json
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, get_args, get_type_hints
@@ -10,10 +8,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import SessionLocal
-from app.models.db_models.chat import Chat, Message
-from app.models.db_models.enums import MessageRole
+from app.models.db_models.chat import Chat, Message, MessageAttachment
+from app.models.db_models.enums import AttachmentType, MessageRole
 from app.models.types import AgentKind
-from app.services import chat_events as chat_events_module
 from app.services.agent import AgentService
 from app.services.chat import ChatService
 from app.services.chat_events import ChatEvent, ChatEventPublisher
@@ -23,7 +20,7 @@ from app.services.user import UserService
 from app.utils.cache import cache_connection
 
 from tests.conftest import LoginClient, UserFactory
-from tests.helpers import create_authenticated_workspace
+from tests.helpers import PublishedEvents, create_authenticated_workspace
 
 pytestmark = pytest.mark.anyio
 
@@ -43,18 +40,6 @@ EVENT_TYPES = {
 }
 
 
-class PublishedEvents:
-    def __init__(self) -> None:
-        self.raw: list[str] = []
-
-    async def publish(self, channel: str, data: str) -> None:
-        self.raw.append(data)
-
-    @asynccontextmanager
-    async def connection(self) -> AsyncIterator["PublishedEvents"]:
-        yield self
-
-
 def event_of(kind: str) -> dict[str, Any]:
     return next(entry for entry in CHAT_EVENTS if entry["kind"] == kind)
 
@@ -62,13 +47,6 @@ def event_of(kind: str) -> dict[str, Any]:
 async def title_from_fixture(*args: Any, **kwargs: Any) -> str:
     title: str = event_of("title_updated")["title"]
     return title
-
-
-@pytest.fixture
-def published(monkeypatch: pytest.MonkeyPatch) -> PublishedEvents:
-    recorder = PublishedEvents()
-    monkeypatch.setattr(chat_events_module, "cache_connection", recorder.connection)
-    return recorder
 
 
 async def test_announcing_a_chat_publishes_the_fixture_chat_created(
@@ -213,6 +191,28 @@ async def test_chat_unarchived_publishes_the_fixture_entry(
     entry = event_of("chat_unarchived")
 
     await ChatEventPublisher.publish_chat_unarchived(uuid4(), UUID(entry["chat_id"]))
+
+    assert published.raw == [json.dumps(entry)]
+
+
+async def test_message_attachment_added_publishes_the_fixture_entry(
+    published: PublishedEvents,
+) -> None:
+    entry = event_of("message_attachment_added")
+    attachment = entry["attachment"]
+
+    await ChatEventPublisher.publish_message_attachment_added(
+        uuid4(),
+        UUID(entry["chat_id"]),
+        MessageAttachment(
+            id=UUID(attachment["id"]),
+            message_id=UUID(attachment["message_id"]),
+            file_url=attachment["file_url"],
+            file_type=AttachmentType(attachment["file_type"]),
+            filename=attachment["filename"],
+            created_at=datetime.fromisoformat(attachment["created_at"]),
+        ),
+    )
 
     assert published.raw == [json.dumps(entry)]
 

@@ -1,10 +1,11 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useContext, useState } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import { ChevronRight } from 'lucide-react';
 import type { ToolEventStatus } from '@/types/tools.types';
 import { statusIndicator } from '../statusIndicator';
+import { ToolCardExpandedContext } from './ToolCardExpandedContext';
 import toolText from '../toolText.module.scss';
 import styles from './ToolCard.module.scss';
 
@@ -35,7 +36,8 @@ export const ToolCard = memo(function ToolCard({
   className = '',
   defaultExpanded = false,
 }: ToolCardProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const expandedByContext = useContext(ToolCardExpandedContext);
+  const [expanded, setExpanded] = useState(defaultExpanded || expandedByContext);
   const resolvedTitle = typeof title === 'function' ? title(status) : title;
 
   const hasDetailsError = status === 'failed' && error;
@@ -44,7 +46,7 @@ export const ToolCard = memo(function ToolCard({
   const details =
     children || hasDetailsError ? (
       <div className={styles.details}>
-        {children}
+        <ToolCardExpandedContext value={false}>{children}</ToolCardExpandedContext>
         {hasDetailsError &&
           (React.isValidElement(error) ? (
             error

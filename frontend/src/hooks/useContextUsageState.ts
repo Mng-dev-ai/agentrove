@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useContextUsageQuery } from '@/hooks/queries/useChatQueries';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import type { Chat, ContextUsage } from '@/types/chat.types';
 import { CONTEXT_WINDOW_TOKENS } from '@/config/constants';
 
@@ -48,7 +49,10 @@ export function useContextUsageState(
     }
   }, [chatId, currentChat?.context_token_usage, currentChat?.id]);
 
-  const { data: contextUsageData } = useContextUsageQuery(chatId, { enabled: !!chatId });
+  const launchSettled = useLaunchSettled();
+  const { data: contextUsageData } = useContextUsageQuery(chatId, {
+    enabled: !!chatId && launchSettled,
+  });
 
   useEffect(() => {
     if (!chatId || !contextUsageData) return;

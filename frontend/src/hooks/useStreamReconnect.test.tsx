@@ -2,7 +2,9 @@
 
 import { renderHook } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ElicitationRequest } from '@/types/chat.types';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { queryClient } from '@/lib/queryClient';
+import type { ElicitationRequest, Message } from '@/types/chat.types';
 
 const { checkChatStatus } = vi.hoisted(() => ({ checkChatStatus: vi.fn() }));
 
@@ -79,4 +81,18 @@ describe('useStreamReconnect elicitation hydration', () => {
 
     expect(pendingIds()).toEqual(['stale']);
   });
+});
+
+it('refetches the messages once when the last reply is still in progress but no task is', async () => {
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  const reply = { id: 'm1', role: 'assistant', stream_status: 'in_progress' } as Message;
+  const props = { ...params, fetchedMessages: [reply] };
+  const { rerender } = renderHook(useStreamReconnect, { initialProps: props });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(invalidate.mock.calls).toEqual([[{ queryKey: queryKeys.messages('c1') }]]);
+
+  rerender({ ...props, replayStream: vi.fn() });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(checkChatStatus).toHaveBeenCalledTimes(2);
+  expect(invalidate).toHaveBeenCalledTimes(1);
 });

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useCallback, useRef, ReactNode } from 'react';
-import { useParams, Navigate, useNavigate } from 'react-router-dom';
+import { useParams, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '@/components/layout/Sidebar/Sidebar';
 import { useLayoutSidebar } from '@/components/layout/Layout/layoutState';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useUIStore } from '@/store/uiStore';
 import { useChatStore } from '@/store/chatStore';
 import { useCommandMenu } from '@/hooks/useCommandMenu';
@@ -33,12 +34,14 @@ import { SubThreadDialog } from './SubThreadDialog';
 export function ChatPage() {
   const { chatId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   useCommandMenu();
   const subThreadDialogOpen = useUIStore((s) => s.subThreadDialogOpen);
 
   const activeViews = useActiveViews();
   const splitChatIds = useUIStore((s) => s.splitChatIds);
   const isMobile = useIsMobile();
+  const launchSettled = useLaunchSettled();
   const isWorkspaceLoaded = useUIStore((s) => s.currentWorkspaceChatId === chatId);
 
   const { currentChat, chatError, fetchedMessages, hasFetchedMessages, messagesQuery } =
@@ -53,15 +56,24 @@ export function ChatPage() {
     navigate('/', { replace: true });
   }, [isChatGone, chatId, queryClient, navigate]);
 
+  // Only the first answer counts: archiving the open chat later must not close it
+  const isRestored = (location.state as { restored?: boolean } | null)?.restored === true;
+  const answeredChatIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentChat || answeredChatIdRef.current === currentChat.id) return;
+    answeredChatIdRef.current = currentChat.id;
+    if (isRestored && currentChat.archived_at) navigate('/', { replace: true });
+  }, [currentChat, isRestored, navigate]);
+
   // Share AgentPane's chat-query cache; also drive split close-on-error.
   const splitQuery1 = useChatQuery(splitChatIds[0], {
-    enabled: !!splitChatIds[0],
+    enabled: !!splitChatIds[0] && launchSettled,
   });
   const splitQuery2 = useChatQuery(splitChatIds[1], {
-    enabled: !!splitChatIds[1],
+    enabled: !!splitChatIds[1] && launchSettled,
   });
   const splitQuery3 = useChatQuery(splitChatIds[2], {
-    enabled: !!splitChatIds[2],
+    enabled: !!splitChatIds[2] && launchSettled,
   });
   useEffect(() => {
     if (splitChatIds[0] && splitQuery1.isError) {
@@ -147,7 +159,11 @@ export function ChatPage() {
     }
   }, [splitChatIds, isMobile, queryClient]);
 
-  const { fileStructure, refetchFilesMetadata } = useSandboxFiles(currentChat, chatId);
+  const { fileStructure, refetchFilesMetadata } = useSandboxFiles(
+    currentChat,
+    chatId,
+    launchSettled && !isMobile,
+  );
 
   const worktreeCwd = currentChat?.worktree_cwd ?? undefined;
 
@@ -174,13 +190,14 @@ export function ChatPage() {
     }
   }, [activeViews, chatId, isWorkspaceLoaded, currentChat?.sandbox_id, refetchFilesMetadata]);
 
-  const workspaces = useWorkspacesList();
+  const workspaces = useWorkspacesList({ enabled: launchSettled });
   // Remote chats resolve personas against their machine's settings list.
-  const { data: settings } = useSettingsForChatQuery(chatId);
+  const { data: settings } = useSettingsForChatQuery(chatId, launchSettled);
 
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),
     currentChat?.workspace_id,
+    isMobile ? subThreadDialogOpen : launchSettled,
   );
 
   useEffect(() => {
@@ -245,7 +262,8 @@ export function ChatPage() {
                 <PaneSessionPanel agentTile="agent:primary" chat={currentChat} />
               </>
             ) : (
-              paneChatId && (
+              paneChatId &&
+              (launchSettled || isVisible) && (
                 <AgentPane key={paneChatId} chatId={paneChatId} agentTile={agentTileFor(tileId)} />
               )
             )
@@ -253,7 +271,15 @@ export function ChatPage() {
         />
       );
     },
-    [chatId, currentChat, splitChatIds, splitQuery1.data, splitQuery2.data, splitQuery3.data],
+    [
+      chatId,
+      currentChat,
+      splitChatIds,
+      launchSettled,
+      splitQuery1.data,
+      splitQuery2.data,
+      splitQuery3.data,
+    ],
   );
 
   if (!chatId) return <Navigate to="/" />;
