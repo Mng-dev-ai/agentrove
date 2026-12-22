@@ -5,7 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useMessageInitialization } from './useMessageInitialization';
 import { chatStorage } from '@/utils/storage';
-import type { Message } from '@/types/chat.types';
+import type { Message, MessageAttachment } from '@/types/chat.types';
 import { makeMessage } from '@/test/fixtures';
 
 type Params = Parameters<typeof useMessageInitialization>[0];
@@ -46,6 +46,22 @@ describe('useMessageInitialization', () => {
 
     expect(result.current.messages).toHaveLength(1);
     expect(result.current.messages[0]).toMatchObject({ id: 'm1', is_bot: true });
+  });
+
+  it('keeps the server file type of an attachment without a known extension', () => {
+    const attachment: MessageAttachment = {
+      id: 'a1',
+      message_id: 'm1',
+      file_url: '/api/v1/attachments/a1/preview',
+      file_type: 'audio',
+      filename: 'voice',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const { result } = renderInit({
+      fetchedMessages: [makeMessage('m1', { attachments: [attachment] })],
+    });
+
+    expect(result.current.messages[0].attachments).toEqual([attachment]);
   });
 
   it('persists the highest last_seq for stream-reconnect resumption', () => {

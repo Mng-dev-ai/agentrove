@@ -131,6 +131,13 @@
   gap: var(--space-1);
 }
 
+.audio-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding-top: var(--space-1-5);
+}
+
 .edit-textarea {
   @include type.type-default;
   display: block;

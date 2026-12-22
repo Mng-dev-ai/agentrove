@@ -1,5 +1,6 @@
 const API_PREFIX = '/api/v1';
 const ATTACHMENTS_PREFIX = `${API_PREFIX}/attachments/`;
+const TEMP_PREVIEW_PATH = `${ATTACHMENTS_PREFIX}temp/preview`;
 
 function parseUrl(fileUrl: string): URL | null {
   try {
@@ -28,7 +29,7 @@ export function toDownloadUrl(fileUrl: string): string {
   const parsed = parseUrl(fileUrl);
   if (!parsed) return fileUrl;
 
-  if (!parsed.pathname.endsWith('/preview')) {
+  if (!parsed.pathname.endsWith('/preview') || parsed.pathname === TEMP_PREVIEW_PATH) {
     return fileUrl;
   }
 

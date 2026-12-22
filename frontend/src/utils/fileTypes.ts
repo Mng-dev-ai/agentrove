@@ -58,6 +58,9 @@ export const isUploadedPdfFile = (file: File): boolean =>
 export const isUploadedXlsxFile = (file: File): boolean =>
   checkMimeType(file, XLSX_MIME_TYPE, '.xlsx');
 
+export const isUploadedAudioFile = (file: File): boolean =>
+  checkMimeType(file, 'audio/mpeg', '.mp3');
+
 export const uploadLimitsFromInstance = (instance: InstanceInfo): UploadLimits => ({
   maxUploadSize: instance.max_upload_size ?? DEFAULT_UPLOAD_LIMITS.maxUploadSize,
   allowedFileTypes: instance.allowed_file_types ?? DEFAULT_UPLOAD_LIMITS.allowedFileTypes,

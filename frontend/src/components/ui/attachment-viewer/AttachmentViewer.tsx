@@ -6,6 +6,7 @@ import { resolveChatClient } from '@/lib/api';
 import { fetchAttachmentBlob, downloadAttachmentFile, getDefaultFilename } from '@/utils/file';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
 import { ImagePreviewModal } from '../ImagePreviewModal/ImagePreviewModal';
+import { AudioAttachment } from './AudioAttachment';
 import {
   FileAttachment,
   ImageErrorTile,
@@ -211,15 +212,25 @@ export const AttachmentViewer = memo(function AttachmentViewer({
         )}
         {fileAttachments.length > 0 && (
           <div className={styles.list}>
-            {fileAttachments.map((attachment, index) => (
-              <FileAttachment
-                key={attachment.id}
-                attachment={attachment}
-                index={index}
-                isUploading={uploadingIdSet.has(attachment.id)}
-                onDownload={handleDownload}
-              />
-            ))}
+            {fileAttachments.map((attachment, index) =>
+              attachment.file_type === 'audio' ? (
+                <AudioAttachment
+                  key={attachment.id}
+                  source={attachment.file_url}
+                  filename={attachment.filename || getDefaultFilename('audio', index)}
+                  chatId={chatId}
+                  isUploading={uploadingIdSet.has(attachment.id)}
+                />
+              ) : (
+                <FileAttachment
+                  key={attachment.id}
+                  attachment={attachment}
+                  index={index}
+                  isUploading={uploadingIdSet.has(attachment.id)}
+                  onDownload={handleDownload}
+                />
+              ),
+            )}
           </div>
         )}
       </div>

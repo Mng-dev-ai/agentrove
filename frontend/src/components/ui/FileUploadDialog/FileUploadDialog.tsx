@@ -76,7 +76,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
               <Input
                 ref={addMoreInputRef}
                 type="file"
-                accept="image/*,application/pdf,.xlsx"
+                accept="image/*,application/pdf,.xlsx,audio/mpeg,.mp3"
                 multiple
                 onChange={handleFileInput}
                 variant="unstyled"
@@ -103,7 +103,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
                     browse
                     <Input
                       type="file"
-                      accept="image/*,application/pdf,.xlsx"
+                      accept="image/*,application/pdf,.xlsx,audio/mpeg,.mp3"
                       multiple
                       onChange={handleFileInput}
                       variant="unstyled"
@@ -126,7 +126,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
                   </label>
                 )}
                 <p className={styles['empty-formats']}>
-                  Supported formats: PNG, JPEG, GIF, PDF, XLSX
+                  Supported formats: PNG, JPEG, GIF, PDF, XLSX, MP3
                 </p>
               </div>
             </div>
