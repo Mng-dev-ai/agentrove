@@ -658,3 +658,33 @@ async def test_m4v_is_served_as_mp4_without_a_system_mime_table() -> None:
     stdout, _ = await process.communicate()
 
     assert stdout.decode().splitlines()[-1:] == ["video/mp4"]
+
+
+async def test_a_media_url_streams_a_video_until_its_chat_is_deleted(
+    videos: VideoClient,
+) -> None:
+    chat_id = await videos.new_chat()
+    sent = await videos.send("chat", chat_id, await videos.upload("clip.m4v"))
+    assert sent.status_code == 200, sent.text
+    await wait_for_latest_assistant(videos.client, videos.headers, chat_id)
+    [message] = await videos.user_messages(chat_id)
+    [video] = message["video_attachments"]
+    created = await videos.client.post(
+        f"/api/v1/attachments/{video['id']}/media-url", headers=videos.headers
+    )
+    assert created.status_code == 200, created.text
+    url = created.json()["url"]
+
+    full = await videos.client.get(url)
+    part = await videos.client.get(url, headers={"Range": "bytes=6-10"})
+    deleted = await videos.client.delete(
+        f"/api/v1/chat/chats/{chat_id}", headers=videos.headers
+    )
+    gone = await videos.client.get(url)
+
+    assert (full.status_code, full.content) == (200, VIDEO)
+    assert full.headers["content-type"] == "video/mp4"
+    assert (part.status_code, part.content) == (206, VIDEO[6:11])
+    assert part.headers["content-range"] == f"bytes 6-10/{len(VIDEO)}"
+    assert deleted.status_code == 204, deleted.text
+    assert gone.status_code == 404
