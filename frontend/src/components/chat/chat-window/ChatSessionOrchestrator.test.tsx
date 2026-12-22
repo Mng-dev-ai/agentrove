@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { useChatData } from '@/hooks/useChatData';
 import { useChatInputMessageContext } from '@/hooks/useChatInputMessageContext';
@@ -10,6 +10,8 @@ import { useChatSessionState } from '@/hooks/useChatSessionContext';
 import { chatService } from '@/services/chatService';
 import { modelService } from '@/services/modelService';
 import { useChatStore } from '@/store/chatStore';
+import { useDraftStore } from '@/store/draftStore';
+import { forgetChat } from '@/store/forgetChat';
 import type { Chat, Model } from '@/types/chat.types';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
 
@@ -47,7 +49,7 @@ function Pane() {
   );
 }
 
-it('puts a rejected first send back in the composer and does not repeat it on reopening', async () => {
+async function openWithFirstSend() {
   vi.spyOn(chatService, 'getChat').mockResolvedValue({
     id: 'c1',
     last_model_id: 'sonnet',
@@ -83,6 +85,17 @@ it('puts a rejected first send back in the composer and does not repeat it on re
     );
   const { unmount } = openChat();
   await waitFor(() => expect(createCompletion).toHaveBeenCalledTimes(1));
+  return { createCompletion, file, getMessages, openChat, rejectSend, unmount };
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
+});
+
+it('puts a rejected first send back in the composer and does not repeat it on reopening', async () => {
+  const { createCompletion, file, getMessages, openChat, rejectSend, unmount } =
+    await openWithFirstSend();
   expect(screen.getByText('1 messages, draft:')).toBeTruthy();
 
   await act(async () => rejectSend(new Error('offline')));
@@ -96,4 +109,14 @@ it('puts a rejected first send back in the composer and does not repeat it on re
   await waitFor(() => expect(getMessages).toHaveBeenCalledTimes(2));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(createCompletion).toHaveBeenCalledTimes(1);
+});
+
+it('does not put a rejected first send back in a chat deleted meanwhile', async () => {
+  const { rejectSend, unmount } = await openWithFirstSend();
+  unmount();
+  forgetChat('c1');
+
+  await act(async () => rejectSend(new Error('offline')));
+
+  expect(useDraftStore.getState().drafts).toEqual({});
 });

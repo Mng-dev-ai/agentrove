@@ -6,6 +6,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useStreamStore } from '@/store/streamStore';
 import { fetchAutoSteerQueuedMessages } from '@/hooks/queries/useSettingsQueries';
 import { chatMachineId } from '@/store/machineOrigin';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { buildComposerPrompt, formatComposerSelections } from '@/utils/composerSelections';
@@ -109,6 +110,7 @@ export function useInputSubmit({
       return;
     }
 
+    const { getDraft, openReturn, closeReturn } = useDraftStore.getState();
     const sideQuestion = sideQuestionIntent(messageRef.current, chat, chatModel);
     if (sideQuestion) {
       if (sideQuestion.kind === 'refuse') toast.error(sideQuestion.message);
@@ -118,6 +120,7 @@ export function useInputSubmit({
       const sideAgentKind = sideQuestion.model.agent_kind;
       const sentFiles = attachedFiles ?? [];
       const sentSelections = attachedSelections;
+      const ticket = openReturn(parentChatId);
       sideQuestionPendingRef.current = true;
       onAttach?.([]);
       void startSideQuestion(
@@ -133,7 +136,8 @@ export function useInputSubmit({
         },
       )
         .then(() => {
-          if (messageRef.current === text) setMessage('');
+          closeReturn(ticket);
+          if (getDraft(parentChatId).text === text) setMessage('');
           const uiStore = useUIStore.getState();
           const current = uiStore.composerSelectionsByChat[parentChatId] ?? [];
           for (let index = current.length - 1; index >= 0; index -= 1) {
@@ -143,7 +147,9 @@ export function useInputSubmit({
           }
         })
         .catch((error: unknown) => {
-          onAttach?.((current) => [...sentFiles, ...current]);
+          if (closeReturn(ticket)) {
+            returnDraft(parentChatId, { text: '', files: sentFiles, selections: [] });
+          }
           toast.error(sideQuestionErrorMessage(error));
         })
         .finally(() => {
@@ -172,6 +178,7 @@ export function useInputSubmit({
       const text = messageRef.current;
       const sentFiles = attachedFiles ?? [];
       const fullMessage = buildComposerPrompt(attachedSelections, text.trim(), sentFiles);
+      const ticket = openReturn(chatId);
       void fetchAutoSteerQueuedMessages(queryClient, chatMachineId(chatId))
         .then(async (autoSteer) => {
           const sendNow = autoSteer && !sentFiles.some(isUploadedVideoFile);
@@ -187,6 +194,7 @@ export function useInputSubmit({
               files: attachedFiles ?? undefined,
               sendNow,
             });
+          closeReturn(ticket);
           if (result.send_now_failed) {
             void useMessageQueueStore.getState().fetchQueue(chatId);
           }
@@ -195,11 +203,9 @@ export function useInputSubmit({
           }
         })
         .catch((error: unknown) => {
-          setMessage(messageRef.current ? `${text}\n${messageRef.current}` : text);
-          onAttach?.((current) => [...sentFiles, ...current]);
-          attachedSelections.forEach((selection) =>
-            useUIStore.getState().addComposerSelection(chatId, selection),
-          );
+          if (closeReturn(ticket)) {
+            returnDraft(chatId, { text, files: sentFiles, selections: attachedSelections });
+          }
           toast.error(error instanceof Error ? error.message : 'Failed to send message');
         });
       setMessage('');

@@ -1,15 +1,9 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
-import { useDiscardVideosOnUnmount } from '@/hooks/useVideoUploads';
+import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useDraftStore } from '@/store/draftStore';
+import { useUIStore } from '@/store/uiStore';
 
 interface UseInputStateParams {
-  chatId: string | undefined;
+  chatId: string;
 }
 
 interface UseInputStateResult {
@@ -20,56 +14,40 @@ interface UseInputStateResult {
   clearInput: () => void;
 }
 
-const unsentMessages = new Map<string, string>();
-const chatsWithUnsentFiles = new Set<string>();
-
-function unsentMessage(chatId: string | undefined): string {
-  return (chatId && unsentMessages.get(chatId)) || '';
-}
-
 export function hasUnsentInput(chatId: string): boolean {
-  return unsentMessages.has(chatId) || chatsWithUnsentFiles.has(chatId);
+  return (
+    chatId in useDraftStore.getState().drafts ||
+    !!useUIStore.getState().composerSelectionsByChat[chatId]?.length
+  );
 }
 
 export function useInputState({ chatId }: UseInputStateParams): UseInputStateResult {
-  const [inputMessage, setInputMessageState] = useState(() => unsentMessage(chatId));
-  const [inputFiles, setInputFiles] = useState<File[]>([]);
-  useDiscardVideosOnUnmount(inputFiles);
-  const inputMessageRef = useRef(inputMessage);
-  const prevChatIdRef = useRef(chatId);
-
-  if (prevChatIdRef.current !== chatId) {
-    prevChatIdRef.current = chatId;
-    inputMessageRef.current = unsentMessage(chatId);
-    setInputMessageState(inputMessageRef.current);
-    setInputFiles([]);
-  }
+  const { text: inputMessage, files: inputFiles } = useDraftStore((state) =>
+    state.getDraft(chatId),
+  );
 
   const setInputMessage = useCallback(
-    (value: SetStateAction<string>) => {
-      const next = typeof value === 'function' ? value(inputMessageRef.current) : value;
-      inputMessageRef.current = next;
-      if (chatId) {
-        if (next) unsentMessages.set(chatId, next);
-        else unsentMessages.delete(chatId);
-      }
-      setInputMessageState(next);
-    },
+    (value: SetStateAction<string>) =>
+      useDraftStore.getState().updateDraft(chatId, (draft) => ({
+        ...draft,
+        text: typeof value === 'function' ? value(draft.text) : value,
+      })),
     [chatId],
   );
 
-  useEffect(() => {
-    if (!chatId || inputFiles.length === 0) return;
-    chatsWithUnsentFiles.add(chatId);
-    return () => {
-      chatsWithUnsentFiles.delete(chatId);
-    };
-  }, [chatId, inputFiles]);
+  const setInputFiles = useCallback(
+    (value: SetStateAction<File[]>) =>
+      useDraftStore.getState().updateDraft(chatId, (draft) => ({
+        ...draft,
+        files: typeof value === 'function' ? value(draft.files) : value,
+      })),
+    [chatId],
+  );
 
   const clearInput = useCallback(() => {
     setInputMessage('');
     setInputFiles([]);
-  }, [setInputMessage]);
+  }, [setInputMessage, setInputFiles]);
 
   return {
     inputMessage,

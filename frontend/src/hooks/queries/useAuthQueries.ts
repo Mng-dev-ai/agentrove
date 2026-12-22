@@ -4,6 +4,7 @@ import { authService } from '@/services/authService';
 import type { AuthResponse, User } from '@/types/user.types';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
 import { useChatStore } from '@/store/chatStore';
+import { useDraftStore } from '@/store/draftStore';
 import { useNewThreadStore } from '@/store/newThreadStore';
 import { useUIStore } from '@/store/uiStore';
 import { PENDING_NEW_CHAT_KEY } from '@/types/ui.types';
@@ -107,12 +108,13 @@ export const useLogoutMutation = createMutation<void, Error, void>(
   async (queryClient) => {
     await queryClient.cancelQueries();
     queryClient.clear();
-    // SPA logout doesn't reload — the next session must not inherit buffers, the New
-    // thread draft or the last thread.
+    // SPA logout doesn't reload — the next session must not inherit buffers, drafts
+    // or the last thread.
     clearAllStreamState();
     useNewThreadStore.getState().close();
     useNewThreadStore.getState().clearDraft();
     useChatStore.getState().setAttachedFilesForChat(PENDING_NEW_CHAT_KEY, []);
-    useUIStore.setState({ lastThread: null });
+    useDraftStore.getState().cleanupChats(() => true);
+    useUIStore.setState({ lastThread: null, composerSelectionsByChat: {} });
   },
 );

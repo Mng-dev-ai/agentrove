@@ -1,6 +1,7 @@
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
 import { useDiffCommentsStore } from '@/store/diffCommentsStore';
 import { useDiffReviewStore } from '@/store/diffReviewStore';
+import { useDraftStore } from '@/store/draftStore';
 import {
   channelMachineId,
   chatMachineId,
@@ -35,6 +36,7 @@ function forgetChats(isForgotten: (chatId: string) => boolean): void {
   useChatSettingsStore.getState().cleanupChats(isForgotten);
   useModelStore.getState().cleanupChats(isForgotten);
   useMessageQueueStore.getState().cleanupChats(isForgotten);
+  useDraftStore.getState().cleanupChats(isForgotten);
   // Last: a machine-scoped isForgotten reads the origins this removes.
   forgetChatOrigins(isForgotten);
 }

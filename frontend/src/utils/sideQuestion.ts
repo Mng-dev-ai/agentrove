@@ -105,12 +105,10 @@ function mayBeUnusedSideChat(chatId: string): boolean {
   return (
     isSideChat(queryClient.getQueryData<Chat>(queryKeys.chat(chatId))) &&
     !turnStartsByChat.has(chatId) &&
-    !useUIStore.getState().composerSelectionsByChat[chatId]?.length &&
     !hasUnsentInput(chatId)
   );
 }
 
-// Decides before the pane unmounts: its composer attachments live only while it is mounted.
 function discardUnusedSideChatsClosedBy(closePanes: () => void): void {
   const candidates = useUIStore.getState().splitChatIds.filter(mayBeUnusedSideChat);
   closePanes();
