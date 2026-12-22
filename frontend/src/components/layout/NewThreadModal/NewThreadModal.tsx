@@ -20,6 +20,7 @@ import { ComposerAttachmentSlots } from '@/components/chat/message-input/Compose
 import { InputSuggestionsPanel } from '@/components/chat/message-input/InputSuggestionsPanel';
 import { SendButton } from '@/components/chat/message-input/SendButton';
 import { AttachButton } from '@/components/chat/message-input/AttachButton';
+import { VoiceRecorder } from '@/components/chat/message-input/VoiceRecorder';
 import { EnhanceButton } from '@/components/chat/message-input/EnhanceButton';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { WorkspaceSelector } from '@/components/chat/workspace-selector/WorkspaceSelector';
@@ -66,6 +67,7 @@ import { useModelSelection, useModelMap, useModelsQuery } from '@/hooks/queries/
 import { useFastModeOption } from '@/components/chat/fast-mode-selector/fastModes';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { buildAgentChatFields } from '@/utils/chatRequest';
+import { buildComposerPrompt } from '@/utils/composerSelections';
 import { buildFileStructureFromSandboxFiles } from '@/utils/file';
 import { ThreadSettings } from './ThreadSettings';
 import styles from './NewThreadModal.module.scss';
@@ -318,13 +320,13 @@ function NewThreadDialog() {
       );
       clearDraft();
       close();
-      navigate(`/channels/${channel.id}`, { state: { initialDraft: prompt } });
+      navigate(`/channels/${channel.id}`, { state: { initialDraft: message.trim() } });
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const prompt = message.trim();
+    const prompt = buildComposerPrompt([], message.trim(), attachedFiles ?? []);
     if (!prompt || isLoading) return;
     if (isRemote && machineStatus(targetMachineId) !== 'online') {
       toast.error(`${machineName(targetMachineId)} is not connected`);
@@ -487,6 +489,11 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
               actions.setShowFileUpload(true);
             }}
           />
+          <VoiceRecorder
+            recorder={state.recorder}
+            machineId={state.machineId}
+            disabled={state.isDisabled}
+          />
         </div>
       </div>
       <div className={styles.footer}>
@@ -503,7 +510,12 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
         )}
         <SendButton
           status={sendStatus}
-          disabled={sendStatus === 'idle' || state.isEnhancing || state.isDisabled}
+          disabled={
+            sendStatus === 'idle' ||
+            state.isEnhancing ||
+            state.isDisabled ||
+            (state.recorder.state.status === 'recording' && sendStatus === 'ready')
+          }
           onClick={actions.handleSendClick}
           showLoadingSpinner={state.showLoadingSpinner}
         />

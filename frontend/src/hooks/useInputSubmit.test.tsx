@@ -2,7 +2,7 @@
 
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 import type { UserSettings } from '@/types/user.types';
@@ -56,7 +56,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = 
     disabled: false,
     hasContent: true,
     onSubmit: vi.fn(),
-    setPreviewDismissed: vi.fn(),
+    isRecording: false,
     isStreaming: false,
     onStopStream: vi.fn(),
     isLoading: false,
@@ -214,6 +214,26 @@ describe('useInputSubmit — submitOrStop send path', () => {
     expect(opts.onSubmit).not.toHaveBeenCalled();
     expect(opts.onStopStream).not.toHaveBeenCalled();
   });
+});
+
+describe('useInputSubmit — while recording', () => {
+  it('ignores Enter with text', () => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { opts, result } = render({ formRef, isRecording: true });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    act(() => result.current.handleSubmit({ preventDefault: vi.fn() } as unknown as FormEvent));
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isStreaming: true, hasContent: false }, { isLoading: true }])(
+    'still stops the agent (%o)',
+    (state) => {
+      const { opts, result } = render({ isRecording: true, ...state });
+      act(() => result.current.handleKeyDown(keyDown('Enter')));
+      expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('useInputSubmit — keyboard handling', () => {

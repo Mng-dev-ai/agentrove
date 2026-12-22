@@ -31,10 +31,12 @@ vi.mock('./InputControls', () => ({ ComposerFooter: () => null, ModelControls: (
 function Composer({
   isStreaming,
   selectedModelId = 'claude-x',
+  attachedFiles = null,
   onSubmit,
 }: {
   isStreaming: boolean;
   selectedModelId?: string;
+  attachedFiles?: File[] | null;
   onSubmit: (e: FormEvent) => void;
 }) {
   const [message, setMessage] = useState('');
@@ -50,6 +52,7 @@ function Composer({
           selectedModelId={selectedModelId}
           onModelChange={vi.fn()}
           chatId="chat-1"
+          attachedFiles={attachedFiles}
         />
       </ChatProvider>
       <Toaster />
@@ -57,7 +60,11 @@ function Composer({
   );
 }
 
-function renderComposer(props: { isStreaming: boolean; selectedModelId?: string }) {
+function renderComposer(props: {
+  isStreaming: boolean;
+  selectedModelId?: string;
+  attachedFiles?: File[];
+}) {
   const onSubmit = vi.fn((e: FormEvent) => e.preventDefault());
   render(<Composer {...props} onSubmit={onSubmit} />);
   const textbox = screen.getByLabelText<HTMLTextAreaElement>('Message input');
@@ -121,6 +128,18 @@ describe('Input send/queue path', () => {
     expect(textbox.value).toBe('hello world');
     expect(queueService.queueMessage).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the audio chip when the submit does not send', () => {
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:voice', revokeObjectURL: () => {} }),
+    );
+    const file = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+    const { onSubmit } = renderComposer({ isStreaming: false, attachedFiles: [file] });
+    fireEvent.click(screen.getByLabelText('Send message'));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('voice.mp3')).toBeTruthy();
   });
 
   it('does not submit or queue an empty draft', () => {

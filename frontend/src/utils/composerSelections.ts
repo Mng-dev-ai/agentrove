@@ -1,4 +1,5 @@
 import type { ComposerSelection } from '@/store/uiStore';
+import { isUploadedAudioFile } from '@/utils/fileTypes';
 
 const BACKTICK_RUN = /`+/g;
 
@@ -17,4 +18,14 @@ export function formatComposerSelections(selections: ComposerSelection[], messag
     return s.comment ? `${block}\n${s.comment}` : block;
   });
   return [...blocks, message].filter(Boolean).join('\n\n');
+}
+
+export function buildComposerPrompt(
+  selections: ComposerSelection[],
+  message: string,
+  files: File[],
+): string {
+  const prompt = formatComposerSelections(selections, message);
+  if (prompt.trim()) return prompt;
+  return files.some(isUploadedAudioFile) ? 'Voice message' : '';
 }

@@ -21,7 +21,7 @@ import { useStreamCallbacks } from '@/hooks/useStreamCallbacks';
 import { useStreamReconnect } from '@/hooks/useStreamReconnect';
 import { chatService } from '@/services/chatService';
 import { useUIStore } from '@/store/uiStore';
-import { formatComposerSelections } from '@/utils/composerSelections';
+import { buildComposerPrompt } from '@/utils/composerSelections';
 
 interface UseChatStreamingParams {
   chatId: string | undefined;
@@ -359,7 +359,7 @@ export function useChatStreaming({
       let result;
       try {
         result = await handleMessageSendAction(
-          formatComposerSelections(selections, draftMessage),
+          buildComposerPrompt(selections, draftMessage, draftFiles),
           draftFiles,
         );
       } finally {

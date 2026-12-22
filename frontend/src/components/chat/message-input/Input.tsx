@@ -1,6 +1,7 @@
 import { memo, type Dispatch, type SetStateAction } from 'react';
 import { SendButton } from './SendButton';
 import { AttachButton } from './AttachButton';
+import { VoiceRecorder } from './VoiceRecorder';
 import { EnhanceButton } from './EnhanceButton';
 import { Textarea } from './Textarea';
 import { ComposerFooter, ModelControls } from './InputControls';
@@ -81,13 +82,20 @@ function InputLayout() {
         </>
       }
       leading={
-        <AttachButton
-          disabled={state.isDisabled}
-          onAttach={() => {
-            actions.resetDragState();
-            actions.setShowFileUpload(true);
-          }}
-        />
+        <>
+          <AttachButton
+            disabled={state.isDisabled}
+            onAttach={() => {
+              actions.resetDragState();
+              actions.setShowFileUpload(true);
+            }}
+          />
+          <VoiceRecorder
+            recorder={state.recorder}
+            machineId={state.machineId}
+            disabled={state.isDisabled}
+          />
+        </>
       }
       textarea={(placeholder) => (
         <>
@@ -117,7 +125,12 @@ function InputLayout() {
           <ModelControls />
           <SendButton
             status={sendStatus}
-            disabled={sendStatus === 'idle' || state.isEnhancing || state.isDisabled}
+            disabled={
+              sendStatus === 'idle' ||
+              state.isEnhancing ||
+              state.isDisabled ||
+              (state.recorder.state.status === 'recording' && sendStatus === 'ready')
+            }
             onClick={actions.handleSendClick}
             type="button"
             showLoadingSpinner={state.showLoadingSpinner}

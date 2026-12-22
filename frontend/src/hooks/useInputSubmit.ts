@@ -8,7 +8,7 @@ import { fetchAutoSteerQueuedMessages } from '@/hooks/queries/useSettingsQueries
 import { chatMachineId } from '@/store/machineOrigin';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
-import { formatComposerSelections } from '@/utils/composerSelections';
+import { buildComposerPrompt, formatComposerSelections } from '@/utils/composerSelections';
 import { coercePermissionModeForAgent } from '@/components/chat/permission-mode-selector/permissionModes';
 import { coerceThinkingModeForAgent } from '@/components/chat/thinking-mode-selector/thinkingModes';
 import {
@@ -31,7 +31,7 @@ interface UseInputSubmitOptions {
   disabled: boolean;
   hasContent: boolean;
   onSubmit: (e: React.FormEvent) => void;
-  setPreviewDismissed: React.Dispatch<React.SetStateAction<boolean>>;
+  isRecording: boolean;
   isStreaming: boolean;
   onStopStream?: () => void;
   isLoading: boolean;
@@ -59,7 +59,7 @@ export function useInputSubmit({
   disabled,
   hasContent,
   onSubmit,
-  setPreviewDismissed,
+  isRecording,
   isStreaming,
   onStopStream,
   isLoading,
@@ -86,12 +86,11 @@ export function useInputSubmit({
     (event: React.FormEvent) => {
       event.preventDefault();
       if (disabled) return;
-      if (!hasContent) return;
+      if (!hasContent || isRecording) return;
 
-      setPreviewDismissed(true);
       onSubmit(event);
     },
-    [disabled, hasContent, onSubmit, setPreviewDismissed],
+    [disabled, hasContent, isRecording, onSubmit],
   );
 
   const submitOrStop = useCallback(() => {
@@ -101,6 +100,11 @@ export function useInputSubmit({
     }
 
     if (disabled) return;
+
+    if (isRecording) {
+      if (isLoading && !isStreaming) onStopStream?.();
+      return;
+    }
 
     const sideQuestion = sideQuestionIntent(messageRef.current, chat, chatModel);
     if (sideQuestion) {
@@ -162,8 +166,8 @@ export function useInputSubmit({
       const fastMode = settings.fastModeByChat[chatId] ?? DEFAULT_FAST_MODE;
       const validPersona = resolvePersona(persona, personas);
       const text = messageRef.current;
-      const fullMessage = formatComposerSelections(attachedSelections, text.trim());
       const sentFiles = attachedFiles ?? [];
+      const fullMessage = buildComposerPrompt(attachedSelections, text.trim(), sentFiles);
       void fetchAutoSteerQueuedMessages(queryClient, chatMachineId(chatId))
         .then(async (sendNow) => {
           const result = await useMessageQueueStore
@@ -196,7 +200,6 @@ export function useInputSubmit({
       setMessage('');
       onAttach?.([]);
       if (attachedSelections.length > 0) useUIStore.getState().clearComposerSelections(chatId);
-      setPreviewDismissed(true);
       return;
     }
 
@@ -206,8 +209,6 @@ export function useInputSubmit({
     }
 
     if (!hasContent) return;
-
-    setPreviewDismissed(true);
 
     const formElement = formRef.current;
     if (formElement && typeof formElement.requestSubmit === 'function') {
@@ -223,6 +224,7 @@ export function useInputSubmit({
   }, [
     disabled,
     hasContent,
+    isRecording,
     isLoading,
     isStreaming,
     onStopStream,
@@ -243,7 +245,6 @@ export function useInputSubmit({
     persona,
     formRef,
     messageRef,
-    setPreviewDismissed,
   ]);
 
   const handleRemoveSelection = useCallback(

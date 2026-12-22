@@ -41,6 +41,7 @@ targets:
       properties:
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: AgentRove uses the camera to attach photos to chats.
+        NSMicrophoneUsageDescription: AgentRove uses the microphone to record voice messages.
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:

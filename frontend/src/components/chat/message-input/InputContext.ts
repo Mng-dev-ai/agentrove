@@ -1,6 +1,7 @@
 import { createContext, type RefObject } from 'react';
 import type { MentionItem, SlashCommand } from '@/types/ui.types';
 import type { ComposerSelection } from '@/store/uiStore';
+import type { VoiceRecorderControls } from '@/hooks/useVoiceRecorder';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 import type { DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
 import type { SendButtonStatus } from './SendButton';
@@ -24,6 +25,7 @@ export interface InputState {
   dropdownPosition: DropdownPosition;
   attachedFiles: File[] | null;
   attachedSelections: ComposerSelection[];
+  recorder: VoiceRecorderControls;
   previewUrls: string[];
   editingImageIndex: number | null;
   contextUsage?: ContextUsageInfo;

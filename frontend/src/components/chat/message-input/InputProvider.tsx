@@ -9,6 +9,7 @@ import { useInputAttachments } from '@/hooks/useInputAttachments';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
 import { useInputSuggestions } from '@/hooks/useInputSuggestions';
 import { useInputSubmit } from '@/hooks/useInputSubmit';
+import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   InputContext,
   InputStateContext,
@@ -25,6 +26,7 @@ import {
   type Chat,
   type Model,
 } from '@/types/chat.types';
+import { isUploadedAudioFile } from '@/utils/fileTypes';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
 // Stable fallback so chat-less composers (New thread) don't churn the selector.
@@ -91,23 +93,19 @@ export function InputProvider({
 
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [previewDismissed, setPreviewDismissed] = useState(false);
   const [cursorPosition, setCursorPosition] = useState(0);
   const messageRef = useRef(message);
   messageRef.current = message;
 
   const hasMessage = message.trim().length > 0;
   // A selection chip is prompt content on its own — it can be sent without text.
-  const hasContent = hasMessage || attachedSelections.length > 0;
+  const hasContent =
+    hasMessage ||
+    attachedSelections.length > 0 ||
+    (attachedFiles?.some(isUploadedAudioFile) ?? false);
   const hasAttachments = (attachedFiles?.length ?? 0) > 0;
 
-  const prevHasAttachments = useRef(hasAttachments);
-  if (prevHasAttachments.current !== hasAttachments) {
-    prevHasAttachments.current = hasAttachments;
-    setPreviewDismissed(false);
-  }
-
-  const showPreview = showAttachedFilesPreview && hasAttachments && !previewDismissed;
+  const showPreview = showAttachedFilesPreview && hasAttachments;
 
   const {
     previewUrls,
@@ -125,6 +123,8 @@ export function InputProvider({
     resetDragState,
     handlePaste,
   } = useInputAttachments({ machineId: modelMachineId, attachedFiles, onAttach });
+
+  const recorder = useVoiceRecorder((file) => onAttach?.((current) => [...current, file]));
 
   const { isEnhancing, handleEnhancePrompt } = useInputEnhance({
     setMessage,
@@ -166,7 +166,7 @@ export function InputProvider({
       disabled,
       hasContent,
       onSubmit,
-      setPreviewDismissed,
+      isRecording: recorder.state.status === 'recording',
       isStreaming,
       onStopStream,
       isLoading,
@@ -222,6 +222,7 @@ export function InputProvider({
       dropdownPosition,
       attachedFiles,
       attachedSelections,
+      recorder,
       previewUrls,
       editingImageIndex,
       contextUsage: visibleContextUsage,
@@ -254,6 +255,7 @@ export function InputProvider({
       dropdownPosition,
       attachedFiles,
       attachedSelections,
+      recorder,
       previewUrls,
       editingImageIndex,
       visibleContextUsage,

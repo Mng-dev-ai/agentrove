@@ -1,36 +1,12 @@
 @use '@/styles/globals/animations' as anim;
-@use '@/styles/globals/responsive' as responsive;
+@use '@/styles/globals/controls' as controls;
 
 .tooltip-wrap {
   display: flex;
 }
 
 .enhance-button {
-  @include anim.transition-colors;
-  @include responsive.touch-target;
-  padding: var(--space-2);
-  border-radius: var(--radius-full);
-  color: var(--theme-text-tertiary);
-
-  @include responsive.hover {
-    background-color: var(--theme-surface-hover);
-    color: var(--theme-text-secondary);
-  }
-
-  &:active {
-    transform: scale(0.95);
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-    color: var(--theme-text-tertiary);
-  }
-
-  // Dark theme brightens the hover text one step further (matches the old dark: pair)
-  :global([data-theme='dark']) &:hover {
-    color: var(--theme-text-primary);
-  }
+  @include controls.composer-icon-button;
 }
 
 .icon {

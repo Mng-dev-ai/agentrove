@@ -25,6 +25,7 @@
     "desktop:build": "tauri build"
   },
   "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
     "@monaco-editor/react": "^4.6.0",
     "@pierre/diffs": "^1.6.4",
     "@pierre/trees": "^1.0.0",
