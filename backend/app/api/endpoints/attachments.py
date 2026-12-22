@@ -86,6 +86,7 @@ async def serve_media(
             detail="Could not validate credentials",
         )
     response = await attachment_service.get_preview(attachment_id, user.id, db)
+    response.headers["Content-Security-Policy"] = "sandbox"
     # Release before the body streams — see preview_temp_attachment.
     await db.close()
     return response
