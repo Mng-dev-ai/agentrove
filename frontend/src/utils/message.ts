@@ -26,6 +26,17 @@ export function chatStatusTone(flags: {
 export const isAssistantMessage = (msg: Pick<Message, 'role' | 'is_bot'>) =>
   msg.is_bot ?? msg.role === 'assistant';
 
+export function mergeVideoAttachments<
+  T extends { attachments?: object[] | null; video_attachments?: object[] | null },
+>(value: T): T {
+  if (!value.video_attachments?.length) return value;
+  return {
+    ...value,
+    attachments: [...(value.attachments ?? []), ...value.video_attachments],
+    video_attachments: undefined,
+  };
+}
+
 export function createInitialMessage(
   prompt: string,
   attachedFiles: File[] | null,

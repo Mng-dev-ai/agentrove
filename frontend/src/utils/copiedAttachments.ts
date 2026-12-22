@@ -30,13 +30,14 @@ export function rememberCopiedAttachments(
   attachments: MessageAttachment[],
   chatId: string | undefined,
 ): void {
-  if (attachments.length === 0) {
+  const copyable = attachments.filter(({ file_type }) => file_type !== 'video');
+  if (copyable.length === 0) {
     copied = null;
     return;
   }
   const apiClient = resolveChatClient(chatId);
   const files = Promise.all(
-    attachments.map((attachment, index) => toFile(attachment, index, apiClient)),
+    copyable.map((attachment, index) => toFile(attachment, index, apiClient)),
   );
   files.catch((error) =>
     logger.error('Copied attachments download failed', 'copiedAttachments', error),

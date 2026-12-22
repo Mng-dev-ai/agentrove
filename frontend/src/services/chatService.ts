@@ -2,6 +2,7 @@ import { apiClient, getMachineClient, resolveChatClient, StreamResponse } from '
 import { ensureResponse, serviceCall, buildQueryString } from '@/services/base/BaseService';
 import { AuthEventSource } from '@/services/authEventSource';
 import { validateRequired, validateId } from '@/utils/validation';
+import { mergeVideoAttachments } from '@/utils/message';
 import { chatStorage } from '@/utils/storage';
 import { appendFiles } from '@/utils/videoUpload';
 import {
@@ -153,7 +154,8 @@ async function getMessages(
     const endpoint = `/chat/chats/${chatId}/messages${queryString}`;
 
     const response = await resolveChatClient(chatId).get<PaginatedMessages>(endpoint);
-    return ensureResponse(response, 'Failed to fetch messages');
+    const page = ensureResponse(response, 'Failed to fetch messages');
+    return { ...page, items: page.items.map(mergeVideoAttachments) };
   });
 }
 

@@ -25,6 +25,7 @@ import { StreamProcessingError } from '@/types/stream.types';
 import { chatService } from '@/services/chatService';
 import { streamConnection } from '@/services/streamConnection';
 import { logger } from '@/utils/logger';
+import { mergeVideoAttachments } from '@/utils/message';
 import { chatStorage } from '@/utils/storage';
 
 export interface StreamOptions {
@@ -167,7 +168,7 @@ class StreamService {
         checkpointId: payload.checkpoint_id ?? null,
         content: payload.content,
         modelId: payload.model_id,
-        attachments: payload.attachments,
+        attachments: mergeVideoAttachments(payload).attachments,
         // Handoff comes from the finishing stream — messageId is the prior turn.
         priorMessageId: envelope.messageId,
         priorDurationMs:

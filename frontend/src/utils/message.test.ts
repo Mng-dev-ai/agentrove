@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { makeMessage } from '@/test/fixtures';
-import { isAssistantMessage, createInitialMessage, createAttachmentsFromFiles } from './message';
+import {
+  isAssistantMessage,
+  createInitialMessage,
+  createAttachmentsFromFiles,
+  mergeVideoAttachments,
+} from './message';
 
 describe('isAssistantMessage', () => {
   it('trusts is_bot=true regardless of role', () => {
@@ -56,5 +61,18 @@ describe('createAttachmentsFromFiles', () => {
       { filename: 'a.png', file_type: 'image', file_url: png },
       { filename: 'b.pdf', file_type: 'pdf', file_url: pdf },
     ]);
+  });
+});
+
+describe('mergeVideoAttachments', () => {
+  it('merges once, and accepts a backend that sends no video field', () => {
+    const [image, video] = [{ id: 'image' }, { id: 'video' }];
+    const merged = mergeVideoAttachments({ attachments: [image], video_attachments: [video] });
+    expect(merged.attachments).toEqual([image, video]);
+    expect(mergeVideoAttachments(merged).attachments).toEqual([image, video]);
+    expect(mergeVideoAttachments({ attachments: [image] }).attachments).toEqual([image]);
+    expect(
+      mergeVideoAttachments({ attachments: null, video_attachments: [video] }).attachments,
+    ).toEqual([video]);
   });
 });

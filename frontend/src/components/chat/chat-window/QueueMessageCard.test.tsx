@@ -7,6 +7,8 @@ import { QueueMessageCard } from './QueueMessageCard';
 import { SetChatInputMessageContext } from '@/contexts/ChatInputMessageContextDefinition';
 import type { LocalQueuedMessage } from '@/types/queue.types';
 
+vi.mock('@/hooks/useChatContext', () => ({ useChatContext: () => ({ chatId: 'c1' }) }));
+
 function makeMessage(over: Partial<LocalQueuedMessage> = {}): LocalQueuedMessage {
   const id = over.id ?? 'msg-1';
   return {
@@ -76,6 +78,12 @@ describe('QueueMessageCard', () => {
     const { onCancel } = renderCard();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel message' }));
     expect(onCancel).toHaveBeenCalledWith('msg-1');
+  });
+
+  it('shows a server video as a file tile', () => {
+    const attachments = [{ file_url: '/api/v1/attachments/v1/preview', file_type: 'video' }];
+    renderCard({ attachments });
+    expect(screen.queryByText('Error')).toBeNull();
   });
 
   it('sends a synced message now', () => {

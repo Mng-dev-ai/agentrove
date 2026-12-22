@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import type { PaginatedMessages } from '@/types/api.types';
-import type { Chat } from '@/types/chat.types';
+import type { Chat, MessageAttachment } from '@/types/chat.types';
 import { makeMessage, readMessagePages, seedMessagePages } from '@/test/fixtures';
 import { insertMessagesInCache, insertStartedTurnInCache } from './cachePatch';
 
@@ -114,6 +114,29 @@ describe('insertStartedTurnInCache', () => {
       model_id: 'new-model',
       checkpoint_id: 'cp1',
     });
+  });
+
+  it('puts a video from video_attachments into the user message', () => {
+    const video: MessageAttachment = {
+      id: 'v1',
+      message_id: 'u1',
+      file_url: '/v',
+      file_type: 'video',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    seedMessagePages(queryClient, 'c1', [page('a0')]);
+    insertStartedTurnInCache(queryClient, {
+      kind: 'stream_started',
+      chat_id: 'c1',
+      message_id: 'a1',
+      user_message_id: 'u1',
+      content: 'watch',
+      attachments: [],
+      video_attachments: [video],
+      model_id: 'model',
+      checkpoint_id: null,
+    });
+    expect(readMessagePages(queryClient, 'c1')![0][1].attachments).toEqual([video]);
   });
 
   const turnStarted = (turn: number) => ({

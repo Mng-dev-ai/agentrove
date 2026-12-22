@@ -4,6 +4,7 @@ import { patchChatInCache, patchQueryData } from '@/hooks/queries/chatListCache'
 import type { ChatEvent, Message, MessageAttachment } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import { createTurnMessages, insertMessagesById } from '@/hooks/stream/messageUpdates';
+import { mergeVideoAttachments } from '@/utils/message';
 
 // Explicit chatId (unlike addMessageToCache) — needed when off-screen streams flush.
 export function updateMessageInCacheForChat(
@@ -157,7 +158,7 @@ export function insertStartedTurnInCache(
       assistantMessageId: event.message_id,
       content: event.content,
       appNotice: event.app_notice,
-      attachments: event.attachments ?? [],
+      attachments: mergeVideoAttachments(event).attachments,
       modelId: event.model_id,
       checkpointId: event.checkpoint_id,
     }),

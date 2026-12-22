@@ -15,6 +15,7 @@ import type {
   ChannelMessage,
   ChannelPermissionRequest,
 } from '@/types/channel.types';
+import type { MessageAttachment } from '@/types/chat.types';
 
 const CH = 'ch1';
 const FIXTURE_ENVELOPES = channelEnvelopes as ChannelEnvelope[];
@@ -238,5 +239,20 @@ describe('backend channel envelope fixture', () => {
           break;
       }
     }
+  });
+});
+
+describe('channel message videos', () => {
+  it('puts a video from video_attachments into the attachments', () => {
+    const video: MessageAttachment = {
+      id: 'v1',
+      message_id: 'm',
+      file_url: '/v',
+      file_type: 'video',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    store().holdChannel(CH);
+    store().mergeMessages(CH, [{ ...message('m', 1, 1), video_attachments: [video] }]);
+    expect(slice().messages.m.attachments).toEqual([video]);
   });
 });

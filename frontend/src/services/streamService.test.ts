@@ -6,6 +6,7 @@ import { useChannelStore } from '@/store/channelStore';
 import { useChannelTurnStore } from '@/store/channelTurnStore';
 import { useStreamStore } from '@/store/streamStore';
 import type { ChannelEnvelope, ChannelMember } from '@/types/channel.types';
+import type { MessageAttachment } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
 import { chatStorage } from '@/utils/storage';
@@ -123,5 +124,47 @@ describe('streamService channel lists on open', () => {
     h.onOpen({ afterGap: row.afterGap });
 
     expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(row.refreshed);
+  });
+});
+
+describe('streamService queue handoff', () => {
+  it('puts a video from video_attachments into the attachments', () => {
+    const video: MessageAttachment = {
+      id: 'v1',
+      message_id: 'u1',
+      file_url: '/v',
+      file_type: 'video',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const onQueueProcess = vi.fn();
+    useStreamStore.getState().addStream({
+      id: 'stream',
+      chatId: 'chat',
+      messageId: 'a0',
+      startTime: 0,
+      isActive: true,
+      callbacks: { onQueueProcess },
+    });
+
+    deliver({
+      chatId: 'chat',
+      messageId: 'a0',
+      streamId: 's1',
+      seq: 9,
+      kind: 'queue_processing',
+      payload: {
+        queued_message_id: 'q1',
+        user_message_id: 'u1',
+        assistant_message_id: 'a1',
+        checkpoint_id: null,
+        content: 'watch',
+        model_id: 'model',
+        attachments: [],
+        video_attachments: [video],
+        prior_duration_ms: null,
+      },
+    });
+
+    expect(onQueueProcess).toHaveBeenCalledWith(expect.objectContaining({ attachments: [video] }));
   });
 });
