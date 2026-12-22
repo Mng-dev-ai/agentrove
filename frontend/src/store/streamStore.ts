@@ -136,7 +136,10 @@ export const useStreamStore = create<StreamState>((set, get) => ({
         streamIdByChatMessage: nextIndex,
         activeStreamMetadata: hasOtherStreamsForChat
           ? state.activeStreamMetadata
-          : removeStreamMetadataEntry(state.activeStreamMetadata, stream.chatId),
+          : state.activeStreamMetadata.filter(
+              // A replayed end must not clear a newer turn a resync already recorded.
+              (item) => item.chatId !== stream.chatId || item.messageId !== stream.messageId,
+            ),
       };
     });
   },

@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import {
   applyCreatedChat,
   invalidateMachineChatLists,
@@ -156,6 +156,8 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
   // Guards in-flight resync snapshots across teardown (logout flips enabled) —
   // a late response must not register ghost stream indicators.
   let cancelled = false;
+  const ownsChatQuery = ({ queryKey }: Query) =>
+    chatMachineId(queryKey[1] as string | undefined) === origin.machineId;
 
   const unsubscribe = subscribeChatEventsFeed({
     createSource: origin.createSource,
@@ -163,13 +165,21 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
     // Missed events while feed was down — refetch lists/caches and re-register streams.
     onResync: () => {
       void invalidateMachineChatLists(queryClient, origin.machineId);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.chatAll });
+      // Every machine's feed resyncs on a wake, so each refetches only its own chats.
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.chatAll,
+        predicate: ownsChatQuery,
+      });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.messagesAll,
-        predicate: ({ queryKey }) =>
-          chatMachineId(queryKey[1] as string | undefined) === origin.machineId,
+        predicate: ownsChatQuery,
       });
-      resyncActiveStreams(origin.getActiveStreams, () => cancelled, origin.logContext);
+      void resyncActiveStreams(
+        origin.machineId,
+        origin.getActiveStreams,
+        () => cancelled,
+        origin.logContext,
+      );
     },
     resyncOnOpen: origin.resyncOnOpen,
     logContext: origin.logContext,

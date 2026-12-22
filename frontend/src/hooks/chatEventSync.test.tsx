@@ -11,13 +11,15 @@ import {
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { getChat, localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
-  getChat: vi.fn(),
-  localSource: vi.fn(),
-  localStreams: vi.fn(),
-  machineSource: vi.fn(),
-  machineStreams: vi.fn(),
-}));
+const { checkChatStatus, getChat, localSource, localStreams, machineSource, machineStreams } =
+  vi.hoisted(() => ({
+    checkChatStatus: vi.fn(),
+    getChat: vi.fn(),
+    localSource: vi.fn(),
+    localStreams: vi.fn(),
+    machineSource: vi.fn(),
+    machineStreams: vi.fn(),
+  }));
 
 vi.mock('@/services/chatService', () => ({
   chatService: {
@@ -26,6 +28,7 @@ vi.mock('@/services/chatService', () => ({
     getActiveStreams: (machineId: string) =>
       machineId === 'local' ? localStreams() : machineStreams(),
     getChat: (chatId: string) => getChat(chatId),
+    checkChatStatus: (chatId: string) => checkChatStatus(chatId),
   },
 }));
 
@@ -39,6 +42,7 @@ import {
   forgetChannelOrigin,
 } from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
+import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import chatEvents from '@/test/chatEvents.json';
@@ -201,7 +205,8 @@ beforeEach(() => {
     mountedSurfaceId: null,
     handledPaneRequests: [],
   });
-  useStreamStore.setState({ activeStreamMetadata: [] });
+  useStreamStore.setState({ activeStreamMetadata: [], completedChatIds: new Set() });
+  usePermissionStore.setState({ pendingRequests: new Map() });
   useMachineStore.setState({
     machines: [MACHINE_ID, OTHER_MACHINE_ID].map((id) => ({
       id,
@@ -212,6 +217,7 @@ beforeEach(() => {
   });
   localStreams.mockResolvedValue([]);
   machineStreams.mockResolvedValue([]);
+  checkChatStatus.mockResolvedValue({ has_active_task: true });
 });
 
 describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
@@ -377,6 +383,68 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
   });
 
+  it('replaces, settles and keeps tracked streams by the state before the request', async () => {
+    const [ended, restarted, late, waiting] = ['e', 'r', 'l', 'w'].map((s) => `${chatId}-${s}`);
+    [ended, restarted, late, waiting].forEach(origin.own);
+    const source = await mount(origin);
+    const { addStreamMetadata } = useStreamStore.getState();
+    for (const id of [ended, restarted, waiting]) {
+      addStreamMetadata({ chatId: id, messageId: 'old', startTime: 0 });
+    }
+    const request = { request_id: 'r1', tool_name: 'Bash', tool_input: {}, options: [], seq: 1 };
+    usePermissionStore.setState({
+      pendingRequests: new Map([
+        [ended, [request]],
+        [waiting, [request]],
+      ]),
+    });
+    checkChatStatus.mockImplementation(async (id: string) => ({
+      has_active_task: id === restarted || id === waiting,
+      pending_permissions: [],
+    }));
+    let answer!: (streams: { chat_id: string; message_id: string }[]) => void;
+    origin.getActiveStreams.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    source.reconnect();
+    addStreamMetadata({ chatId: late, messageId: 'new', startTime: 0 });
+    answer([
+      { chat_id: restarted, message_id: 'new' },
+      { chat_id: waiting, message_id: 'old' },
+    ]);
+
+    await waitFor(() => expect([...useStreamStore.getState().completedChatIds]).toEqual([ended]));
+    expect(trackedStreams()).toEqual([
+      { chatId: restarted, messageId: 'new' },
+      { chatId: waiting, messageId: 'old' },
+      { chatId: late, messageId: 'new' },
+    ]);
+    expect(checkChatStatus).not.toHaveBeenCalledWith(late);
+    expect(usePermissionStore.getState().pendingRequests.size).toBe(0);
+  });
+
+  it('requests the active streams once per wake', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const now = vi.spyOn(Date, 'now');
+    const source = await mount(origin);
+    source.onopen?.();
+    origin.getActiveStreams.mockClear();
+    origin.createSource.mockClear();
+
+    now.mockReturnValue(0);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    now.mockReturnValue(6000);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(origin.createSource).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    source.onopen?.();
+    source.onopen?.();
+
+    expect(origin.getActiveStreams).toHaveBeenCalledTimes(1);
+  });
+
   it('adds an attachment once to a cached message and keeps a pending invalidation', async () => {
     origin.own(chatId);
     const untouched = makeMessage('m2');
@@ -494,7 +562,7 @@ describe('chat events from a remote origin', () => {
     source.reconnect();
 
     await waitFor(() => expect(isInvalidated(remote.chatsKey)).toBe(true));
-    await waitFor(() => expect(machineStreams).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(machineStreams).toHaveBeenCalledTimes(1));
     expect(trackedStreams()).toEqual([]);
   });
 
@@ -514,8 +582,10 @@ describe('chat events from a remote origin', () => {
     expect(isInvalidated(queryKeys.messages(chatId))).toBe(false);
 
     cleanup();
+    machineStreams.mockClear();
     const second = await mount(origin);
     second.onopen?.();
+    expect(machineStreams).toHaveBeenCalledTimes(1);
 
     expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
     expect(isInvalidated(queryKeys.messages(localChatId))).toBe(false);

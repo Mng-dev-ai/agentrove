@@ -223,6 +223,32 @@ describe('streamConnection', () => {
     expect(sources()[0].closed).toBe(true);
   });
 
+  it('reopens a live feed once after 6 s hidden but not after 4 s', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const hideFor = async (ms: number) => {
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(ms);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(200);
+    };
+    startStream('c1');
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await hideFor(4000);
+    expect(sources()).toHaveLength(1);
+
+    chatStorage.setEventId('c1', '9');
+    await hideFor(6000);
+    expect(sources()).toHaveLength(2);
+    expect(sources()[0].closed).toBe(true);
+    expect(latest().cursors).toEqual({ c1: 9 });
+  });
+
   const attachChat = async () => {
     startStream('c2');
     streamConnection.requestReplay('c2');
