@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
+import { memo, use, useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import clsx from 'clsx';
 import { X, Pencil, CornerDownRight, FileText, FileSpreadsheet, Send } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
@@ -6,6 +6,7 @@ import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { Textarea } from '@/components/ui/primitives/Textarea/Textarea';
 import { resolveChatClient } from '@/lib/api';
 import { AudioAttachment } from '@/components/ui/attachment-viewer/AudioAttachment';
+import { ChatContext } from '@/contexts/ChatContextDefinition';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useSetChatInputMessage } from '@/hooks/useChatInputMessageContext';
 import { detectFileType, isUploadedAudioFile } from '@/utils/fileTypes';
@@ -66,10 +67,6 @@ function LocalFilePreview({ file, uploading }: { file: File; uploading: boolean 
       }
     };
   }, [file]);
-
-  if (fileType === 'audio') {
-    return <AudioAttachment source={file} filename={file.name} isUploading={uploading} />;
-  }
 
   if (fileType === 'image' && imageSrc) {
     return (
@@ -154,16 +151,6 @@ function AuthenticatedPreview({ attachment }: { attachment: QueueAttachment }) {
     };
   }, [attachment.file_url, attachment.file_type, chatId]);
 
-  if (attachment.file_type === 'audio') {
-    return (
-      <AudioAttachment
-        source={attachment.file_url}
-        filename={attachment.filename || 'Attachment'}
-        chatId={chatId}
-      />
-    );
-  }
-
   if (attachment.file_type === 'pdf') {
     return (
       <div className={styles['file-thumb-icon']}>
@@ -222,24 +209,45 @@ export const QueueMessageCard = memo(function QueueMessageCard({
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const chat = use(ChatContext);
   const setComposerMessage = useSetChatInputMessage();
   const draft = editContent.trim();
   const isDirty = isEditing && draft !== '' && draft !== message.content;
   const previews = message.attachments?.length
-    ? message.attachments.map((att, idx) => ({
-        isAudio: att.file_type === 'audio',
-        element: <AuthenticatedPreview key={att.file_url || idx} attachment={att} />,
-      }))
-    : (message.files ?? []).map((file, idx) => ({
-        isAudio: isUploadedAudioFile(file),
-        element: (
-          <LocalFilePreview
-            key={`${file.name}-${file.lastModified}-${idx}`}
-            file={file}
-            uploading={!message.synced}
-          />
-        ),
-      }));
+    ? message.attachments.map((att, idx) => {
+        const key = att.file_url || idx;
+        const isAudio = att.file_type === 'audio';
+        return {
+          isAudio,
+          element: isAudio ? (
+            <AudioAttachment
+              key={key}
+              source={att.file_url}
+              filename={att.filename || 'Attachment'}
+              chatId={chat?.chatId}
+            />
+          ) : (
+            <AuthenticatedPreview key={key} attachment={att} />
+          ),
+        };
+      })
+    : (message.files ?? []).map((file, idx) => {
+        const key = `${file.name}-${file.lastModified}-${idx}`;
+        const isAudio = isUploadedAudioFile(file);
+        return {
+          isAudio,
+          element: isAudio ? (
+            <AudioAttachment
+              key={key}
+              source={file}
+              filename={file.name}
+              isUploading={!message.synced}
+            />
+          ) : (
+            <LocalFilePreview key={key} file={file} uploading={!message.synced} />
+          ),
+        };
+      });
   const audioPreviews = previews.filter((preview) => preview.isAudio);
   const thumbPreviews = previews.filter((preview) => !preview.isAudio);
 
