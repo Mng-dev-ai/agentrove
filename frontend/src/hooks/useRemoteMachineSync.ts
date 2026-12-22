@@ -12,6 +12,8 @@ import { registerActiveStreams } from '@/utils/activeStreams';
 import { logger } from '@/utils/logger';
 import type { ActiveStreamSnapshot } from '@/types/stream.types';
 
+const syncedMachineIds = new Set<string>();
+
 function getOwnedStreams(machineId: string): Promise<ActiveStreamSnapshot[]> {
   return chatService
     .getActiveStreams(machineId)
@@ -23,6 +25,8 @@ export function useRemoteMachineSync(machineId: string): void {
 
   useEffect(() => {
     let cancelled = false;
+    const resyncOnOpen = syncedMachineIds.has(machineId);
+    syncedMachineIds.add(machineId);
 
     getOwnedStreams(machineId)
       .then((active) => {
@@ -63,6 +67,7 @@ export function useRemoteMachineSync(machineId: string): void {
         }
         return chatMachineId(event.chat_id) === machineId;
       },
+      resyncOnOpen,
     });
 
     return () => {

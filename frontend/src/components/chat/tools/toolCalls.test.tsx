@@ -77,3 +77,39 @@ describe('tool cards render recorded ACP tool calls', () => {
     for (const text of row.absent) expect(container.textContent).not.toContain(text);
   });
 });
+
+describe('tool cards without their result', () => {
+  const renderCard = async (tool: ToolAggregate, agentKind: AgentKind) => {
+    const Card = getToolComponent(tool.name, agentKind);
+    const { container } = render(
+      <MemoryRouter>
+        <Suspense fallback={null}>
+          <Card tool={tool} />
+        </Suspense>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(container.querySelector('.tool-card')).not.toBeNull());
+    for (const toggle of container.querySelectorAll('[aria-expanded="false"]')) {
+      fireEvent.click(toggle);
+    }
+    return container.textContent;
+  };
+
+  it('titles a Codex edit without an empty file name', async () => {
+    const row = toolCalls.find(({ id }) => id === 'codex-edit')!;
+    const text = await renderCard({ ...toolFromExpected(row), result: undefined }, 'codex');
+    expect(text).toBe('Edited files');
+  });
+
+  it('claims no answer on an OpenCode question', async () => {
+    const question: ToolAggregate = {
+      id: 'q1',
+      name: 'question',
+      title: 'question',
+      status: 'completed',
+      input: { questions: [{ question: 'Which database?' }] },
+      children: [],
+    };
+    expect(await renderCard(question, 'opencode')).toBe('Answered 1 questionWhich database?');
+  });
+});

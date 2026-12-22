@@ -516,6 +516,7 @@ async def test_host_agent_token_is_limited_to_the_mcp_client_routes(
         ("GET", "/api/v1/sandbox/sandbox-1/files/metadata"),
         ("GET", "/api/v1/github/repositories"),
         ("POST", f"/api/v1/chat/chats/{uuid4()}/attachments/sandbox"),
+        ("PUT", f"/api/v1/chat/messages/{uuid4()}/attachments/{uuid4()}"),
         ("POST", "/api/v1/auth/pairing"),
         ("POST", f"/api/v1/attachments/{uuid4()}/media-url"),
         ("GET", "/api/v1/auth/devices"),

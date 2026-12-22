@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { execFileSync } from 'child_process';
 import path from 'path';
 import { generatePaletteCss, generateDiffPaletteCss } from './src/styles/generatePaletteCss';
 import { BASE_PALETTES, PALETTES } from './src/styles/palettes';
@@ -35,7 +36,33 @@ function paletteCssPlugin(): Plugin {
   };
 }
 
+function git(...args: string[]): string {
+  try {
+    return execFileSync('git', args, {
+      cwd: __dirname,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
+const buildCommit =
+  process.env.VITE_BUILD_COMMIT || git('rev-parse', '--short', 'HEAD') || 'unknown';
+// scripts/ios-install.sh can rewrite the entitlements under src-tauri on every run, and Vite
+// writes a vite.config.ts.timestamp-*.mjs beside this file while loading it.
+const buildDirty =
+  git('status', '--porcelain', '--', '.', ':!src-tauri', ':!vite.config.ts.timestamp-*') !== '';
+const buildDate =
+  process.env.VITE_BUILD_DATE || `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
 export default defineConfig({
+  define: {
+    __BUILD_COMMIT__: JSON.stringify(buildCommit),
+    __BUILD_DIRTY__: JSON.stringify(buildDirty),
+    __BUILD_DATE__: JSON.stringify(buildDate),
+  },
   plugins: [react(), paletteCssPlugin()],
   css: {
     preprocessorOptions: {

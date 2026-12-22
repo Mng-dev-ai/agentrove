@@ -1,5 +1,5 @@
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { markChannelViewed } from '@/hooks/queries/useChannelQueries';
+import { CHANNELS_STALE_MS, markChannelViewed } from '@/hooks/queries/useChannelQueries';
 import { queryClient } from '@/lib/queryClient';
 import { useStreamStore } from '@/store/streamStore';
 import { useElicitationStore } from '@/store/elicitationStore';
@@ -70,9 +70,12 @@ class StreamService {
 
   constructor() {
     streamConnection.configure({
-      onOpen: () => {
+      onOpen: ({ afterGap }) => {
         useChannelStore.getState().bumpStreamEpoch();
-        void queryClient.invalidateQueries({ queryKey: queryKeys.channelsAll });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.channelsAll,
+          predicate: (query) => afterGap || query.isStaleByTime(CHANNELS_STALE_MS),
+        });
       },
       onEnvelopeData: (raw) => this.handleEnvelopeData(raw),
       onConnectionFailure: (chatIds) => this.failStreamsForChats(chatIds),

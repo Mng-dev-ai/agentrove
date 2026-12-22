@@ -47,7 +47,25 @@ function normalizeMessage(msg: Message): Message {
     duration_ms: msg.duration_ms,
     checkpoint_id: msg.checkpoint_id,
     tool_results_omitted: msg.tool_results_omitted,
+    unconfirmed_terminal: msg.unconfirmed_terminal,
   };
+}
+
+function settleLocallyEndedTurns(local: Message[], fetched: Message[]): Message[] {
+  const settledRow = (message: Message) =>
+    message.unconfirmed_terminal
+      ? fetched.find(
+          (update) =>
+            update.id === message.id &&
+            update.stream_status !== 'in_progress' &&
+            !update.unconfirmed_terminal,
+        )
+      : undefined;
+  if (!local.some(settledRow)) return local;
+  return local.map((message) => {
+    const update = settledRow(message);
+    return update ? normalizeMessage(update) : message;
+  });
 }
 
 function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {
@@ -65,6 +83,21 @@ function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {
     return normalizeMessage(update);
   });
   return changed ? settled : local;
+}
+
+function addFetchedAttachments(local: Message[], fetched: Message[]): Message[] {
+  const fetchedById = new Map(fetched.map((message) => [message.id, message]));
+  let changed = false;
+  const merged = local.map((message) => {
+    const update = fetchedById.get(message.id);
+    if (message.role !== 'assistant' || !update) return message;
+    const localIds = new Set(message.attachments.map(({ id }) => id));
+    if (update.attachments.every(({ id }) => localIds.has(id))) return message;
+    changed = true;
+    const missing = normalizeMessage(update).attachments.filter(({ id }) => !localIds.has(id));
+    return { ...message, attachments: [...message.attachments, ...missing] };
+  });
+  return changed ? merged : local;
 }
 
 // Normalize fetched messages into local state; inject synthetic user msg for route initial prompts.
@@ -85,16 +118,27 @@ export function useMessageInitialization({
   const lastMergedKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!fetchedMessages || !chatId || wasAborted) return;
+    if (!fetchedMessages || !chatId) return;
+
+    if (wasAborted) {
+      setMessages((prev) => addFetchedAttachments(prev, fetchedMessages));
+      return;
+    }
 
     if (isLoading || (isStreaming && initializedChatRef.current === chatId)) {
       const fetchedKey = `${chatId}:${fetchedMessages
-        .map((message) => `${message.id}:${message.stream_status}`)
+        .map(
+          ({ id, stream_status, attachments }) =>
+            `${id}:${stream_status}:${attachments.map((attachment) => attachment.id).join('|')}`,
+        )
         .join(',')}`;
       if (lastMergedKeyRef.current === fetchedKey) return;
       lastMergedKeyRef.current = fetchedKey;
       setMessages((prev) => {
-        const settled = settleFinishedTurns(prev, fetchedMessages);
+        const settled = addFetchedAttachments(
+          settleFinishedTurns(prev, fetchedMessages),
+          fetchedMessages,
+        );
         const existingIds = new Set(prev.map((message) => message.id));
         if (fetchedMessages.every((message) => existingIds.has(message.id))) return settled;
         const incoming = fetchedMessages.map((message) =>
@@ -167,4 +211,9 @@ export function useMessageInitialization({
     setMessages,
     setInitialPrompt,
   ]);
+
+  // Not gated on wasAborted: a turn ended by Stop settles only from a fetched page.
+  useEffect(() => {
+    setMessages((prev) => settleLocallyEndedTurns(prev, fetchedMessages));
+  }, [fetchedMessages, setMessages]);
 }

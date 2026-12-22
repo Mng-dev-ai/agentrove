@@ -41,3 +41,8 @@
   height: var(--space-8);
   padding-block: var(--space-1-5);
 }
+
+.build-stamp {
+  @include type.type-meta;
+  color: var(--theme-text-tertiary);
+}

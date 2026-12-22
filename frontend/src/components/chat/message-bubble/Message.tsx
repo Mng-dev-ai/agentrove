@@ -140,6 +140,9 @@ export interface AssistantMessageProps extends SharedContentProps {
   // space under the action row, so the text of a reader at the bottom does not move.
   holdTrailer: boolean;
   toolResultsOmitted: boolean;
+  // The server may still be adding to the turn's render, so it must not be cached.
+  hasLiveOutput: boolean;
+  awaitingStream: boolean;
   isCompleted: boolean;
 }
 
@@ -158,6 +161,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   reserveTrailer,
   holdTrailer,
   toolResultsOmitted,
+  hasLiveOutput,
+  awaitingStream,
   isCompleted,
 }: AssistantMessageProps) {
   const { chatId, sandboxId } = useChatContext();
@@ -185,7 +190,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   // message, so tool renderers can handle per-agent rawInput shape variations
   // (e.g. Copilot's apply_patch vs. Codex's structured changes).
   const agentKind = modelId ? resolveAgentKind(modelMap, modelId) : undefined;
-  const omittedToolResults = useMemo(
+  const omittedRender = useMemo(
     () => (toolResultsOmitted && chatId ? { chatId, messageId: id } : undefined),
     [toolResultsOmitted, chatId, id],
   );
@@ -210,7 +215,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           durationMs={durationMs}
           onSuggestionSelect={onSuggestionSelect}
           agentKind={agentKind}
-          omittedToolResults={omittedToolResults}
+          omittedToolResults={hasLiveOutput ? undefined : omittedRender}
+          liveToolOutput={hasLiveOutput ? omittedRender : undefined}
+          awaitingStream={awaitingStream}
         />
       </MessageText>
 

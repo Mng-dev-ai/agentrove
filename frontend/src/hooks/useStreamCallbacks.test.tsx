@@ -530,6 +530,32 @@ describe('terminal events', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it('drops the cached render on a server terminal, not on a local one or without an id', () => {
+    const renderKey = queryKeys.messageRender('a1');
+    const isInvalidated = () => queryClient.getQueryState(renderKey)?.isInvalidated;
+    queryClient.setQueryData(renderKey, { events: [] });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderCallbacks();
+
+    act(() => {
+      result.current.onComplete('a1', undefined, 'cancelled');
+      result.current.onError(new Error('Stream connection error'), 'a1');
+      result.current.onComplete(undefined, 's1');
+      result.current.onError(new Error('Overloaded'), undefined, 's1');
+    });
+    expect(isInvalidated()).toBe(false);
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey?.[0])).not.toContain(
+      renderKey[0],
+    );
+
+    act(() => result.current.onComplete('a1', 's1'));
+    expect(isInvalidated()).toBe(true);
+
+    queryClient.setQueryData(renderKey, { events: [] });
+    act(() => result.current.onError(new Error('Overloaded'), 'a1', 's1'));
+    expect(isInvalidated()).toBe(true);
+  });
+
   it('toasts an error that has no message to attach to', () => {
     const toastError = vi.spyOn(toast, 'error');
     const { result } = renderCallbacks();

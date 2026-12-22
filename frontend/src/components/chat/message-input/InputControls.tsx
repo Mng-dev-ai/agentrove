@@ -9,6 +9,7 @@ import { useInputState, useInputActions } from '@/hooks/useInputContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useGitBranchesQuery } from '@/hooks/queries/useSandboxQueries';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { SelectorDot } from '@/components/ui/primitives/SelectorDot/SelectorDot';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
 import { MobileComposerSettings } from './ComposerSettings';
@@ -60,7 +61,12 @@ export function ComposerFooter() {
   const isMobile = useIsMobile();
 
   const { sandboxId, worktreeCwd } = useChatContext();
-  const { data: branchesData } = useGitBranchesQuery(sandboxId, !!sandboxId, worktreeCwd);
+  const launchSettled = useLaunchSettled();
+  const { data: branchesData } = useGitBranchesQuery(
+    sandboxId,
+    !!sandboxId && launchSettled,
+    worktreeCwd,
+  );
 
   const showBranch = !!sandboxId && !!branchesData?.is_git_repo && branchesData.branches.length > 0;
 

@@ -24,6 +24,7 @@ import { ChatSelectionActions } from './ChatSelectionActions';
 import { StatusTypewriter } from './StatusTypewriter';
 import { useChatScroll } from './useChatScroll';
 import { TextRevealContext, type TextReveal } from './TextRevealContext';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useStreamStore } from '@/store/streamStore';
 import { useMessageQueueStore, EMPTY_QUEUE, sendQueuedMessageNow } from '@/store/messageQueueStore';
 import { useChatContext } from '@/hooks/useChatContext';
@@ -94,11 +95,12 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
     chatId ? (storeState.queues.get(chatId) ?? EMPTY_QUEUE) : EMPTY_QUEUE,
   );
 
+  const launchSettled = useLaunchSettled();
   useEffect(() => {
-    if (chatId) {
+    if (chatId && launchSettled) {
       void useMessageQueueStore.getState().fetchQueue(chatId);
     }
-  }, [chatId]);
+  }, [chatId, launchSettled]);
 
   const handleCancelMessage = useCallback(
     (messageId: string) => {
@@ -300,6 +302,10 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
                 durationMs={msg.duration_ms}
                 checkpointId={msg.checkpoint_id}
                 toolResultsOmitted={msg.tool_results_omitted}
+                hasLiveOutput={
+                  msg.stream_status === 'in_progress' || msg.unconfirmed_terminal === true
+                }
+                awaitingStream={isLastBotMessage && msg.stream_status === 'in_progress'}
                 isCompleted={msg.stream_status === 'completed'}
                 // Idle-gated so prompt suggestions unmount in the send commit itself —
                 // unmounting when the placeholder lands shifts the anchored turn late.

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
 import { useRunStreamAction } from '@/hooks/useRunStreamAction';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import styles from './StreamActionsBar.module.scss';
 
 interface StreamActionsBarProps {
@@ -16,7 +17,7 @@ interface StreamActionsBarProps {
 export function StreamActionsBar({ chatId, pending }: StreamActionsBarProps) {
   const { data: chat } = useChatQuery(chatId);
   // Stream actions come from the instance that owns the chat (local or cloud VPS).
-  const { data: settings } = useSettingsForChatQuery(chatId);
+  const { data: settings } = useSettingsForChatQuery(chatId, useLaunchSettled());
   const runAction = useRunStreamAction(chat);
 
   const enabledActions = (settings?.stream_actions ?? []).filter((action) => action.enabled);

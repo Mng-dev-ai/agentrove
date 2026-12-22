@@ -2,7 +2,11 @@ import type { Channel } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
 import type { LastThread } from '@/types/ui.types';
 
-export type RootTarget = { kind: 'loading' } | { kind: 'thread'; path: string } | { kind: 'empty' };
+export type RootTarget =
+  | { kind: 'loading' }
+  // restored: the recorded thread, which may have been archived or deleted elsewhere
+  | { kind: 'thread'; path: string; restored?: true }
+  | { kind: 'empty' };
 
 // archived: still reachable by link, so not evicted, but `/` doesn't reopen it
 type ThreadStatus = 'exists' | 'archived' | 'pending' | 'gone';
@@ -21,10 +25,10 @@ export const isNotFoundError = (error: unknown): boolean =>
 
 // Only a 404 means gone, and it outranks cached data. Any other error (a machine not yet
 // online, a 5xx) still opens the thread, whose page shows that state and recovers.
-export function recordedThreadStatus(query: {
-  data: object | undefined;
-  error: unknown;
-}): ThreadStatus {
+export function recordedThreadStatus(
+  query: { data: object | undefined; error: unknown } | undefined,
+): ThreadStatus {
+  if (!query) return 'pending';
   if (isNotFoundError(query.error)) return 'gone';
   if (query.data && 'archived_at' in query.data && query.data.archived_at) return 'archived';
   return query.data || query.error ? 'exists' : 'pending';
@@ -43,10 +47,10 @@ export function resolveRootTarget({
   channels,
   isLoadingThreads,
 }: RootTargetInput): RootTarget {
-  if (lastThread && lastThreadStatus === 'exists') {
-    return { kind: 'thread', path: threadPath(lastThread) };
+  if (lastThread && (lastThreadStatus === 'exists' || lastThreadStatus === 'pending')) {
+    return { kind: 'thread', path: threadPath(lastThread), restored: true };
   }
-  if (lastThreadStatus === 'pending' || isLoadingThreads) return { kind: 'loading' };
+  if (isLoadingThreads) return { kind: 'loading' };
   const candidates: (LastThread & { updatedAt: number })[] = [
     ...chats.map(({ id, updated_at }) => ({
       kind: 'chat' as const,

@@ -28,6 +28,8 @@ import type {
 import type { Message } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 
+export const CHANNELS_STALE_MS = 30_000;
+
 export const useMachinesChannels = (enabled: boolean) => {
   const remoteIds = useRemoteMachineIds();
   const connections = useMachineStore((state) => state.connections);
@@ -50,7 +52,7 @@ export const useMachinesChannels = (enabled: boolean) => {
       queryFn: () => channelService.listChannels(machineId),
       enabled:
         enabled && (machineId === LOCAL_MACHINE_ID || connections[machineId]?.status === 'online'),
-      staleTime: 30_000,
+      staleTime: CHANNELS_STALE_MS,
       retry: retryTransientOnce,
     })),
     combine,

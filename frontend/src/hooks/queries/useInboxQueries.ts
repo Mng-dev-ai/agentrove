@@ -11,6 +11,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { createMutation } from '@/hooks/queries/createMutation';
 import { listLoadState, retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useAuthStore } from '@/store/authStore';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { mergeRecentSources } from '@/utils/mergeRecentSources';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -79,6 +80,7 @@ async function failedMachines(
 export const useInboxAcrossMachines = () => {
   const queryClient = useQueryClient();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const enabled = useLaunchSettled() && isAuthenticated;
   const remoteIds = useOnlineRemoteMachineIds();
 
   const local = useInfiniteQuery({
@@ -86,7 +88,7 @@ export const useInboxAcrossMachines = () => {
     queryFn: ({ pageParam }) => inboxService.listInbox(pageParam, LOCAL_MACHINE_ID),
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     initialPageParam: undefined as string | undefined,
-    enabled: isAuthenticated,
+    enabled,
     refetchInterval: POLL_INTERVAL_MS,
     retry: retryTransientOnce,
   });
@@ -98,7 +100,7 @@ export const useInboxAcrossMachines = () => {
           machineId,
           queryClient.getQueryData<InboxList[]>(queryKeys.machine.inbox(machineId))?.length ?? 1,
         ),
-      enabled: isAuthenticated,
+      enabled,
       refetchInterval: POLL_INTERVAL_MS,
       retry: retryTransientOnce,
     })),

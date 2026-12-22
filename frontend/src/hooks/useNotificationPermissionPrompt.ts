@@ -7,7 +7,7 @@ import { requestNotificationPermission } from '@/utils/notifications';
 // one-shot listener for the first one after sign-in. Settings must resolve
 // before arming — a gesture-time fetch would outlive the activation window.
 export function useNotificationPermissionPrompt(enabled: boolean): void {
-  const { data } = useSettingsQuery({ enabled });
+  const { data } = useSettingsQuery({ enabled: enabled && !isTauri() });
   // undefined until loaded — don't arm until it is explicitly on.
   const notificationsOn = data?.notifications_enabled;
 

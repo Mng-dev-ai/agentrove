@@ -8,7 +8,7 @@ import { logger } from '@/utils/logger';
 type StreamApiClient = ReturnType<typeof resolveChatClient>;
 
 interface StreamConnectionHandlers {
-  onOpen: () => void;
+  onOpen: (open: { afterGap: boolean }) => void;
   onEnvelopeData: (raw: string) => void;
   onConnectionFailure: (chatIds: string[]) => void;
 }
@@ -22,6 +22,9 @@ interface ManagedConnection {
   stableTimer: ReturnType<typeof setTimeout> | null;
   // Bumped on (re)open/teardown so in-flight async opens self-cancel.
   generation: number;
+  // The next open follows a failure or an earlier open, so channel events, which the feed
+  // never replays, may have been missed.
+  hadGap: boolean;
 }
 
 const RECONNECT_BASE_DELAY_MS = 1000;
@@ -51,6 +54,7 @@ class StreamConnectionManager {
       this.resumeTimer = null;
     }
     for (const connection of this.connections.values()) {
+      connection.hadGap = true;
       this.resetSocket(connection);
     }
   };
@@ -69,6 +73,7 @@ class StreamConnectionManager {
           continue;
         }
         connection.retryAttempts = 0;
+        connection.hadGap = true;
         this.open(client);
       }
     }, 100);
@@ -157,6 +162,7 @@ class StreamConnectionManager {
       retryTimer: null,
       stableTimer: null,
       generation: 0,
+      hadGap: false,
     };
     this.connections.set(client, connection);
 
@@ -175,6 +181,7 @@ class StreamConnectionManager {
     void this.connect(client, connection, generation, cursors, chatIds).catch((error) => {
       logger.error('Stream connection open failed', 'streamConnection', error);
       if (this.connections.get(client) === connection && connection.generation === generation) {
+        connection.hadGap = true;
         this.scheduleReconnect(client, connection);
       }
     });
@@ -210,11 +217,14 @@ class StreamConnectionManager {
     source.addEventListener('stall', () => {
       if (connection.source !== source) return;
       logger.warn('Stream connection stalled; reopening', 'streamConnection');
+      connection.hadGap = true;
       this.open(client);
     });
     source.onopen = () => {
       if (connection.source !== source) return;
-      this.handlers?.onOpen();
+      const afterGap = connection.hadGap;
+      connection.hadGap = true;
+      this.handlers?.onOpen({ afterGap });
       if (connection.source !== source || connection.stableTimer) return;
       connection.stableTimer = setTimeout(() => {
         connection.stableTimer = null;
@@ -230,6 +240,7 @@ class StreamConnectionManager {
       // Manual reopen with fresh cursors — EventSource auto-reconnect uses stale URL.
       source.close();
       connection.source = null;
+      connection.hadGap = true;
       this.scheduleReconnect(client, connection);
     };
 
@@ -271,6 +282,7 @@ class StreamConnectionManager {
     chatIds: Set<string>,
   ): void {
     // Keep map entry while failing streams so reconcile doesn't reopen mid-loop.
+    connection.hadGap = true;
     this.resetSocket(connection);
     if (chatIds.size > 0) {
       this.handlers?.onConnectionFailure([...chatIds]);
