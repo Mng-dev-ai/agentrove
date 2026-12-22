@@ -22,8 +22,8 @@ interface ManagedConnection {
   stableTimer: ReturnType<typeof setTimeout> | null;
   // Bumped on (re)open/teardown so in-flight async opens self-cancel.
   generation: number;
-  hasOpened: boolean;
-  // The feed was down since its last open; a reopen that only adds a cursor is not a gap.
+  // The next open follows a failure or an earlier open, so channel events, which the feed
+  // never replays, may have been missed.
   hadGap: boolean;
 }
 
@@ -162,7 +162,6 @@ class StreamConnectionManager {
       retryTimer: null,
       stableTimer: null,
       generation: 0,
-      hasOpened: false,
       hadGap: false,
     };
     this.connections.set(client, connection);
@@ -223,9 +222,8 @@ class StreamConnectionManager {
     });
     source.onopen = () => {
       if (connection.source !== source) return;
-      const afterGap = connection.hasOpened && connection.hadGap;
-      connection.hasOpened = true;
-      connection.hadGap = false;
+      const afterGap = connection.hadGap;
+      connection.hadGap = true;
       this.handlers?.onOpen({ afterGap });
       if (connection.source !== source || connection.stableTimer) return;
       connection.stableTimer = setTimeout(() => {

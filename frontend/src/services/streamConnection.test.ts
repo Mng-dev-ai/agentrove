@@ -223,27 +223,33 @@ describe('streamConnection', () => {
     expect(sources()[0].closed).toBe(true);
   });
 
-  it('reports no gap on the first open or when attaching a chat reopens the feed', async () => {
-    startStream('c1');
-    await settle();
-    latest().onerror?.();
-    await vi.advanceTimersByTimeAsync(1000);
-    latest().onopen?.();
-    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
-
-    startStream('c2');
-    streamConnection.requestReplay('c2');
-    await settle();
-    latest().onopen?.();
-    expect(handlers.onOpen).toHaveBeenCalledTimes(2);
-    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
-  });
-
   const attachChat = async () => {
     startStream('c2');
     streamConnection.requestReplay('c2');
     await settle();
   };
+
+  it('reports no gap on a clean first open, then one on every reopen', async () => {
+    startStream('c1');
+    await settle();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+
+    await attachChat();
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenCalledTimes(2);
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: true });
+  });
+
+  it('reports no gap when a replay request replaces a feed that never opened', async () => {
+    startStream('c1');
+    await settle();
+    await attachChat();
+    expect(sources()).toHaveLength(2);
+
+    latest().onopen?.();
+    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
+  });
 
   it.each([
     {
@@ -292,25 +298,17 @@ describe('streamConnection', () => {
         await vi.advanceTimersByTimeAsync(15000);
       },
     },
-  ])('reports a gap after $source, once', async ({ interrupt }) => {
+  ])('reports a gap on a first open after $source', async ({ interrupt }) => {
     const release = streamConnection.retain(apiClient);
     startStream('c1');
-    await settle();
     streamConnection.requestReplay('c1');
     await settle();
-    latest().onopen?.();
-    const opened = latest();
+    const unopened = latest();
 
     await interrupt();
-    expect(latest()).not.toBe(opened);
+    expect(latest()).not.toBe(unopened);
     latest().onopen?.();
     expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: true });
-
-    startStream('c3');
-    streamConnection.requestReplay('c3');
-    await settle();
-    latest().onopen?.();
-    expect(handlers.onOpen).toHaveBeenLastCalledWith({ afterGap: false });
     release();
   });
 });

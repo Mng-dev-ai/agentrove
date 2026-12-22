@@ -1,5 +1,7 @@
 import { matchPath } from 'react-router-dom';
 import { create } from 'zustand';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { queryClient } from '@/lib/queryClient';
 import { chatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -22,12 +24,19 @@ interface LaunchGateState {
   release: () => void;
 }
 
-export const useLaunchGateStore = create<LaunchGateState>((set) => ({
+export const useLaunchGateStore = create<LaunchGateState>((set, get) => ({
   settled:
     !launchChatId ||
     chatMachineId(launchChatId) !== LOCAL_MACHINE_ID ||
     useUIStore.getState().sidebarOpen,
-  release: () => set({ settled: true }),
+  release: () => {
+    if (get().settled) return;
+    // Lists enabled after mount refetch only when stale, whatever their refetchOnMount
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
+    });
+    set({ settled: true });
+  },
 }));
 
 if (!useLaunchGateStore.getState().settled) {

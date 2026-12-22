@@ -31,7 +31,6 @@ import {
 
 const CHATS_PER_PAGE = 25;
 const RECENT_CHATS_PER_PAGE = 100;
-const PAGE_LOADED_AT = Date.now();
 
 export const MESSAGE_PAGE_SIZE = 20;
 
@@ -83,8 +82,6 @@ export const useInfiniteChatsQuery = (options?: {
     retry: retryTransientOnce,
     // Snapshot hydrates first paint; always refetch so out-of-band creates surface.
     refetchOnMount: 'always',
-    // A held launch enables these after mount, which refetches only stale data
-    staleTime: (query) => (query.state.dataUpdatedAt < PAGE_LOADED_AT ? 0 : 1000 * 60 * 5),
   });
 };
 
