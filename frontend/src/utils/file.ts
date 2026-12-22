@@ -200,13 +200,16 @@ export function detectLanguage(path: string): string {
   return LANGUAGE_MAP[extension] || 'plaintext';
 }
 
+export function oversizedFileMessage(file: File, limit: number): string {
+  return `File "${file.name}" exceeds ${formatBytes(limit)} limit`;
+}
+
 function toastOversized(files: File[], limit: number): void {
   if (files.length === 0) return;
-  const maxSize = formatBytes(limit);
   if (files.length === 1) {
-    toast.error(`File "${files[0].name}" exceeds ${maxSize} limit`);
+    toast.error(oversizedFileMessage(files[0], limit));
   } else {
-    toast.error(`${files.length} files exceed ${maxSize} limit`);
+    toast.error(`${files.length} files exceed ${formatBytes(limit)} limit`);
   }
 }
 

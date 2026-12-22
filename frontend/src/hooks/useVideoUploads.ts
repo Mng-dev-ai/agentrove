@@ -1,7 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { useMachineCapabilityQuery } from '@/hooks/queries/useMachineQueries';
+import { useUploadLimitsQuery } from '@/hooks/queries/useMachineQueries';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { isUploadedVideoFile } from '@/utils/fileTypes';
+import { oversizedFileMessage } from '@/utils/file';
+import { DEFAULT_UPLOAD_LIMITS, isUploadedVideoFile } from '@/utils/fileTypes';
 import {
   discardVideoUpload,
   isVideoUploaded,
@@ -11,16 +12,23 @@ import {
 } from '@/utils/videoUpload';
 
 export function useVideoUploads(files: File[] | null, machineId: string): boolean {
-  const { data: supported, isSuccess } = useMachineCapabilityQuery(machineId, 'video_attachments');
+  const { data, isError } = useUploadLimitsQuery(machineId);
+  const limits = data ?? (isError ? DEFAULT_UPLOAD_LIMITS : null);
 
   useEffect(() => {
-    if (!isSuccess) return;
+    if (!limits) return;
+    const { maxVideoSize } = limits;
     for (const file of files ?? []) {
       if (!isUploadedVideoFile(file)) continue;
-      if (supported) startVideoUpload(file, machineId);
-      else rejectVideoUpload(file, machineId);
+      if (maxVideoSize === null) {
+        rejectVideoUpload(file, machineId, "This machine doesn't support videos.");
+      } else if (file.size > maxVideoSize) {
+        rejectVideoUpload(file, machineId, oversizedFileMessage(file, maxVideoSize));
+      } else {
+        startVideoUpload(file, machineId);
+      }
     }
-  }, [files, machineId, supported, isSuccess]);
+  }, [files, machineId, limits]);
 
   return useSyncExternalStore(
     subscribeToVideoUploads,

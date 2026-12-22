@@ -11,7 +11,7 @@ export type VideoUploadState =
   | { status: 'uploading'; progress: number }
   | { status: 'complete'; uploadId: string }
   | { status: 'failed'; error: string }
-  | { status: 'unsupported' };
+  | { status: 'rejected'; error: string };
 
 interface VideoUpload {
   machineId: string;
@@ -108,13 +108,14 @@ function replaceUpload(file: File, machineId: string, state: VideoUploadState): 
 
 export function startVideoUpload(file: File, machineId: string): void {
   const current = uploads.get(file);
-  if (current?.machineId === machineId && current.state.status !== 'unsupported') return;
+  if (current?.machineId === machineId && current.state.status !== 'rejected') return;
   void runUpload(file, replaceUpload(file, machineId, { status: 'uploading', progress: 0 }));
 }
 
-export function rejectVideoUpload(file: File, machineId: string): void {
-  if (uploads.get(file)?.machineId === machineId) return;
-  const state = { status: 'unsupported' } as const;
+export function rejectVideoUpload(file: File, machineId: string, error: string): void {
+  const current = uploads.get(file);
+  if (current?.machineId === machineId && current.state.status !== 'rejected') return;
+  const state = { status: 'rejected', error } as const;
   setState(replaceUpload(file, machineId, state), state);
 }
 

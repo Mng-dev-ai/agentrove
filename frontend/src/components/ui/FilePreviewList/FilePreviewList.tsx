@@ -43,9 +43,7 @@ function VideoPreview({ file, removeButton }: { file: File; removeButton: ReactN
           action={{ label: 'Retry', onClick: () => retryVideoUpload(file) }}
         />
       )}
-      {upload?.status === 'unsupported' && (
-        <MediaChipError message="This machine doesn't support videos." />
-      )}
+      {upload?.status === 'rejected' && <MediaChipError message={upload.error} />}
     </VideoAttachment>
   );
 }
