@@ -23,6 +23,12 @@ DOCUMENT_STORAGE = {
     ),
 }
 
+DOCUMENT_EXTENSIONS = {
+    "audio/mpeg": ".mp3",
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+}
+
 
 class StorageService:
     def __init__(self, sandbox_service: SandboxService) -> None:
@@ -49,6 +55,14 @@ class StorageService:
             for content_type in settings.ALLOWED_FILE_TYPES
             if StorageService.storage_target(content_type)
         ]
+
+    @staticmethod
+    def require_document_extension(file: UploadFile) -> None:
+        expected = DOCUMENT_EXTENSIONS.get(file.content_type or "")
+        if expected and os.path.splitext(file.filename or "")[1].lower() != expected:
+            raise StorageException(
+                f"Filename must end in {expected} for {file.content_type}"
+            )
 
     async def save_files(
         self,
@@ -120,3 +134,6 @@ class StorageService:
             "file_type": file_type,
             "filename": file.filename,
         }
+
+    def delete_file(self, relative_file_path: str) -> None:
+        (self.storage_path / relative_file_path).unlink()

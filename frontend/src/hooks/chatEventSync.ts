@@ -8,7 +8,7 @@ import {
 } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatQuery } from '@/hooks/queries/useChatQueries';
-import { insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
+import { addAttachmentInCache, insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
@@ -122,6 +122,11 @@ function applyChatEvent(
     return;
   }
 
+  if (parsed.kind === 'message_attachment_added') {
+    addAttachmentInCache(queryClient, parsed.chat_id, parsed.message_id, parsed.attachment);
+    return;
+  }
+
   if (parsed.kind === 'stream_started') {
     // Out-of-band turns on existing chats skip chat_created — open the tab here.
     useUIStore.getState().openChatTab(parsed.chat_id);
@@ -157,6 +162,7 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
     onResync: () => {
       void invalidateMachineChatLists(queryClient, origin.machineId);
       void queryClient.invalidateQueries({ queryKey: queryKeys.chatAll });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messagesAll });
       resyncActiveStreams(origin.getActiveStreams, () => cancelled, origin.logContext);
     },
     logContext: origin.logContext,

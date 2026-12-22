@@ -232,6 +232,18 @@ class EndpointCache:
         yield self.store
 
 
+class PublishedEvents:
+    def __init__(self) -> None:
+        self.raw: list[str] = []
+
+    async def publish(self, channel: str, data: str) -> None:
+        self.raw.append(data)
+
+    @asynccontextmanager
+    async def connection(self) -> AsyncIterator["PublishedEvents"]:
+        yield self
+
+
 class CommitGate:
     # A session factory whose sessions stop just before commit, write lock
     # still held, until released.

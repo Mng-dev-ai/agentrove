@@ -6,14 +6,16 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
+from fastapi import UploadFile
 from sqlalchemy import ColumnElement, func, or_, select, update, true
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.catalog import MODELS
 from app.models.db_models.channel import Channel
-from app.models.db_models.chat import Chat, ChatCheckpoint, Message
-from app.models.db_models.enums import MessageRole
+from app.models.db_models.chat import Chat, ChatCheckpoint, Message, MessageAttachment
+from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.chat import Chat as ChatSchema
@@ -42,7 +44,7 @@ from app.services.acp.adapters import (
 from app.services.agent import AgentService
 from app.services.chat_events import ChatEventPublisher
 from app.services.db import BaseDbService, SessionFactoryType
-from app.services.exceptions import ChatException, ErrorCode
+from app.services.exceptions import ChatException, ErrorCode, MessageException
 from app.services.fork import ForkService
 from app.services.git import GitService
 from app.services.handoff import HandoffService
@@ -944,6 +946,59 @@ class ChatService(BaseDbService[Chat]):
         return await self.message_service.get_chat_messages(
             chat_id, cursor, limit, omit_tool_results=omit_tool_results
         )
+
+    async def attach_to_completed_message(
+        self, message_id: UUID, attachment_id: UUID, file: UploadFile, user: User
+    ) -> tuple[MessageAttachment, bool]:
+        message = await self.message_service.get_message(message_id)
+        if message is None or message.deleted_at is not None:
+            raise MessageException("Message not found", status_code=404)
+        chat = await self.get_chat(message.chat_id, user)
+        if (
+            message.role != MessageRole.ASSISTANT
+            or message.stream_status != MessageStreamStatus.COMPLETED
+        ):
+            raise MessageException(
+                "Only a completed assistant message accepts attachments",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=409,
+            )
+        existing = await self.message_service.find_attachment(attachment_id)
+        if existing is not None:
+            return self._require_attached_to(existing, message_id), False
+
+        StorageService.require_document_extension(file)
+        storage = StorageService(self.sandbox_for_workspace(chat.workspace))
+        saved = await storage.save_file(file, agent_kind=None, user_id=str(user.id))
+        try:
+            attachment = await self.message_service.create_attachment(
+                message_id, saved, attachment_id
+            )
+        except Exception as error:
+            existing = await self.message_service.find_attachment(attachment_id)
+            if existing is None or existing.file_path != saved["file_path"]:
+                storage.delete_file(saved["file_path"])
+            if not isinstance(error, IntegrityError):
+                raise
+            if existing is None:
+                raise MessageException("Message not found", status_code=404) from error
+            return self._require_attached_to(existing, message_id), False
+        await ChatEventPublisher.publish_message_attachment_added(
+            user.id, chat.id, attachment
+        )
+        return attachment, True
+
+    @staticmethod
+    def _require_attached_to(
+        attachment: MessageAttachment, message_id: UUID
+    ) -> MessageAttachment:
+        if attachment.message_id != message_id:
+            raise MessageException(
+                "This attachment id is already used on another message",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=409,
+            )
+        return attachment
 
     async def restore_checkpoint_all(
         self,

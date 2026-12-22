@@ -737,6 +737,28 @@ async def attach_sandbox_file_to_current_message(
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 
+@router.put(
+    "/messages/{message_id}/attachments/{attachment_id}",
+    response_model=MessageAttachmentSchema,
+    status_code=status.HTTP_201_CREATED,
+    responses={status.HTTP_200_OK: {"model": MessageAttachmentSchema}},
+)
+async def attach_file_to_completed_message(
+    message_id: UUID,
+    attachment_id: UUID,
+    response: Response,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(get_chat_service),
+) -> MessageAttachment:
+    attachment, created = await chat_service.attach_to_completed_message(
+        message_id, attachment_id, file, current_user
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return attachment
+
+
 @router.get("/chats/{chat_id}/outside-file", response_model=FileContentResponse)
 async def get_outside_file(
     chat_id: UUID,

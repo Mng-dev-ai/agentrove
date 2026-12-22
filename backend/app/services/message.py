@@ -114,19 +114,28 @@ class MessageService(BaseDbService[Message]):
             return message
 
     async def create_attachment(
-        self, message_id: UUID, attachment_data: MessageAttachmentDict
+        self,
+        message_id: UUID,
+        attachment_data: MessageAttachmentDict,
+        attachment_id: UUID | None = None,
     ) -> MessageAttachment:
         async with self.session_factory() as db:
-            attachment = await self._add_attachment(db, message_id, attachment_data)
+            attachment = await self._add_attachment(
+                db, message_id, attachment_data, attachment_id
+            )
             await db.commit()
             await db.refresh(attachment)
             return attachment
 
     @staticmethod
     async def _add_attachment(
-        db: AsyncSession, message_id: UUID, attachment_data: MessageAttachmentDict
+        db: AsyncSession,
+        message_id: UUID,
+        attachment_data: MessageAttachmentDict,
+        attachment_id: UUID | None = None,
     ) -> MessageAttachment:
         attachment = MessageAttachment(
+            id=attachment_id or uuid4(),
             message_id=message_id,
             file_url=attachment_data["file_url"],
             file_path=attachment_data.get("file_path"),
@@ -137,6 +146,13 @@ class MessageService(BaseDbService[Message]):
         await db.flush()
         attachment.file_url = AttachmentURL.build_preview_url(attachment.id)
         return attachment
+
+    async def find_attachment(self, attachment_id: UUID) -> MessageAttachment | None:
+        async with self.session_factory() as db:
+            attachment = await db.scalar(
+                select(MessageAttachment).where(MessageAttachment.id == attachment_id)
+            )
+            return cast(MessageAttachment | None, attachment)
 
     async def get_message(self, message_id: UUID) -> Message | None:
         async with self.session_factory() as db:
