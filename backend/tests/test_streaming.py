@@ -1577,6 +1577,56 @@ async def test_send_now_steers_active_turn_inline(
     assert queue_list_response.json() == []
 
 
+async def test_send_now_never_steers_a_queued_video(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    acp_factory: FakeAcpSessionFactory,
+    endpoint_cache: EndpointCache,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, session_id="resumed-9")
+    acp_session = FakeAcpSession(
+        [[BLOCK_FOREVER]], session_id="resumed-9", steer_outcome="injected"
+    )
+    acp_factory.queue(acp_session)
+    queue = QueueService(endpoint_cache.store)
+    queued = await queue.add_message(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Watch", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+        [
+            {
+                "file_url": "/preview",
+                "file_path": "temp/clip.mp4",
+                "file_type": "video",
+                "filename": "clip.mp4",
+            }
+        ],
+    )
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    await wait_for_steerable_runtime(chat.id)
+    assert await queue.mark_send_now(str(chat.id), str(queued.id), frozenset())
+
+    assert await ChatStreamRuntime.steer_send_now(str(chat.id)) is False
+
+    assert acp_session.steer_calls == []
+    assert [item.id for item in await queue.get_queue(str(chat.id))] == [queued.id]
+    await queue.clear_queue(str(chat.id))
+
+
 @pytest.mark.parametrize("child_on_device", [False, True])
 async def test_child_result_steers_only_a_turn_acting_for_its_devices(
     client: AsyncClient,

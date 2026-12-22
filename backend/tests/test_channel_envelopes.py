@@ -81,7 +81,7 @@ def fixture_payload(kind: str, notice: str | None = None) -> dict[str, Any]:
 def fixture_state() -> tuple[ChannelState, ChannelMessage]:
     request = fixture_payload("channel_permission_request")
     message = dict(fixture_payload("channel_message")["message"])
-    del message["author_type"]
+    del message["author_type"], message["video_attachments"]
     member = ChannelMember(
         id=UUID(request["member_id"]),
         chat_id=UUID(request["chat_id"]),

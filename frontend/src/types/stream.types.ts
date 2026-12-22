@@ -124,6 +124,7 @@ export type StreamEnvelope =
         content: string;
         model_id: string;
         attachments: MessageAttachment[] | null;
+        video_attachments?: MessageAttachment[] | null;
         prior_duration_ms: number | null;
       }
     >;

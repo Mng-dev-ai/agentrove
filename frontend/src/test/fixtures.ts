@@ -33,6 +33,7 @@ export const CHAT_EVENT_KEYS = {
     content: true,
     app_notice: true,
     attachments: true,
+    video_attachments: true,
     model_id: true,
     thinking_mode: true,
     permission_mode: true,

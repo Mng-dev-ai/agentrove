@@ -24,6 +24,7 @@ export interface QueuedItem {
   content: string;
   queued_at: string;
   attachments?: QueueMessageAttachment[];
+  video_attachments?: QueueMessageAttachment[] | null;
 }
 
 export interface QueuedMessage extends QueuedItem {

@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from app.catalog import MODELS
-from app.models.schemas.chat import MessageAttachment
+from app.models.schemas.chat import MessageAttachment, SplitsVideoAttachments
 from app.models.types import PermissionMode
 from app.utils.sandbox import BaseBranch
 
@@ -163,7 +163,7 @@ class ChannelRead(BaseModel):
     member_states: dict[str, ChannelMemberState] = {}
 
 
-class ChannelMessageRead(BaseModel):
+class ChannelMessageRead(SplitsVideoAttachments):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     channel_id: UUID

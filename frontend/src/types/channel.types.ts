@@ -68,6 +68,7 @@ export interface ChannelMessage {
   // Member ids the message is addressed to; null broadcasts to every member.
   audience: string[] | null;
   attachments: MessageAttachment[];
+  video_attachments?: MessageAttachment[];
   tool_call_count: number;
   // Absent from backends that predate the field.
   has_render_ui?: boolean;

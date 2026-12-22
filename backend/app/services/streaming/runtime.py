@@ -28,6 +28,7 @@ from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat, Message
 from app.models.db_models.enums import MessageStreamStatus
 from app.models.db_models.user import User, UserSettings
+from app.models.schemas.chat import split_videos
 from app.models.schemas.queue import QueuedMessage
 from app.models.types import AgentKind, PermissionMode, RateLimits
 from app.prompts.system_prompt import build_system_prompt_for_chat
@@ -403,12 +404,17 @@ class ChatStreamRuntime:
                         "device_ids": request.device_ids,
                     }
                     queued_message = QueuedMessage.model_validate(queued)
-                    if any(
-                        getattr(queued_message, key) != value
-                        for key, value in options.items()
-                    ) or (
-                        queued_message.report_to_parent
-                        and request.report_parent_id is None
+                    _, videos = split_videos(queued["attachments"])
+                    if (
+                        videos
+                        or any(
+                            getattr(queued_message, key) != value
+                            for key, value in options.items()
+                        )
+                        or (
+                            queued_message.report_to_parent
+                            and request.report_parent_id is None
+                        )
                     ):
                         return False
                     injected = await runtime._steer(
@@ -782,6 +788,9 @@ class ChatStreamRuntime:
         assistant_message: Message,
         checkpoint_id: UUID | None,
     ) -> None:
+        others, videos = split_videos(
+            MessageService.serialize_attachments(queued_msg, user_message)
+        )
         await self._emit_terminal_signal(
             "queue_processing",
             {
@@ -791,9 +800,8 @@ class ChatStreamRuntime:
                 "checkpoint_id": str(checkpoint_id) if checkpoint_id else None,
                 "content": queued_msg["content"],
                 "model_id": queued_msg["model_id"],
-                "attachments": MessageService.serialize_attachments(
-                    queued_msg, user_message
-                ),
+                "attachments": others,
+                "video_attachments": videos,
                 # The terminal is suppressed during handoff — ship the duration here.
                 "prior_duration_ms": prior_duration_ms,
             },
