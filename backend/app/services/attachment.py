@@ -19,6 +19,8 @@ from app.services.message import MessageService
 
 settings = get_settings()
 
+mimetypes.add_type("video/mp4", ".m4v")
+
 
 class AttachmentService:
     def __init__(self, message_service: MessageService) -> None:

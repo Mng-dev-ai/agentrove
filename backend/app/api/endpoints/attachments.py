@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,8 +12,15 @@ from app.core.security import (
 from app.core.deps import get_attachment_service
 from app.db.session import get_db
 from app.models.db_models.user import User
-from app.models.schemas.chat import MediaUrlOut
+from app.models.schemas.chat import (
+    MediaUrlOut,
+    VideoChunkWritten,
+    VideoUploadCreate,
+    VideoUploadCreated,
+)
 from app.services.attachment import AttachmentService
+from app.services.exceptions import StorageException
+from app.services.video_upload import VIDEO_CHUNK_SIZE, VideoUploadService
 from app.utils.attachment_urls import AttachmentURL
 
 router = APIRouter()
@@ -90,3 +97,52 @@ async def serve_media(
     # Release before the body streams — see preview_temp_attachment.
     await db.close()
     return response
+
+
+@router.post(
+    "/attachments/uploads",
+    response_model=VideoUploadCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_video_upload(
+    upload: VideoUploadCreate,
+    current_user: User = Depends(get_current_user),
+) -> VideoUploadCreated:
+    return VideoUploadCreated(
+        upload_id=VideoUploadService(str(current_user.id)).create(
+            upload.filename, upload.size
+        ),
+        chunk_size=VIDEO_CHUNK_SIZE,
+    )
+
+
+@router.put("/attachments/uploads/{upload_id}", response_model=VideoChunkWritten)
+async def write_video_chunk(
+    upload_id: str,
+    request: Request,
+    offset: int = Query(..., ge=0),
+    size: int = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> VideoChunkWritten:
+    uploads = VideoUploadService(str(current_user.id))
+    await db.close()
+    data = bytearray()
+    async for piece in request.stream():
+        data += piece
+        if len(data) > VIDEO_CHUNK_SIZE:
+            raise StorageException(
+                f"Chunk exceeds {VIDEO_CHUNK_SIZE} bytes", status_code=413
+            )
+    return VideoChunkWritten(
+        complete=uploads.write_chunk(upload_id, offset, size, data)
+    )
+
+
+@router.delete(
+    "/attachments/uploads/{upload_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_video_upload(
+    upload_id: str, current_user: User = Depends(get_current_user)
+) -> None:
+    VideoUploadService(str(current_user.id)).delete(upload_id)

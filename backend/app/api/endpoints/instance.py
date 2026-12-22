@@ -18,6 +18,7 @@ CAPABILITIES = [
     "chat_auto_archive",
     "provider_toggles",
     "outside_files",
+    "video_attachments",
 ]
 
 router = APIRouter()
@@ -28,6 +29,7 @@ async def get_instance(db: AsyncSession = Depends(get_db)) -> InstanceOut:
     return InstanceOut(
         instance_id=await get_instance_id(db),
         max_upload_size=settings.MAX_UPLOAD_SIZE,
+        max_video_size=settings.MAX_VIDEO_SIZE,
         allowed_file_types=StorageService.allowed_file_types(),
         capabilities=CAPABILITIES,
     )

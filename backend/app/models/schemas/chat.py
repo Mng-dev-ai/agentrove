@@ -36,6 +36,25 @@ class MessageAttachment(MessageAttachmentBase):
     created_at: datetime
 
 
+class VideoUploadCreate(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    size: int = Field(..., ge=1)
+
+
+class VideoUploadCreated(BaseModel):
+    upload_id: str
+    chunk_size: int
+
+
+class VideoChunkWritten(BaseModel):
+    complete: bool
+
+
+class AttachedUpload(BaseModel):
+    upload_id: str
+    filename: str = Field(..., min_length=1, max_length=255)
+
+
 def split_videos(
     attachments: list[dict[str, Any]] | None,
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
@@ -73,6 +92,7 @@ class ChatRequest(BaseModel):
     fast_mode: bool = False
     selected_persona_name: str = Field(DEFAULT_PERSONA_NAME, max_length=100)
     attached_files: list[UploadFile] | None = None
+    attached_uploads: list[AttachedUpload] = Field(default_factory=list)
     report_to_parent: bool = False
 
 

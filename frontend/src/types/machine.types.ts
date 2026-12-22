@@ -45,11 +45,13 @@ export type MachineCapability =
   | 'chat_archive'
   | 'chat_auto_archive'
   | 'provider_toggles'
-  | 'outside_files';
+  | 'outside_files'
+  | 'video_attachments';
 
 export interface InstanceInfo {
   instance_id: string;
   max_upload_size?: number;
+  max_video_size?: number;
   allowed_file_types?: string[];
   capabilities?: string[];
 }

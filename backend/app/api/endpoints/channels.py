@@ -12,7 +12,7 @@ from fastapi import (
     UploadFile,
 )
 
-from app.core.deps import get_channel_queue_service
+from app.core.deps import get_attached_uploads, get_channel_queue_service
 from app.core.security import get_current_user
 from app.models.db_models.user import User
 from app.models.schemas.channel import (
@@ -25,7 +25,7 @@ from app.models.schemas.channel import (
     ChannelPermissionRequest,
     ChannelRead,
 )
-from app.models.schemas.chat import Message as MessageSchema
+from app.models.schemas.chat import AttachedUpload, Message as MessageSchema
 from app.models.schemas.queue import (
     QueueAddResponse,
     QueuedChannelMessage,
@@ -115,6 +115,7 @@ async def post_message(
     channel_id: UUID,
     content: str = Form(..., min_length=1, max_length=100000),
     attached_files: list[UploadFile] | None = File(None),
+    attached_uploads: list[AttachedUpload] = Depends(get_attached_uploads),
     report_to_parent: bool = Form(False),
     generate_title: bool = Form(False),
     user: User = Depends(get_current_user),
@@ -126,7 +127,9 @@ async def post_message(
         raise HTTPException(
             403, "Only the channel's parent chat can set report_to_parent"
         )
-    attachments = await channel_service.save_attachments(channel, attached_files)
+    attachments = await channel_service.save_attachments(
+        channel, attached_files, attached_uploads
+    )
     response: ChannelMessageRead = ChannelMessageRead.model_validate(
         await channel_engine.post(
             channel,
@@ -147,11 +150,14 @@ async def queue_message(
     content: str = Form(..., min_length=1, max_length=100000),
     send_now: bool = Form(False),
     attached_files: list[UploadFile] | None = File(None),
+    attached_uploads: list[AttachedUpload] = Depends(get_attached_uploads),
     user: User = Depends(get_current_user),
     queue_service: ChannelQueueService = Depends(get_channel_queue_service),
 ) -> QueueAddResponse:
     channel = await channel_service.get(channel_id, user)
-    attachments = await channel_service.save_attachments(channel, attached_files)
+    attachments = await channel_service.save_attachments(
+        channel, attached_files, attached_uploads
+    )
     response = await queue_service.add_message(
         str(channel_id),
         QueuedMessageEdit(content=content, device_ids=user.device_ids),

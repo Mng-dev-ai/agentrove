@@ -78,6 +78,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       REGISTRATION_OPEN: ${REGISTRATION_OPEN:-false}
       STORAGE_PATH: /data/agentrove/storage
+      MAX_VIDEO_SIZE: ${MAX_VIDEO_SIZE:-268435456}
+      MIN_FREE_DISK_SPACE: ${MIN_FREE_DISK_SPACE:-10737418240}
       DOCKER_IMAGE: ${DOCKER_IMAGE:-ghcr.io/mng-dev-ai/agentrove-sandbox:latest}
       # Empty → entrypoint joins/creates the compose sandbox network for this stack
       # (required for PR previews; a fixed name collides with production).
