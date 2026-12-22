@@ -10,6 +10,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatQuery } from '@/hooks/queries/useChatQueries';
 import { addAttachmentInCache, insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
+import { chatMachineId } from '@/store/machineOrigin';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { resyncActiveStreams } from '@/utils/activeStreams';
@@ -27,6 +28,7 @@ export interface ChatEventOrigin {
   getActiveStreams: () => Promise<ActiveStreamSnapshot[]>;
   // False drops the event. May first record the event's chat as belonging to this origin.
   claim: (event: ChatEvent) => boolean;
+  resyncOnOpen: boolean;
 }
 
 // A turn start unarchives the whole family on the server. Details only: list rows keep
@@ -162,9 +164,14 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
     onResync: () => {
       void invalidateMachineChatLists(queryClient, origin.machineId);
       void queryClient.invalidateQueries({ queryKey: queryKeys.chatAll });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.messagesAll });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.messagesAll,
+        predicate: ({ queryKey }) =>
+          chatMachineId(queryKey[1] as string | undefined) === origin.machineId,
+      });
       resyncActiveStreams(origin.getActiveStreams, () => cancelled, origin.logContext);
     },
+    resyncOnOpen: origin.resyncOnOpen,
     logContext: origin.logContext,
   });
 

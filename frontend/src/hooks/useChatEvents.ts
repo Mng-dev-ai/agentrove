@@ -17,6 +17,7 @@ export function useChatEvents(options?: { enabled?: boolean }) {
       createSource: () => chatService.createChatEventsSource(LOCAL_MACHINE_ID),
       getActiveStreams: () => chatService.getActiveStreams(LOCAL_MACHINE_ID),
       claim: () => true,
+      resyncOnOpen: false,
     });
   }, [enabled, queryClient]);
 }

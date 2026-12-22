@@ -8,7 +8,7 @@ import {
   useQuery,
   type QueryKey,
 } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { getChat, localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
@@ -496,6 +496,29 @@ describe('chat events from a remote origin', () => {
     await waitFor(() => expect(isInvalidated(remote.chatsKey)).toBe(true));
     await waitFor(() => expect(machineStreams).toHaveBeenCalledTimes(2));
     expect(trackedStreams()).toEqual([]);
+  });
+
+  it("refetches its machine's messages when sync restarts after an outage, not on first start", async () => {
+    const machineId = `restarted-${chatCount}`;
+    const localChatId = `local-${chatCount}`;
+    useMachineStore.setState({
+      machines: [{ id: machineId, name: machineId, url: 'https://restarted.test', pairing: null }],
+    });
+    assignChatsToMachine(machineId, [chatId]);
+    seedMessagePages(queryClient, chatId, [[makeMessage('m1')]]);
+    seedMessagePages(queryClient, localChatId, [[makeMessage('m2')]]);
+    const origin = { ...remote, useSync: () => useRemoteMachineSync(machineId) };
+
+    const first = await mount(origin);
+    first.onopen?.();
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(false);
+
+    cleanup();
+    const second = await mount(origin);
+    second.onopen?.();
+
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
+    expect(isInvalidated(queryKeys.messages(localChatId))).toBe(false);
   });
 
   it('drops a pane request for a chat another machine owns', async () => {
