@@ -377,4 +377,25 @@ describe('useInputSubmit — /btw side question', () => {
     expect(vi.mocked(startSideQuestion).mock.calls[0][1].attachedFiles).toEqual([sent]);
     expect(result.current.files.map((file) => file.name)).toEqual(['added.png']);
   });
+
+  it('takes the files out of the composer at once and puts them back when it fails', async () => {
+    let failStart!: (error: Error) => void;
+    vi.mocked(startSideQuestion).mockReturnValue(
+      new Promise<void>((_, reject) => {
+        failStart = reject;
+      }),
+    );
+    const sent = new File(['a'], 'clip.mp4', { type: 'video/mp4' });
+    const opts = makeOptions({
+      chat: forkableChat,
+      chatModel: forkableModel,
+      messageRef: { current: '/btw where is retry?' },
+    });
+    const { result } = renderWithFiles(opts, [sent]);
+    act(() => result.current.submit.submitOrStop());
+    expect(result.current.files).toEqual([]);
+
+    await act(async () => failStart(new Error('offline')));
+    expect(result.current.files).toEqual([sent]);
+  });
 });

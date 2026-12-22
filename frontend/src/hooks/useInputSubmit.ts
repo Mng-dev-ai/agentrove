@@ -119,6 +119,7 @@ export function useInputSubmit({
       const sentFiles = attachedFiles ?? [];
       const sentSelections = attachedSelections;
       sideQuestionPendingRef.current = true;
+      onAttach?.([]);
       void startSideQuestion(
         sideQuestion,
         {
@@ -133,9 +134,6 @@ export function useInputSubmit({
       )
         .then(() => {
           if (messageRef.current === text) setMessage('');
-          if (sentFiles.length > 0) {
-            onAttach?.((current) => current.filter((file) => !sentFiles.includes(file)));
-          }
           const uiStore = useUIStore.getState();
           const current = uiStore.composerSelectionsByChat[parentChatId] ?? [];
           for (let index = current.length - 1; index >= 0; index -= 1) {
@@ -144,7 +142,10 @@ export function useInputSubmit({
             }
           }
         })
-        .catch((error: unknown) => toast.error(sideQuestionErrorMessage(error)))
+        .catch((error: unknown) => {
+          onAttach?.((current) => [...sentFiles, ...current]);
+          toast.error(sideQuestionErrorMessage(error));
+        })
         .finally(() => {
           sideQuestionPendingRef.current = false;
         });
