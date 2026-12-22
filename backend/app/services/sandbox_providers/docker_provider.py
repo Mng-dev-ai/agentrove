@@ -64,7 +64,7 @@ cat <&3
 """
 DOCKER_COPY_FILE_SCRIPT = """\
 mkdir -p "$(dirname "$2")" && cat > "$1" &&
-    [ "$(wc -c < "$1")" -eq "$3" ] && mv -f "$1" "$2" || {
+    [ "$(wc -c < "$1")" -eq "$3" ] && mv -fT "$1" "$2" || {
     rm -f "$1"
     exit 1
 }

@@ -193,6 +193,10 @@ async def test_copy_file_round_trips_replaces_and_stays_in_the_workspace(
     await sandbox.seed({"file": "not a folder"})
     with pytest.raises(SandboxException):
         await sandbox.provider.copy_file(sandbox.sandbox_id, source, "file/clip.mp4")
+    await sandbox.run("mkdir -p taken/clip.mp4")
+    with pytest.raises(SandboxException):
+        await sandbox.provider.copy_file(sandbox.sandbox_id, source, "taken/clip.mp4")
+    assert await sandbox.run("find taken") == "taken\ntaken/clip.mp4\n"
 
 
 @pytest.mark.parametrize("path", ["src", "missing.py", "escape-link"])
