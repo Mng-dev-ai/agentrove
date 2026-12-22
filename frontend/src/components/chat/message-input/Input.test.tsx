@@ -14,6 +14,7 @@ import { queueService } from '@/services/queueService';
 import { useAuthStore } from '@/store/authStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { videoUploadState } from '@/utils/videoUpload';
 
 const { putBlob } = vi.hoisted(() => ({ putBlob: vi.fn() }));
 
@@ -200,6 +201,35 @@ describe('Input send/queue path', () => {
         expect.objectContaining({ files: [video], sendNow: false }),
       ),
     );
+  });
+
+  it.each(['uploading', 'failed'])(
+    'does not stop on Enter while a video without text is %s',
+    async (status) => {
+      stubVideoUpload();
+      if (status === 'failed') putBlob.mockRejectedValue(new Error('Upload failed'));
+      const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+      const { onStopStream, textbox } = renderComposer({
+        isStreaming: true,
+        attachedFiles: [video],
+      });
+      await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(videoUploadState(video)?.status).toBe(status));
+
+      fireEvent.keyDown(textbox, { key: 'Enter' });
+      expect(onStopStream).not.toHaveBeenCalled();
+      expect(queueService.queueMessage).not.toHaveBeenCalled();
+      expect(videoUploadState(video)?.status).toBe(status);
+      expect(screen.getByText('clip.mp4')).toBeTruthy();
+    },
+  );
+
+  it('stops on Enter and on click with an empty composer', () => {
+    const { onStopStream, textbox } = renderComposer({ isStreaming: true });
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+    expect(onStopStream).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText('Stop generating'));
+    expect(onStopStream).toHaveBeenCalledTimes(2);
   });
 
   it('neither sends nor stops with a recording while a video is uploading', async () => {

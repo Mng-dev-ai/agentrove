@@ -23,7 +23,6 @@ import { chatService } from '@/services/chatService';
 import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { useUIStore } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
-import { discardVideoUpload } from '@/utils/videoUpload';
 
 interface UseChatStreamingParams {
   chatId: string;
@@ -315,17 +314,7 @@ export function useChatStreaming({
       return;
     }
     void stopActiveStreams(currentMessageIdRef.current || undefined);
-    inputFiles.forEach(discardVideoUpload);
-    clearInput();
-  }, [
-    cancelPendingStart,
-    chatId,
-    clearInput,
-    inputFiles,
-    markStreamIdleAfterAbort,
-    stopActiveStreams,
-    streamState,
-  ]);
+  }, [cancelPendingStart, chatId, markStreamIdleAfterAbort, stopActiveStreams, streamState]);
 
   useMountEffect(() => {
     chatStorage.pruneStaleEntries();

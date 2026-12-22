@@ -263,7 +263,7 @@ describe('useInputSubmit — with a video attached', () => {
     expect(queueMessage.mock.calls[0][3]).toMatchObject({ sendNow });
   });
 
-  it('ignores Enter until the video is uploaded but still stops the agent', () => {
+  it('ignores Enter until the video is uploaded but still stops the agent on click', () => {
     const { requestSubmit, formRef } = fakeForm();
     const { result } = render({ formRef, videosReady: false });
     act(() => result.current.handleKeyDown(keyDown('Enter')));
@@ -271,6 +271,12 @@ describe('useInputSubmit — with a video attached', () => {
 
     const streaming = render({ videosReady: false, isStreaming: true, hasContent: false });
     act(() => streaming.result.current.handleKeyDown(keyDown('Enter')));
+    expect(streaming.opts.onStopStream).not.toHaveBeenCalled();
+    act(() =>
+      streaming.result.current.handleSendClick({
+        preventDefault: vi.fn(),
+      } as unknown as React.MouseEvent),
+    );
     expect(streaming.opts.onStopStream).toHaveBeenCalledTimes(1);
   });
 });

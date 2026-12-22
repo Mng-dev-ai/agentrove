@@ -282,10 +282,19 @@ export function useInputSubmit({
 
       if (isSubmitEnter(event)) {
         event.preventDefault();
+        // Enter pressed before the video is uploaded means send, not stop.
+        if (!videosReady && !hasContent) return;
         submitOrStop();
       }
     },
-    [handleMentionKeyDown, handleSlashCommandKeyDown, handleTokenDeleteKeyDown, submitOrStop],
+    [
+      handleMentionKeyDown,
+      handleSlashCommandKeyDown,
+      handleTokenDeleteKeyDown,
+      videosReady,
+      hasContent,
+      submitOrStop,
+    ],
   );
 
   const handleSendClick = useCallback(
