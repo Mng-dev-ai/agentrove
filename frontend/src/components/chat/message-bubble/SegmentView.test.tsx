@@ -3,9 +3,18 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SegmentView } from './SegmentView';
+import type { AgentKind } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
 
-vi.mock('@/components/chat/tools/registry', () => ({ getToolComponent: () => () => null }));
+vi.mock('@/components/chat/tools/registry', async (importOriginal) => {
+  const registry = await importOriginal<typeof import('@/components/chat/tools/registry')>();
+  return {
+    getToolComponent: (name: string, agentKind?: AgentKind) => {
+      const { inputOnly } = registry.getToolComponent(name, agentKind);
+      return Object.assign(() => null, { inputOnly });
+    },
+  };
+});
 
 function renderText(mentions?: 'all') {
   render(
@@ -19,11 +28,12 @@ function renderText(mentions?: 'all') {
   );
 }
 
-function renderLiveTool(over: Partial<ToolAggregate>) {
+function renderLiveTool(over: Partial<ToolAggregate>, agentKind: AgentKind = 'claude') {
   const tool = { id: 't1', name: 'Bash', title: 'ls', status: 'completed', children: [], ...over };
   render(
     <SegmentView
       segment={{ kind: 'tool', id: 'tool-t1', tool: tool as ToolAggregate }}
+      agentKind={agentKind}
       liveToolOutput={{ chatId: 'c1', messageId: 'm1' }}
       isActiveThinking={false}
       isActiveText={false}
@@ -73,4 +83,18 @@ describe('SegmentView tool in a live turn', () => {
   ])('offers nothing for %s', (_, over) => {
     expect(renderLiveTool(over)).toBeNull();
   });
+
+  it.each<[AgentKind, string, boolean]>([
+    ['claude', 'Edit', false],
+    ['claude', 'Write', false],
+    ['claude', 'Read', true],
+    ['opencode', 'edit', false],
+    ['opencode', 'write', false],
+    ['codex', 'edit', true],
+  ])(
+    'offers output of a completed %s %s only when its card shows it: %s',
+    (kind, name, offered) => {
+      expect(renderLiveTool({ name }, kind) !== null).toBe(offered);
+    },
+  );
 });

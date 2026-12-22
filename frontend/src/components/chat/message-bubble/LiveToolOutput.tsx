@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
+import { getToolComponent } from '@/components/chat/tools/registry';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import { chatService } from '@/services/chatService';
+import type { AgentKind } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
 import type { ToolComponent } from '@/types/ui.types';
 import { buildSegments } from './segmentBuilder';
@@ -16,19 +18,20 @@ interface LiveToolOutputProps {
   tool: ToolAggregate;
   source: { chatId: string; messageId: string };
   Card: ToolComponent;
+  agentKind?: AgentKind;
 }
 
-const lacksOutput = (tool: ToolAggregate): boolean =>
-  (tool.name !== 'mcp__agentrove__render_ui' &&
+const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean =>
+  (!getToolComponent(tool.name, agentKind).inputOnly &&
     (tool.status === 'completed' || (tool.status === 'failed' && !tool.error)) &&
     tool.result === undefined &&
     !tool.images?.length) ||
-  tool.children.some(lacksOutput);
+  tool.children.some((child) => lacksOutput(child, agentKind));
 
 const hasOutput = (tool: ToolAggregate): boolean =>
   tool.result != null || !!tool.images?.length || !!tool.error || tool.children.some(hasOutput);
 
-export function LiveToolOutput({ tool, source, Card }: LiveToolOutputProps) {
+export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutputProps) {
   const [output, setOutput] = useState<LoadState>({ status: 'idle' });
   const requestRef = useRef<AbortController | null>(null);
 
@@ -63,7 +66,7 @@ export function LiveToolOutput({ tool, source, Card }: LiveToolOutputProps) {
     setOutput({ status: 'idle' });
   };
 
-  const offersLoad = lacksOutput(tool);
+  const offersLoad = lacksOutput(tool, agentKind);
 
   return (
     <>
