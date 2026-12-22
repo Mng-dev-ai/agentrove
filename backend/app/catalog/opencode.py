@@ -82,6 +82,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:opencode/claude-opus-5-6": ModelInfo(
+        "Claude Opus 5.6 (OpenCode)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:opencode/claude-sonnet-4-6": ModelInfo(
         "Claude Sonnet 4.6 (OpenCode)",
         AgentKind.OPENCODE,
@@ -98,6 +104,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:opencode/claude-sonnet-5-5": ModelInfo(
         "Claude Sonnet 5.5 (OpenCode)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:opencode/claude-sonnet-5-6": ModelInfo(
+        "Claude Sonnet 5.6 (OpenCode)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -1769,6 +1781,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:github-copilot/claude-opus-5.6": ModelInfo(
+        "Claude Opus 5.6 (Github Copilot)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:github-copilot/claude-sonnet-4.6": ModelInfo(
         "Claude Sonnet 4.6 (Github Copilot)",
         AgentKind.OPENCODE,
@@ -1785,6 +1803,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:github-copilot/claude-sonnet-5.5": ModelInfo(
         "Claude Sonnet 5.5 (Github Copilot)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:github-copilot/claude-sonnet-5.6": ModelInfo(
+        "Claude Sonnet 5.6 (Github Copilot)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -2122,6 +2146,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:google-vertex/claude-opus-5-6@default": ModelInfo(
+        "Claude Opus 5.6 (Google Vertex)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:google-vertex/claude-opus-5@default": ModelInfo(
         "Claude Opus 5 (Google Vertex)",
         AgentKind.OPENCODE,
@@ -2138,6 +2168,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:google-vertex/claude-sonnet-5-5@default": ModelInfo(
         "Claude Sonnet 5.5 (Google Vertex)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:google-vertex/claude-sonnet-5-6@default": ModelInfo(
+        "Claude Sonnet 5.6 (Google Vertex)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -2617,6 +2653,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/anthropic/claude-opus-5.6": ModelInfo(
+        "Claude Opus 5.6 (Openrouter)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/anthropic/claude-sonnet-4.5": ModelInfo(
         "Claude Sonnet 4.5 (latest) (Openrouter)",
         AgentKind.OPENCODE,
@@ -2639,6 +2681,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/anthropic/claude-sonnet-5.5": ModelInfo(
         "Claude Sonnet 5.5 (Openrouter)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
+    "opencode:openrouter/anthropic/claude-sonnet-5.6": ModelInfo(
+        "Claude Sonnet 5.6 (Openrouter)",
         AgentKind.OPENCODE,
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
@@ -3154,6 +3202,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/moonshotai/kimi-k3.1-pro": ModelInfo(
         "Kimi K3.1 Pro (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
+    "opencode:openrouter/moonshotai/kimi-k3.1-pro:tee": ModelInfo(
+        "Kimi K3.1 Pro (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
@@ -3804,6 +3858,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/subquadratic/subq-savant-1.5": ModelInfo(
+        "SubQ Savant 1.5 (Openrouter)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("minimal", "low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/tencent/hy-mt2-1.8b": ModelInfo(
         "Hy-MT2-1.8B (Openrouter)", AgentKind.OPENCODE, 8192
     ),
@@ -3853,6 +3913,12 @@ MODELS: dict[str, ModelInfo] = {
         "Inkling 2 Small (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
+        effort_levels=("minimal", "low", "medium", "high", "max"),
+    ),
+    "opencode:openrouter/thinkingmachines/inkling-2-small:tee": ModelInfo(
+        "Inkling 2 Small (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        524_288,
         effort_levels=("minimal", "low", "medium", "high", "max"),
     ),
     "opencode:openrouter/tngtech/deepseek-r1t2-chimera": ModelInfo(
@@ -4000,6 +4066,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
+    "opencode:openrouter/z-ai/glm-5.3:tee": ModelInfo(
+        "GLM 5.3 (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:openrouter/z-ai/glm-5.4": ModelInfo(
         "GLM-5.4 (Openrouter)",
         AgentKind.OPENCODE,
@@ -4105,6 +4177,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
+    "opencode:openrouter/~moonshotai/kimi-pro-latest:tee": ModelInfo(
+        "Kimi Pro Latest (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "low", "high", "max"),
+    ),
     "opencode:openrouter/~openai/gpt-astra-latest": ModelInfo(
         "GPT Astra Latest (Openrouter)",
         AgentKind.OPENCODE,
@@ -4155,6 +4233,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/~z-ai/glm-latest": ModelInfo(
         "GLM Latest (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:openrouter/~z-ai/glm-latest:tee": ModelInfo(
+        "GLM Latest (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("low", "high", "max"),
