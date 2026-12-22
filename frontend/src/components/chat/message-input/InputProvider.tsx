@@ -30,7 +30,7 @@ import {
   type Chat,
   type Model,
 } from '@/types/chat.types';
-import { isSendableWithoutText } from '@/utils/fileTypes';
+import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
 import { parseTokenQuery } from '@/utils/mentionParser';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
@@ -136,7 +136,8 @@ export function InputProvider({
   const hasContent =
     hasMessage ||
     attachedSelections.length > 0 ||
-    (videosReady && (attachedFiles?.some(isSendableWithoutText) ?? false));
+    (attachedFiles?.some(isUploadedAudioFile) ?? false) ||
+    (videosReady && (attachedFiles?.some(isUploadedVideoFile) ?? false));
 
   const recorder = useVoiceRecorder((file) => onAttach?.((current) => [...current, file]));
 

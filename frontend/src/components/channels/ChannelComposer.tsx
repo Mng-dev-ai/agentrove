@@ -29,7 +29,7 @@ import { channelMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
-import { isSendableWithoutText, isUploadedVideoFile } from '@/utils/fileTypes';
+import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
 import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, Model } from '@/types/chat.types';
@@ -93,7 +93,8 @@ export function ChannelComposer({
   const canSend =
     hasDraft ||
     selections.length > 0 ||
-    (attachments.videosReady && files.some(isSendableWithoutText));
+    files.some(isUploadedAudioFile) ||
+    (attachments.videosReady && files.some(isUploadedVideoFile));
   useDiscardVideosOnUnmount(files);
   const recorder = useVoiceRecorder((file) => setFiles((current) => [...current, file]));
   const isRecording = recorder.state.status !== 'idle';

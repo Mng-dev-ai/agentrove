@@ -93,6 +93,21 @@ function renderComposer(props: {
   return { onSubmit, onStopStream, textbox, send };
 }
 
+function stubVideoUpload() {
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:video', revokeObjectURL: () => {} }),
+  );
+  queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
+    instance_id: 'i1',
+    capabilities: ['video_attachments'],
+    max_video_size: 1024,
+  });
+  let finishUpload = () => {};
+  putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
+  return () => finishUpload();
+}
+
 describe('Input send/queue path', () => {
   beforeEach(() => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -110,6 +125,7 @@ describe('Input send/queue path', () => {
     vi.unstubAllGlobals();
     queryClient.clear();
     vi.mocked(queueService.queueMessage).mockClear();
+    putBlob.mockReset();
   });
 
   it('submits the message on Enter when the agent is idle', () => {
@@ -161,17 +177,7 @@ describe('Input send/queue path', () => {
   });
 
   it('keeps Stop until a video without text is uploaded, then sends it', async () => {
-    vi.stubGlobal(
-      'URL',
-      Object.assign(URL, { createObjectURL: () => 'blob:video', revokeObjectURL: () => {} }),
-    );
-    queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
-      instance_id: 'i1',
-      capabilities: ['video_attachments'],
-      max_video_size: 1024,
-    });
-    let finishUpload = () => {};
-    putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
+    const finishUpload = stubVideoUpload();
     const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
     const { onStopStream } = renderComposer({ isStreaming: true, attachedFiles: [video] });
     await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
@@ -194,6 +200,22 @@ describe('Input send/queue path', () => {
         expect.objectContaining({ files: [video], sendNow: false }),
       ),
     );
+  });
+
+  it('neither sends nor stops with a recording while a video is uploading', async () => {
+    stubVideoUpload();
+    const recording = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    const { onStopStream, textbox } = renderComposer({
+      isStreaming: true,
+      attachedFiles: [recording, video],
+    });
+    await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByLabelText<HTMLButtonElement>('Send message').disabled).toBe(true);
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+    expect(onStopStream).not.toHaveBeenCalled();
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
   });
 
   it('does not submit or queue an empty draft', () => {

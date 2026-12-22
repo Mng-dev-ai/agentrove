@@ -65,9 +65,6 @@ export const isUploadedAudioFile = (file: File): boolean =>
 
 export const isUploadedVideoFile = (file: File): boolean => VIDEO_EXT_RE.test(file.name);
 
-export const isSendableWithoutText = (file: File): boolean =>
-  isUploadedAudioFile(file) || isUploadedVideoFile(file);
-
 export const uploadLimitsFromInstance = (instance: InstanceInfo): UploadLimits => ({
   maxUploadSize: instance.max_upload_size ?? DEFAULT_UPLOAD_LIMITS.maxUploadSize,
   allowedFileTypes: instance.allowed_file_types ?? DEFAULT_UPLOAD_LIMITS.allowedFileTypes,
