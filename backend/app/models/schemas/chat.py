@@ -3,7 +3,13 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from app.models.schemas.ai_model import IncomingModelId
 from app.models.db_models.enums import AttachmentType, MessageRole, MessageStreamStatus
@@ -30,6 +36,47 @@ class MessageAttachment(MessageAttachmentBase):
     created_at: datetime
 
 
+class VideoUploadCreate(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    size: int = Field(..., ge=1)
+
+
+class VideoUploadCreated(BaseModel):
+    upload_id: str
+    chunk_size: int
+
+
+class VideoChunkWritten(BaseModel):
+    complete: bool
+
+
+class AttachedUpload(BaseModel):
+    upload_id: str
+    filename: str = Field(..., min_length=1, max_length=255)
+
+
+def split_videos(
+    attachments: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+    # (others, videos). None stays (None, None); a list always gives two lists.
+    if attachments is None:
+        return None, None
+    others = [item for item in attachments if item["file_type"] != "video"]
+    videos = [item for item in attachments if item["file_type"] == "video"]
+    return others, videos
+
+
+class SplitsVideoAttachments(BaseModel):
+    # Released frontends crash on "video", so it leaves in its own field.
+    @model_serializer(mode="wrap")
+    def _split_videos(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        data["attachments"], data["video_attachments"] = split_videos(
+            data["attachments"]
+        )
+        return data
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -45,6 +92,7 @@ class ChatRequest(BaseModel):
     fast_mode: bool = False
     selected_persona_name: str = Field(DEFAULT_PERSONA_NAME, max_length=100)
     attached_files: list[UploadFile] | None = None
+    attached_uploads: list[AttachedUpload] = Field(default_factory=list)
     report_to_parent: bool = False
 
 
@@ -56,7 +104,7 @@ class MessageBase(BaseModel):
     role: MessageRole
 
 
-class Message(MessageBase):
+class Message(MessageBase, SplitsVideoAttachments):
     model_config = ConfigDict(from_attributes=True, arbitrary_types_allowed=True)
 
     id: UUID

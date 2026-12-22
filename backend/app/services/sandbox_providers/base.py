@@ -150,6 +150,9 @@ class SandboxProvider:
     ) -> None:
         raise NotImplementedError
 
+    async def copy_file(self, sandbox_id: str, source: Path, path: str) -> None:
+        raise NotImplementedError
+
     async def write_temp_file(self, sandbox_id: str, content: str) -> str:
         # Temp path outside the workspace (Codex model_instructions_file must not pollute the project).
         raise NotImplementedError

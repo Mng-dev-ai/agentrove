@@ -121,6 +121,8 @@ class Settings(BaseSettings):
         return None
 
     MAX_UPLOAD_SIZE: int = 5 * 1024 * 1024
+    MAX_VIDEO_SIZE: int = 256 * 1024 * 1024
+    MIN_FREE_DISK_SPACE: int = 10 * 1024 * 1024 * 1024
     ALLOWED_IMAGE_TYPES: list[str] = [
         "image/jpeg",
         "image/png",

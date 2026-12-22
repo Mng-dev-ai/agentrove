@@ -11,6 +11,7 @@ class AttachmentType(str, enum.Enum):
     PDF = "pdf"
     AUDIO = "audio"
     XLSX = "xlsx"
+    VIDEO = "video"
 
 
 class MessageStreamStatus(str, enum.Enum):

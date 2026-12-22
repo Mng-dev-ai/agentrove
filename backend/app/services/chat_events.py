@@ -5,7 +5,10 @@ from uuid import UUID
 
 from app.constants import REDIS_KEY_USER_CHATS_LIVE
 from app.models.db_models.chat import Message, MessageAttachment
-from app.models.schemas.chat import MessageAttachment as MessageAttachmentSchema
+from app.models.schemas.chat import (
+    MessageAttachment as MessageAttachmentSchema,
+    split_videos,
+)
 from app.models.types import AgentKind
 from app.utils.cache import CacheError, cache_connection
 
@@ -26,6 +29,7 @@ class StreamStartedEvent(TypedDict):
     content: str
     app_notice: bool
     attachments: list[dict[str, Any]] | None
+    video_attachments: list[dict[str, Any]] | None
     model_id: str
     thinking_mode: str | None
     permission_mode: str
@@ -126,6 +130,7 @@ class ChatEventPublisher:
         selected_persona_name: str,
         parent_chat_id: UUID | None,
     ) -> None:
+        others, videos = split_videos(attachments)
         await cls.publish(
             user_id,
             {
@@ -136,7 +141,8 @@ class ChatEventPublisher:
                 "user_message_id": str(user_message.id),
                 "content": content,
                 "app_notice": app_notice,
-                "attachments": attachments,
+                "attachments": others,
+                "video_attachments": videos,
                 "model_id": model_id,
                 "thinking_mode": thinking_mode,
                 "permission_mode": permission_mode,

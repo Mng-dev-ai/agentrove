@@ -69,12 +69,13 @@ async def queue_message(
 
     attachments: list[MessageAttachmentDict] | None = None
     files = turn.attached_files or []
-    if files:
+    if files or turn.attached_uploads:
         ws_sandbox = ChatService.sandbox_for_workspace(chat.workspace)
         file_storage = StorageService(ws_sandbox)
         agent_kind = MODELS[turn.model_id].agent_kind
-        attachments = await file_storage.save_files(
+        attachments = await file_storage.save_attachments(
             files,
+            turn.attached_uploads,
             agent_kind=agent_kind,
             sandbox_id=chat.workspace.sandbox_id,
             user_id=str(current_user.id),

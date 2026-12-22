@@ -40,6 +40,7 @@ export interface Message {
   model_id: string | null;
   duration_ms: number | null;
   attachments: MessageAttachment[];
+  video_attachments?: MessageAttachment[];
   created_at: string;
   checkpoint_id: string | null;
   // Fetch the full render on demand.
@@ -140,6 +141,7 @@ export type ChatEvent =
       content?: string;
       app_notice?: boolean;
       attachments: MessageAttachment[] | null;
+      video_attachments?: MessageAttachment[] | null;
       model_id: string;
       thinking_mode?: string | null;
       permission_mode?: PermissionMode;

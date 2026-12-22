@@ -173,6 +173,32 @@ async def test_write_then_read_round_trips_text_and_binary(sandbox: Sandbox) -> 
     assert base64.b64decode(archive.content) == binary
 
 
+async def test_copy_file_round_trips_replaces_and_stays_in_the_workspace(
+    sandbox: Sandbox, tmp_path: Path
+) -> None:
+    source = tmp_path / "clip.mp4"
+    for content in (os.urandom(3 * 1024 * 1024 + 1), os.urandom(2 * 1024 * 1024)):
+        source.write_bytes(content)
+        await sandbox.provider.copy_file(
+            sandbox.sandbox_id, source, "new/folder/clip.mp4"
+        )
+        copied = await sandbox.provider.read_file(
+            sandbox.sandbox_id, "new/folder/clip.mp4"
+        )
+        assert base64.b64decode(copied.content) == content
+
+    assert await sandbox.run("ls new/folder") == "clip.mp4\n"
+    with pytest.raises((SandboxException, ValueError)):
+        await sandbox.provider.copy_file(sandbox.sandbox_id, source, "../clip.mp4")
+    await sandbox.seed({"file": "not a folder"})
+    with pytest.raises(SandboxException):
+        await sandbox.provider.copy_file(sandbox.sandbox_id, source, "file/clip.mp4")
+    await sandbox.run("mkdir -p taken/clip.mp4")
+    with pytest.raises(SandboxException):
+        await sandbox.provider.copy_file(sandbox.sandbox_id, source, "taken/clip.mp4")
+    assert await sandbox.run("find taken") == "taken\ntaken/clip.mp4\n"
+
+
 @pytest.mark.parametrize("path", ["src", "missing.py", "escape-link"])
 async def test_read_file_rejects_directory_missing_and_escaping_symlink(
     sandbox: Sandbox, path: str

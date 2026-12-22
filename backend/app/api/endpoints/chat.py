@@ -32,6 +32,7 @@ from app.core.deps import (
     ensure_chat_access,
     ensure_member_chat_access,
     get_agent_service,
+    get_attached_uploads,
     get_chat_feed_service,
     get_chat_search_service,
     get_chat_service,
@@ -48,6 +49,7 @@ from app.models.schemas.chat import (
     ActiveStreamStatus,
     AskCodeRequest,
     AskCodeResponse,
+    AttachedUpload,
     Chat as ChatSchema,
     ChatCompletionResponse,
     ChatCreate,
@@ -140,6 +142,7 @@ class TurnSettingsForm:
         report_to_parent: bool = Form(False),
         inherit_turn_settings: bool = Form(False),
         attached_files: list[UploadFile] | None = File(None),
+        attached_uploads: list[AttachedUpload] = Depends(get_attached_uploads),
     ) -> None:
         self.model_id = model_id
         self.permission_mode = permission_mode
@@ -151,6 +154,7 @@ class TurnSettingsForm:
         self.report_to_parent = report_to_parent
         self.inherit_turn_settings = inherit_turn_settings
         self.attached_files = attached_files
+        self.attached_uploads = attached_uploads
 
     def resolve(self, inherit_from: Chat | None) -> tuple[str | None, str]:
         return resolve_turn_settings(
@@ -224,6 +228,7 @@ async def send_message(
             user_message_id=user_message_id,
             model_id=turn.model_id,
             attached_files=files,
+            attached_uploads=turn.attached_uploads,
             permission_mode=turn.permission_mode,
             thinking_mode=thinking_mode,
             worktree=turn.worktree,

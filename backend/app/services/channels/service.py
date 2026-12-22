@@ -30,6 +30,7 @@ from app.models.schemas.channel import (
     ChannelUpdate,
 )
 from app.models.schemas.chat import (
+    AttachedUpload,
     ChannelSearchMatch,
     ChannelSearchResult,
     Message as MessageSchema,
@@ -725,9 +726,12 @@ class ChannelService(BaseDbService[Channel]):
             await db.commit()
 
     async def save_attachments(
-        self, channel: Channel, files: list[UploadFile] | None
+        self,
+        channel: Channel,
+        files: list[UploadFile] | None,
+        uploads: list[AttachedUpload],
     ) -> list[MessageAttachmentDict]:
-        if not files:
+        if not files and not uploads:
             return []
         chat = await self.anchor_chat(channel)
         storage = StorageService(self.chats.sandbox_for_workspace(chat.workspace))
@@ -737,8 +741,9 @@ class ChannelService(BaseDbService[Channel]):
             if member.model_id in MODELS
         ]
         kind = min(kinds, key=lambda kind: len(NATIVE_FILE_TYPES[kind]), default=None)
-        return await storage.save_files(
-            files,
+        return await storage.save_attachments(
+            files or [],
+            uploads,
             agent_kind=kind,
             sandbox_id=chat.sandbox_id,
             user_id=str(channel.user_id),

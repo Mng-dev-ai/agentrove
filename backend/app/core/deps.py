@@ -3,7 +3,9 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any, TypeVar
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Form, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +15,7 @@ from app.db.session import SessionLocal, get_db
 from app.models.db_models.chat import Chat
 from app.models.db_models.workspace import Workspace
 from app.models.db_models.user import User
+from app.models.schemas.chat import AttachedUpload
 from app.services.attachment import AttachmentService
 from app.services.automation import AutomationService
 from app.services.inbox import InboxService
@@ -35,6 +38,8 @@ from app.services.user import UserService
 from app.utils.cache import CacheError, cache_connection
 
 logger = logging.getLogger(__name__)
+
+ATTACHED_UPLOADS = TypeAdapter(list[AttachedUpload])
 
 
 def get_user_service() -> UserService:
@@ -204,6 +209,24 @@ def get_inbox_service() -> InboxService:
 
 def get_memory_service() -> MemoryService:
     return MemoryService(session_factory=SessionLocal)
+
+
+def get_attached_uploads(
+    attached_uploads: str | None = Form(None),
+    current_user: User = Depends(get_current_user),
+) -> list[AttachedUpload]:
+    if attached_uploads is None:
+        return []
+    if current_user.agent_token:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Agents can't attach uploads",
+        )
+    try:
+        uploads: list[AttachedUpload] = ATTACHED_UPLOADS.validate_json(attached_uploads)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors()) from e
+    return uploads
 
 
 def chat_access_dependency(

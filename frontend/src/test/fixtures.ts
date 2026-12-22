@@ -33,6 +33,7 @@ export const CHAT_EVENT_KEYS = {
     content: true,
     app_notice: true,
     attachments: true,
+    video_attachments: true,
     model_id: true,
     thinking_mode: true,
     permission_mode: true,
@@ -72,6 +73,7 @@ export const MACHINE_CAPABILITY_KEYS = {
   chat_auto_archive: true,
   provider_toggles: true,
   outside_files: true,
+  video_attachments: true,
 } satisfies Record<MachineCapability, true>;
 
 export const CHANNEL_ACTIVITY_NOTICES = { asked: true, completed: true } satisfies Partial<

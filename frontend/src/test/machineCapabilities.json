@@ -6,5 +6,6 @@
   "chat_archive",
   "chat_auto_archive",
   "provider_toggles",
-  "outside_files"
+  "outside_files",
+  "video_attachments"
 ]

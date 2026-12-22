@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.models.schemas.chat import SplitsVideoAttachments
 from app.models.types import PermissionMode
 from app.prompts.system_prompt import DEFAULT_PERSONA_NAME
 from app.utils.sandbox import BaseBranch
@@ -30,13 +31,13 @@ class QueuedMessageBase(QueuedMessageEdit):
     report_to_parent: bool = False
 
 
-class QueuedMessage(QueuedMessageBase):
+class QueuedMessage(QueuedMessageBase, SplitsVideoAttachments):
     id: UUID
     queued_at: datetime
     attachments: list[dict[str, Any]] | None = None
 
 
-class QueuedChannelMessage(QueuedMessageEdit):
+class QueuedChannelMessage(QueuedMessageEdit, SplitsVideoAttachments):
     id: UUID
     queued_at: datetime
     attachments: list[dict[str, Any]] | None = None

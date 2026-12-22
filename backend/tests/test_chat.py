@@ -68,6 +68,7 @@ TURN_SETTINGS_FIELDS = {
     "report_to_parent",
     "inherit_turn_settings",
     "attached_files",
+    "attached_uploads",
 }
 
 INACTIVE_STATUS = {

@@ -260,6 +260,7 @@
       "content": "Now run the tests",
       "model_id": "claude-sonnet",
       "attachments": null,
+      "video_attachments": null,
       "prior_duration_ms": 1200
     }
   },
