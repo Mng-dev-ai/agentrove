@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { SectionCard } from '@/components/settings/SettingsCard/SettingsCard';
 import { Button } from '@/components/ui/primitives/Button/Button';
+import { BUILD_STAMP } from '@/config/buildInfo';
 import { SETTINGS_GROUPS, type TabKey } from './settingsNavItems';
 import styles from './SettingsMobileHome.module.scss';
 
@@ -30,6 +31,7 @@ export function SettingsMobileHome({ onSelect }: SettingsMobileHomeProps) {
           })}
         </SectionCard>
       ))}
+      <p className={styles['build-stamp']}>{BUILD_STAMP}</p>
     </div>
   );
 }

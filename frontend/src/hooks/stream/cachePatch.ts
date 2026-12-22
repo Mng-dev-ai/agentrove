@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { patchChatInCache } from '@/hooks/queries/chatListCache';
-import type { ChatEvent, Message } from '@/types/chat.types';
+import { patchChatInCache, patchQueryData } from '@/hooks/queries/chatListCache';
+import type { ChatEvent, Message, MessageAttachment } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import { createTurnMessages, insertMessagesById } from '@/hooks/stream/messageUpdates';
 
@@ -88,6 +88,37 @@ export function insertMessagesInCache(
       pages: oldData.pages.map((page, index) => (index === 0 ? { ...page, items } : page)),
     },
   });
+}
+
+export function addAttachmentInCache(
+  queryClient: QueryClient,
+  chatId: string,
+  messageId: string,
+  attachment: MessageAttachment,
+): void {
+  const query = queryClient
+    .getQueryCache()
+    .find<{ pages: PaginatedMessages[]; pageParams: unknown[] }>({
+      queryKey: queryKeys.messages(chatId),
+      exact: true,
+    });
+  if (query?.state.fetchStatus === 'fetching') {
+    void query.promise?.then(
+      () => addAttachmentInCache(queryClient, chatId, messageId, attachment),
+      () => undefined,
+    );
+  }
+  patchQueryData(query, (data) => ({
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      items: page.items.map((message) =>
+        message.id !== messageId || message.attachments.some(({ id }) => id === attachment.id)
+          ? message
+          : { ...message, attachments: [...message.attachments, attachment] },
+      ),
+    })),
+  }));
 }
 
 export function insertStartedTurnInCache(

@@ -45,6 +45,7 @@ const subscribe = () => {
     createSource,
     onChatEvent,
     onResync,
+    resyncOnOpen: false,
     logContext: 'test',
   });
   unsubscribes.push(unsubscribe);

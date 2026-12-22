@@ -464,13 +464,18 @@ export function useStreamCallbacks({
 
       // Finalize cache even off-screen so return within staleTime isn't stuck.
       if (messageId) {
-        const finalizeMessage = (message: Message): Message => ({
-          ...message,
-          active_stream_id: null,
-          stream_status: isCancelled ? 'interrupted' : 'completed',
-          // Prefer complete-event duration so the rollup shows real time without refetch.
-          duration_ms: durationMs ?? message.duration_ms,
-        });
+        const finalizeMessage = (message: Message): Message => {
+          // Stop finalizes again after its request, when the server may have ended the turn.
+          if (!streamId && message.stream_status !== 'in_progress') return message;
+          return {
+            ...message,
+            active_stream_id: null,
+            stream_status: isCancelled ? 'interrupted' : 'completed',
+            // Prefer complete-event duration so the rollup shows real time without refetch.
+            duration_ms: durationMs ?? message.duration_ms,
+            unconfirmed_terminal: !streamId,
+          };
+        };
         if (targetChatId) {
           updateMessageInCacheForChat(queryClient, targetChatId, messageId, finalizeMessage);
         }
@@ -493,6 +498,9 @@ export function useStreamCallbacks({
         // would refetch pre-terminal state over the local patch.
         if (streamId) {
           queryClient.invalidateQueries({ queryKey: queryKeys.messages(targetChatId) });
+          if (messageId) {
+            queryClient.invalidateQueries({ queryKey: queryKeys.messageRender(messageId) });
+          }
         }
       }
 
@@ -592,7 +600,11 @@ export function useStreamCallbacks({
         // Same drain as onComplete — a stop ending in error must not keep stashing.
         pendingStopRef.current.delete(assistantMessageId);
         takePendingStopEnvelopes(assistantMessageId);
-        const markFailed = buildFailedMessageUpdate(streamError);
+        const applyFailure = buildFailedMessageUpdate(streamError);
+        const markFailed = (message: Message): Message => ({
+          ...applyFailure(message),
+          unconfirmed_terminal: !streamId,
+        });
         if (targetChatId) {
           updateMessageInCacheForChat(queryClient, targetChatId, assistantMessageId, markFailed);
         }
@@ -606,6 +618,9 @@ export function useStreamCallbacks({
       // Same gate as onComplete — a connection-failure error has no streamId.
       if (targetChatId && streamId) {
         queryClient.invalidateQueries({ queryKey: queryKeys.messages(targetChatId) });
+        if (assistantMessageId) {
+          queryClient.invalidateQueries({ queryKey: queryKeys.messageRender(assistantMessageId) });
+        }
       }
 
       if (!isCurrentChat) return;
@@ -653,23 +668,24 @@ export function useStreamCallbacks({
         clearStreamSession(streamId);
       }
 
-      // The prior turn's complete event is suppressed during a handoff, so stamp
-      // its persisted duration here — otherwise the rollup shows plain "Worked".
-      if (data.priorDurationMs != null) {
-        const applyDuration = (message: Message): Message => ({
-          ...message,
-          duration_ms: data.priorDurationMs,
-        });
-        updateMessageInCacheForChat(queryClient, chatId, data.priorMessageId, applyDuration);
-        if (isCurrentChat) {
-          setMessages((prev) =>
-            prev.map((msg) => (msg.id === data.priorMessageId ? applyDuration(msg) : msg)),
-          );
-        }
+      // The prior turn's terminal event is suppressed during a handoff, so settle it here.
+      // The payload doesn't say if Send Now cut it off; a fetched page corrects the status.
+      const settlePriorTurn = (message: Message): Message => ({
+        ...message,
+        stream_status:
+          message.stream_status === 'in_progress' ? 'completed' : message.stream_status,
+        duration_ms: data.priorDurationMs ?? message.duration_ms,
+      });
+      updateMessageInCacheForChat(queryClient, chatId, data.priorMessageId, settlePriorTurn);
+      if (isCurrentChat) {
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === data.priorMessageId ? settlePriorTurn(msg) : msg)),
+        );
       }
 
       const turnMessages = createTurnMessages(chatId, data);
       insertMessagesInCache(queryClient, chatId, turnMessages);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
 
       if (!isCurrentChat) return;
 
@@ -751,6 +767,7 @@ export function useStreamCallbacks({
         if (!locallyFinalized) {
           onComplete(messageId, undefined, 'cancelled');
         }
+        void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
       } catch (error) {
         pendingStopRef.current.delete(messageId);
         for (const envelope of takePendingStopEnvelopes(messageId)) {
@@ -759,7 +776,7 @@ export function useStreamCallbacks({
         throw error;
       }
     },
-    [chatId, onComplete, onEnvelope, pendingStopRef],
+    [chatId, onComplete, onEnvelope, pendingStopRef, queryClient],
   );
 
   return {

@@ -7,6 +7,7 @@ import { listLoadState } from '@/hooks/queries/listLoad';
 import { settingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { workspacesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { useMachineFilter } from '@/hooks/useMachineFilter';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import {
   LOCAL_MACHINE_NAME,
   useMachineOnline,
@@ -97,10 +98,11 @@ const instanceQuery = (machineId: string) => ({
 
 export const useUploadLimits = (machineId: string): UploadLimits => {
   const online = useMachineOnline(machineId);
+  const launchSettled = useLaunchSettled();
   const { data } = useQuery({
     ...instanceQuery(machineId),
     select: uploadLimitsFromInstance,
-    enabled: online,
+    enabled: online && launchSettled,
   });
   return data ?? DEFAULT_UPLOAD_LIMITS;
 };
@@ -111,10 +113,11 @@ const hasCapability = (instance: InstanceInfo | undefined, capability: MachineCa
 
 export const useMachineCapabilityQuery = (machineId: string, capability: MachineCapability) => {
   const online = useMachineOnline(machineId);
+  const launchSettled = useLaunchSettled();
   return useQuery({
     ...instanceQuery(machineId),
     select: (instance: InstanceInfo) => hasCapability(instance, capability),
-    enabled: online,
+    enabled: online && launchSettled,
   });
 };
 
@@ -127,7 +130,11 @@ export type OutsideFilesSupport = 'pending' | 'offline' | 'supported' | 'unsuppo
 
 export const useOutsideFilesSupport = (machineId: string): OutsideFilesSupport => {
   const online = useMachineOnline(machineId);
-  const { data, isError } = useQuery({ ...instanceQuery(machineId), enabled: online });
+  const launchSettled = useLaunchSettled();
+  const { data, isError } = useQuery({
+    ...instanceQuery(machineId),
+    enabled: online && launchSettled,
+  });
   if (data) return hasCapability(data, 'outside_files') ? 'supported' : 'unsupported';
   return !online || isError ? 'offline' : 'pending';
 };

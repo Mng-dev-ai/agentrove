@@ -32,3 +32,8 @@
   width: var(--space-3-5);
   color: var(--theme-text-quaternary);
 }
+
+.build-stamp {
+  @include type.type-meta;
+  color: var(--theme-text-tertiary);
+}

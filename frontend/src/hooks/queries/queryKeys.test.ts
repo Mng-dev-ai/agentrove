@@ -9,6 +9,7 @@ const SB = 'sb1';
 // [xAll name, prefixKey, fullKey]
 const CONTRACT: ReadonlyArray<readonly [string, readonly unknown[], readonly unknown[]]> = [
   ['chatAll', queryKeys.chatAll, queryKeys.chat('c1')],
+  ['messagesAll', queryKeys.messagesAll, queryKeys.messages('c1')],
   [
     'chatsInfiniteAll',
     queryKeys.machine.chatsInfiniteAll('m1'),

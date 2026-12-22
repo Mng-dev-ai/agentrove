@@ -8,7 +8,7 @@ import {
   useQuery,
   type QueryKey,
 } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { getChat, localSource, localStreams, machineSource, machineStreams } = vi.hoisted(() => ({
@@ -42,8 +42,8 @@ import { useMachineStore } from '@/store/machineStore';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import chatEvents from '@/test/chatEvents.json';
-import { CHAT_EVENT_KEYS } from '@/test/fixtures';
-import type { Chat, ChatEvent } from '@/types/chat.types';
+import { CHAT_EVENT_KEYS, makeMessage, readMessagePages, seedMessagePages } from '@/test/fixtures';
+import type { Chat, ChatEvent, MessageAttachment } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 
 const MACHINE_ID = 'machine-1';
@@ -59,6 +59,7 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
   pane_requested: false,
   chat_archived: false,
   chat_unarchived: false,
+  message_attachment_added: false,
 };
 
 class FakeEventSource {
@@ -361,6 +362,7 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     origin.own(chatId);
     seedLists(origin);
     queryClient.setQueryData(queryKeys.chat(chatId), makeChat(chatId));
+    seedMessagePages(queryClient, chatId, [[makeMessage('m1')]]);
     const source = await mount(origin);
     origin.getActiveStreams.mockResolvedValue([
       { chat_id: chatId, message_id: 'm1', stream_id: null, last_seq: 0 },
@@ -372,6 +374,38 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(isInvalidated(origin.chatsKey)).toBe(true);
     expect(isInvalidated(origin.workspacesKey)).toBe(true);
     expect(isInvalidated(queryKeys.chat(chatId))).toBe(true);
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
+  });
+
+  it('adds an attachment once to a cached message and keeps a pending invalidation', async () => {
+    origin.own(chatId);
+    const untouched = makeMessage('m2');
+    seedMessagePages(queryClient, chatId, [[untouched], [makeMessage('m1')]]);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
+    const source = await mount(origin);
+    const attachment: MessageAttachment = {
+      id: 'a1',
+      message_id: 'm1',
+      file_url: '/api/v1/attachments/a1/preview',
+      file_type: 'audio',
+      filename: 'reply.mp3',
+      created_at: '2024-01-01T00:00:00Z',
+    };
+    const event = JSON.stringify({
+      kind: 'message_attachment_added',
+      chat_id: chatId,
+      message_id: 'm1',
+      attachment,
+    });
+
+    source.emit(event);
+    source.emit(event);
+
+    const pages = readMessagePages(queryClient, chatId);
+    expect(pages?.[1][0].attachments).toEqual([attachment]);
+    expect(pages?.[0][0]).toBe(untouched);
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
+    expect(useUIStore.getState().chatTabs).toEqual([]);
   });
 
   it('refetches only the updated workspace resources, live in a mounted observer', async () => {
@@ -462,6 +496,29 @@ describe('chat events from a remote origin', () => {
     await waitFor(() => expect(isInvalidated(remote.chatsKey)).toBe(true));
     await waitFor(() => expect(machineStreams).toHaveBeenCalledTimes(2));
     expect(trackedStreams()).toEqual([]);
+  });
+
+  it("refetches its machine's messages when sync restarts after an outage, not on first start", async () => {
+    const machineId = `restarted-${chatCount}`;
+    const localChatId = `local-${chatCount}`;
+    useMachineStore.setState({
+      machines: [{ id: machineId, name: machineId, url: 'https://restarted.test', pairing: null }],
+    });
+    assignChatsToMachine(machineId, [chatId]);
+    seedMessagePages(queryClient, chatId, [[makeMessage('m1')]]);
+    seedMessagePages(queryClient, localChatId, [[makeMessage('m2')]]);
+    const origin = { ...remote, useSync: () => useRemoteMachineSync(machineId) };
+
+    const first = await mount(origin);
+    first.onopen?.();
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(false);
+
+    cleanup();
+    const second = await mount(origin);
+    second.onopen?.();
+
+    expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
+    expect(isInvalidated(queryKeys.messages(localChatId))).toBe(false);
   });
 
   it('drops a pane request for a chat another machine owns', async () => {

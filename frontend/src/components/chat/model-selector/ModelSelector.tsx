@@ -6,6 +6,7 @@ import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip
 import { Dropdown, type DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
 import type { DropdownItemType } from '@/components/ui/primitives/Dropdown/Dropdown';
 import { useAuthStore } from '@/store/authStore';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useModelStore } from '@/store/modelStore';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { ProviderIcon } from '@/components/ui/icons/ProviderIcon';
@@ -50,7 +51,12 @@ export const ModelSelector = memo(function ModelSelector({
   agents,
 }: ModelSelectorProps) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const { data: models = [], isLoading } = useModelsQuery({
+  const launchSettled = useLaunchSettled();
+  const {
+    data: models = [],
+    isLoading,
+    isPending,
+  } = useModelsQuery({
     enabled: isAuthenticated,
     machineId,
   });
@@ -105,7 +111,7 @@ export const ModelSelector = memo(function ModelSelector({
 
   const selectedModel = filteredModels.find((m) => m.model_id === selectedModelId);
 
-  if (isLoading) {
+  if (isLoading || (isPending && !launchSettled)) {
     return (
       <div className={styles.status}>
         <div className={styles['status-pill']} />

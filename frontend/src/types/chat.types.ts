@@ -42,8 +42,10 @@ export interface Message {
   attachments: MessageAttachment[];
   created_at: string;
   checkpoint_id: string | null;
-  // History omits completed turns' tool results; fetch the full render on demand.
+  // Fetch the full render on demand.
   tool_results_omitted: boolean;
+  // Client-only: the turn was ended locally, so the server may still be saving its render.
+  unconfirmed_terminal?: boolean;
 }
 
 // Plan events replace the whole list (not append).
@@ -150,7 +152,13 @@ export type ChatEvent =
   | { kind: 'slash_commands_updated'; workspace_id: string; agent_kind: AgentKind }
   | { kind: 'pane_requested'; chat_id: string; channel_id: string | null; view: 'browser' }
   | { kind: 'chat_archived'; chat_id: string }
-  | { kind: 'chat_unarchived'; chat_id: string };
+  | { kind: 'chat_unarchived'; chat_id: string }
+  | {
+      kind: 'message_attachment_added';
+      chat_id: string;
+      message_id: string;
+      attachment: MessageAttachment;
+    };
 
 export interface ChatRequest {
   prompt: string;

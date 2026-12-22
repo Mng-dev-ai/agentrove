@@ -4,7 +4,8 @@ from typing import Any, Literal, TypedDict
 from uuid import UUID
 
 from app.constants import REDIS_KEY_USER_CHATS_LIVE
-from app.models.db_models.chat import Message
+from app.models.db_models.chat import Message, MessageAttachment
+from app.models.schemas.chat import MessageAttachment as MessageAttachmentSchema
 from app.models.types import AgentKind
 from app.utils.cache import CacheError, cache_connection
 
@@ -73,6 +74,13 @@ class ChatUnarchivedEvent(TypedDict):
     chat_id: str
 
 
+class MessageAttachmentAddedEvent(TypedDict):
+    kind: Literal["message_attachment_added"]
+    chat_id: str
+    message_id: str
+    attachment: dict[str, Any]
+
+
 ChatEvent = (
     ChatCreatedEvent
     | StreamStartedEvent
@@ -83,6 +91,7 @@ ChatEvent = (
     | PaneRequestedEvent
     | ChatArchivedEvent
     | ChatUnarchivedEvent
+    | MessageAttachmentAddedEvent
 )
 
 
@@ -170,3 +179,19 @@ class ChatEventPublisher:
     @classmethod
     async def publish_chat_unarchived(cls, user_id: UUID, chat_id: UUID) -> None:
         await cls.publish(user_id, {"kind": "chat_unarchived", "chat_id": str(chat_id)})
+
+    @classmethod
+    async def publish_message_attachment_added(
+        cls, user_id: UUID, chat_id: UUID, attachment: MessageAttachment
+    ) -> None:
+        await cls.publish(
+            user_id,
+            {
+                "kind": "message_attachment_added",
+                "chat_id": str(chat_id),
+                "message_id": str(attachment.message_id),
+                "attachment": MessageAttachmentSchema.model_validate(
+                    attachment
+                ).model_dump(mode="json"),
+            },
+        )

@@ -1,17 +1,29 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { queryClient } from '@/lib/queryClient';
 import { useChannelStore } from '@/store/channelStore';
 import { useChannelTurnStore } from '@/store/channelTurnStore';
 import { useStreamStore } from '@/store/streamStore';
 import type { ChannelEnvelope, ChannelMember } from '@/types/channel.types';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
 import { chatStorage } from '@/utils/storage';
 
-const h = vi.hoisted(() => ({ onEnvelopeData: vi.fn<(raw: string) => void>() }));
+interface Handlers {
+  onOpen: (open: { afterGap: boolean }) => void;
+  onEnvelopeData: (raw: string) => void;
+}
+
+const h = vi.hoisted(() => ({
+  onOpen: vi.fn<Handlers['onOpen']>(),
+  onEnvelopeData: vi.fn<Handlers['onEnvelopeData']>(),
+}));
 
 vi.mock('@/services/streamConnection', () => ({
   streamConnection: {
-    configure: (handlers: { onEnvelopeData: (raw: string) => void }) => {
+    configure: (handlers: Handlers) => {
+      h.onOpen.mockImplementation(handlers.onOpen);
       h.onEnvelopeData.mockImplementation(handlers.onEnvelopeData);
     },
     requestReplay: vi.fn(),
@@ -94,5 +106,22 @@ describe('streamService member-chat envelopes', () => {
 
     deliver(activity(6, []));
     expect(useChannelTurnStore.getState().turns[CHAT]).toBeUndefined();
+  });
+});
+
+describe('streamService channel lists on open', () => {
+  afterEach(() => queryClient.clear());
+
+  it.each([
+    { afterGap: false, ageMs: 0, refreshed: false },
+    { afterGap: false, ageMs: 30_000, refreshed: true },
+    { afterGap: true, ageMs: 0, refreshed: true },
+  ])('afterGap $afterGap, age $ageMs ms: refreshed $refreshed', (row) => {
+    const queryKey = queryKeys.channels(LOCAL_MACHINE_ID);
+    queryClient.setQueryData(queryKey, [], { updatedAt: Date.now() - row.ageMs });
+
+    h.onOpen({ afterGap: row.afterGap });
+
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(row.refreshed);
   });
 });

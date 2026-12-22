@@ -25,6 +25,7 @@ from app.db.session import SessionLocal, engine
 from app.main import create_application
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
+from app.services import chat_events as chat_events_module
 from app.services import push as push_module
 from app.services.browser import registry as browser_registry_module
 from app.services.browser.process import ChromiumInstaller
@@ -44,7 +45,11 @@ from app.services.slash_commands import slash_command_store
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils import cache as cache_module
 from tests.fake_acp_agent import TITLE_PROMPT_PREFIX
-from tests.helpers import EndpointCache, create_authenticated_workspace
+from tests.helpers import (
+    EndpointCache,
+    PublishedEvents,
+    create_authenticated_workspace,
+)
 
 TEST_DIR = tests.bootstrap.TEST_DIR
 FAKE_BROWSER_SCRIPT = Path(__file__).resolve().parent / "fake_browser_worker.py"
@@ -256,6 +261,13 @@ def endpoint_cache(monkeypatch: pytest.MonkeyPatch) -> EndpointCache:
     cache = EndpointCache()
     monkeypatch.setattr(cache_module, "_open_cache_store", cache.connect)
     return cache
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch) -> PublishedEvents:
+    recorder = PublishedEvents()
+    monkeypatch.setattr(chat_events_module, "cache_connection", recorder.connection)
+    return recorder
 
 
 @pytest.fixture

@@ -43,6 +43,8 @@ export const UserMessageContent = memo(function UserMessageContent({
 
 interface AssistantMessageContentProps extends SharedContentProps {
   omittedToolResults?: { chatId: string; messageId: string };
+  liveToolOutput?: { chatId: string; messageId: string };
+  awaitingStream: boolean;
   isCompleted: boolean;
   isLastBotMessage?: boolean;
   durationMs?: number | null;
@@ -61,12 +63,16 @@ export const AssistantMessageContent = memo(function AssistantMessageContent({
   onSuggestionSelect,
   agentKind,
   omittedToolResults,
+  liveToolOutput,
+  awaitingStream,
 }: AssistantMessageContentProps) {
   return (
     <div className={styles['assistant-content']}>
       <MessageRenderer
         events={contentRender.events}
         omittedToolResults={omittedToolResults}
+        liveToolOutput={liveToolOutput}
+        awaitingStream={awaitingStream}
         isStreaming={isStreaming}
         isCompleted={isCompleted}
         chatId={chatId}

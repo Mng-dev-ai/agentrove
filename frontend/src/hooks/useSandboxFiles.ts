@@ -13,6 +13,7 @@ interface UseSandboxFilesResult {
 export function useSandboxFiles(
   currentChat: ChatSummary | undefined,
   chatId: string | undefined,
+  enabled = true,
 ): UseSandboxFilesResult {
   const sandboxId = currentChat?.sandbox_id;
 
@@ -21,7 +22,7 @@ export function useSandboxFiles(
     isLoading,
     refetch,
   } = useFilesMetadataQuery(sandboxId, currentChat?.worktree_cwd ?? undefined, {
-    enabled: !!sandboxId && !!chatId,
+    enabled: enabled && !!sandboxId && !!chatId,
   });
 
   const fileStructure = useMemo(() => {
