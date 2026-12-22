@@ -30,7 +30,7 @@ import {
   type Chat,
   type Model,
 } from '@/types/chat.types';
-import { isUploadedAudioFile } from '@/utils/fileTypes';
+import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
 import { parseTokenQuery } from '@/utils/mentionParser';
 import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestion';
 
@@ -113,11 +113,6 @@ export function InputProvider({
   messageRef.current = message;
 
   const hasMessage = message.trim().length > 0;
-  // A selection chip is prompt content on its own — it can be sent without text.
-  const hasContent =
-    hasMessage ||
-    attachedSelections.length > 0 ||
-    (attachedFiles?.some(isUploadedAudioFile) ?? false);
 
   const {
     previewUrls,
@@ -136,6 +131,13 @@ export function InputProvider({
     handlePaste,
     videosReady,
   } = useInputAttachments({ machineId: modelMachineId, attachedFiles, onAttach });
+
+  // A selection chip is prompt content on its own — it can be sent without text.
+  const hasContent =
+    hasMessage ||
+    attachedSelections.length > 0 ||
+    (attachedFiles?.some(isUploadedAudioFile) ?? false) ||
+    (videosReady && (attachedFiles?.some(isUploadedVideoFile) ?? false));
 
   const recorder = useVoiceRecorder((file) => onAttach?.((current) => [...current, file]));
 

@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 
 import { useState, type FormEvent } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Input } from './Input';
 import { isSendDisabled, type InputState } from './InputContext';
 import { ChatProvider } from '@/contexts/ChatContext';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
 import { queueService } from '@/services/queueService';
 import { useAuthStore } from '@/store/authStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+
+const { putBlob } = vi.hoisted(() => ({ putBlob: vi.fn() }));
 
 vi.mock('@/services/queueService', () => ({
   queueService: {
@@ -27,6 +31,15 @@ vi.mock('@/services/chatService', () => ({
   chatService: { getChat: () => new Promise(() => {}) },
 }));
 
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  getMachineClient: () => ({
+    post: vi.fn().mockResolvedValue({ upload_id: 'up1.mp4', chunk_size: 1024 }),
+    putBlob,
+    delete: vi.fn().mockResolvedValue(null),
+  }),
+}));
+
 vi.mock('./InputControls', () => ({ ComposerFooter: () => null, ModelControls: () => null }));
 
 function Composer({
@@ -34,11 +47,13 @@ function Composer({
   selectedModelId = 'claude-x',
   attachedFiles = null,
   onSubmit,
+  onStopStream,
 }: {
   isStreaming: boolean;
   selectedModelId?: string;
   attachedFiles?: File[] | null;
   onSubmit: (e: FormEvent) => void;
+  onStopStream: () => void;
 }) {
   const [message, setMessage] = useState('');
   return (
@@ -48,6 +63,7 @@ function Composer({
           message={message}
           setMessage={setMessage}
           onSubmit={onSubmit}
+          onStopStream={onStopStream}
           isLoading={false}
           isStreaming={isStreaming}
           selectedModelId={selectedModelId}
@@ -67,13 +83,29 @@ function renderComposer(props: {
   attachedFiles?: File[];
 }) {
   const onSubmit = vi.fn((e: FormEvent) => e.preventDefault());
-  render(<Composer {...props} onSubmit={onSubmit} />);
+  const onStopStream = vi.fn();
+  render(<Composer {...props} onSubmit={onSubmit} onStopStream={onStopStream} />);
   const textbox = screen.getByLabelText<HTMLTextAreaElement>('Message input');
   const send = (text: string) => {
     fireEvent.change(textbox, { target: { value: text } });
     fireEvent.keyDown(textbox, { key: 'Enter' });
   };
-  return { onSubmit, textbox, send };
+  return { onSubmit, onStopStream, textbox, send };
+}
+
+function stubVideoUpload() {
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:video', revokeObjectURL: () => {} }),
+  );
+  queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
+    instance_id: 'i1',
+    capabilities: ['video_attachments'],
+    max_video_size: 1024,
+  });
+  let finishUpload = () => {};
+  putBlob.mockReturnValue(new Promise<void>((resolve) => (finishUpload = resolve)));
+  return () => finishUpload();
 }
 
 describe('Input send/queue path', () => {
@@ -93,6 +125,7 @@ describe('Input send/queue path', () => {
     vi.unstubAllGlobals();
     queryClient.clear();
     vi.mocked(queueService.queueMessage).mockClear();
+    putBlob.mockReset();
   });
 
   it('submits the message on Enter when the agent is idle', () => {
@@ -141,6 +174,48 @@ describe('Input send/queue path', () => {
     fireEvent.click(screen.getByLabelText('Send message'));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByText('voice.mp3')).toBeTruthy();
+  });
+
+  it('keeps Stop until a video without text is uploaded, then sends it', async () => {
+    const finishUpload = stubVideoUpload();
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    const { onStopStream } = renderComposer({ isStreaming: true, attachedFiles: [video] });
+    await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+    const stop = screen.getByLabelText<HTMLButtonElement>('Stop generating');
+    expect(stop.disabled).toBe(false);
+    fireEvent.click(stop);
+    expect(onStopStream).toHaveBeenCalledTimes(1);
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
+
+    await act(async () => finishUpload());
+    const send = screen.getByLabelText<HTMLButtonElement>('Send message');
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() =>
+      expect(queueService.queueMessage).toHaveBeenCalledWith(
+        'chat-1',
+        'Video message',
+        'claude-x',
+        expect.objectContaining({ files: [video], sendNow: false }),
+      ),
+    );
+  });
+
+  it('neither sends nor stops with a recording while a video is uploading', async () => {
+    stubVideoUpload();
+    const recording = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    const { onStopStream, textbox } = renderComposer({
+      isStreaming: true,
+      attachedFiles: [recording, video],
+    });
+    await waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByLabelText<HTMLButtonElement>('Send message').disabled).toBe(true);
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+    expect(onStopStream).not.toHaveBeenCalled();
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
   });
 
   it('does not submit or queue an empty draft', () => {

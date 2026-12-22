@@ -1,5 +1,5 @@
 import type { ComposerSelection } from '@/store/uiStore';
-import { isUploadedAudioFile } from '@/utils/fileTypes';
+import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
 
 const BACKTICK_RUN = /`+/g;
 
@@ -27,5 +27,6 @@ export function buildComposerPrompt(
 ): string {
   const prompt = formatComposerSelections(selections, message);
   if (prompt.trim()) return prompt;
-  return files.some(isUploadedAudioFile) ? 'Voice message' : '';
+  if (files.some(isUploadedAudioFile)) return 'Voice message';
+  return files.some(isUploadedVideoFile) ? 'Video message' : '';
 }

@@ -60,12 +60,17 @@ describe('formatComposerSelections', () => {
 
 describe('buildComposerPrompt', () => {
   const audio = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+  const video = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
   const image = new File(['a'], 'photo.png', { type: 'image/png' });
 
   it.each([
     ['audio only', '', [audio], 'Voice message'],
     ['audio with a spaces-only caption', '   ', [audio], 'Voice message'],
     ['audio with typed text', 'listen', [audio], 'listen'],
+    ['video only', '', [video], 'Video message'],
+    ['video with a spaces-only caption', '   ', [video], 'Video message'],
+    ['audio and video', '', [video, audio], 'Voice message'],
+    ['video with typed text', 'watch', [video], 'watch'],
     ['an image only', '', [image], ''],
   ])('%s', (_, message, files, expected) => {
     expect(buildComposerPrompt([], message, files)).toBe(expected);
