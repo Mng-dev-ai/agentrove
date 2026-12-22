@@ -1,0 +1,12 @@
+@use '@/styles/globals/typography' as type;
+
+.status {
+  @include type.type-default(400);
+  color: var(--theme-text-tertiary);
+}
+
+.action {
+  padding: var(--space-1) 0;
+  text-decoration: underline;
+  color: var(--theme-text-secondary);
+}

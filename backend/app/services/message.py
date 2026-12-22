@@ -376,6 +376,7 @@ class MessageService(BaseDbService[Message]):
         limit: int = 20,
         *,
         omit_tool_results: bool = False,
+        omit_live_tool_results: bool = False,
     ) -> CursorPaginatedResponse[MessageSchema]:
         # (created_at, id) tiebreak matters — user + empty-assistant pairs
         # created in the same tick share a timestamp.
@@ -428,11 +429,12 @@ class MessageService(BaseDbService[Message]):
                     continue
                 message.checkpoint_id = checkpoint_id
                 item = MessageSchema.model_validate(message)
-                if (
-                    omit_tool_results
-                    and message.role == MessageRole.ASSISTANT
-                    and message.stream_status != MessageStreamStatus.IN_PROGRESS
-                ):
+                omit_results = (
+                    omit_live_tool_results
+                    if message.stream_status == MessageStreamStatus.IN_PROGRESS
+                    else omit_tool_results
+                )
+                if omit_results and message.role == MessageRole.ASSISTANT:
                     item = self._omit_tool_results(item)
                 items.append(item)
 
@@ -450,8 +452,7 @@ class MessageService(BaseDbService[Message]):
     @staticmethod
     def _omit_tool_results(item: MessageSchema) -> MessageSchema:
         # Tool results dominate history size and render only inside the expanded
-        # trace, so they're fetched per message on demand. Live turns keep them:
-        # their snapshot seeds the stream buffer on reconnect.
+        # trace, so they're fetched per message on demand.
         events = item.content_render.get("events", [])
         if not any(
             key in (event.get("tool") or {})

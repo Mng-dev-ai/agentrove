@@ -939,10 +939,15 @@ class ChatService(BaseDbService[Chat]):
         limit: int = 20,
         *,
         omit_tool_results: bool = False,
+        omit_live_tool_results: bool = False,
     ) -> CursorPaginatedResponse[MessageSchema]:
         await self.require_readable_chat(chat_id, user)
         return await self.message_service.get_chat_messages(
-            chat_id, cursor, limit, omit_tool_results=omit_tool_results
+            chat_id,
+            cursor,
+            limit,
+            omit_tool_results=omit_tool_results,
+            omit_live_tool_results=omit_live_tool_results,
         )
 
     async def restore_checkpoint_all(

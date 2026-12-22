@@ -300,6 +300,10 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
                 durationMs={msg.duration_ms}
                 checkpointId={msg.checkpoint_id}
                 toolResultsOmitted={msg.tool_results_omitted}
+                hasLiveOutput={
+                  msg.stream_status === 'in_progress' || msg.unconfirmed_terminal === true
+                }
+                awaitingStream={isLastBotMessage && msg.stream_status === 'in_progress'}
                 isCompleted={msg.stream_status === 'completed'}
                 // Idle-gated so prompt suggestions unmount in the send commit itself —
                 // unmounting when the placeholder lands shifts the anchored turn late.
