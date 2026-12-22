@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useUIStore } from '@/store/uiStore';
+import type { Chat } from '@/types/chat.types';
 import { ChatPage } from './ChatPage';
+
+const chatData = vi.hoisted(() => ({ currentChat: undefined as Chat | undefined }));
 
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/layout/Layout/layoutState', () => ({ useLayoutSidebar: () => {} }));
@@ -13,7 +16,7 @@ vi.mock('@/hooks/useCommandMenu', () => ({ useCommandMenu: () => {} }));
 vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useChatData', () => ({
   useChatData: () => ({
-    currentChat: undefined,
+    currentChat: chatData.currentChat,
     chatError: null,
     fetchedMessages: [],
     hasFetchedMessages: true,
@@ -155,5 +158,59 @@ describe('ChatPage split panes', () => {
     const ui = useUIStore.getState();
     expect(ui.pendingBrowserUrl).toBeNull();
     expect(ui.pendingFileOpen).toBeNull();
+  });
+});
+
+describe('ChatPage opening an archived chat', () => {
+  const activeChat = { id: 'recorded' } as Chat;
+  const archivedChat = { ...activeChat, archived_at: '2026-12-01T00:00:00Z' };
+
+  const page = () => (
+    <Routes>
+      <Route path="/" element={<p>root</p>} />
+      <Route path="/chat/:chatId" element={<ChatPage />} />
+    </Routes>
+  );
+  const renderChat = (state: { restored: true } | null) => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: '/chat/recorded', state }]}>
+          {children}
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    return render(page(), { wrapper });
+  };
+
+  afterEach(() => {
+    chatData.currentChat = undefined;
+    useUIStore.getState().resetWorkspace();
+  });
+
+  it('goes to / when a restored chat first answers archived', () => {
+    const { rerender } = renderChat({ restored: true });
+    expect(screen.queryByText('root')).toBeNull();
+
+    chatData.currentChat = archivedChat;
+    rerender(page());
+
+    expect(screen.getByText('root')).toBeTruthy();
+  });
+
+  it('stays on an archived chat opened directly', () => {
+    chatData.currentChat = archivedChat;
+    renderChat(null);
+
+    expect(screen.queryByText('root')).toBeNull();
+  });
+
+  it('stays on a restored chat archived after its first answer', () => {
+    chatData.currentChat = activeChat;
+    const { rerender } = renderChat({ restored: true });
+
+    chatData.currentChat = archivedChat;
+    rerender(page());
+
+    expect(screen.queryByText('root')).toBeNull();
   });
 });

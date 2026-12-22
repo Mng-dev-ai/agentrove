@@ -2,6 +2,7 @@ import { replaceEqualDeep } from '@tanstack/react-query';
 import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatMachineId } from '@/store/machineOrigin';
+import { useUIStore } from '@/store/uiStore';
 import type { PaginatedChats } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
@@ -154,10 +155,12 @@ export function patchChatInCache(
   }
 }
 
-// Drops a thread that is gone (deleted here, or answering 404) from every cached list that
-// could offer it, so nothing picks it before those lists refetch. A channel's nested
-// position under its parent chat comes from the same channel lists.
+// Drops a thread that is gone (deleted here, or answering 404) from the record `/` reopens and
+// from every cached list that could offer it, so nothing picks it before those lists refetch.
+// A channel's nested position under its parent chat comes from the same channel lists.
 export function evictThread(queryClient: QueryClient, { kind, id }: LastThread): void {
+  const { lastThread } = useUIStore.getState();
+  if (lastThread?.kind === kind && lastThread.id === id) useUIStore.setState({ lastThread: null });
   if (kind === 'channel') {
     queryClient.setQueriesData<Channel[]>({ queryKey: queryKeys.channelsAll }, (channels) =>
       channels?.filter((channel) => channel.id !== id),
