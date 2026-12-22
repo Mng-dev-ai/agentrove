@@ -31,6 +31,8 @@ const INSTANCES: Record<string, InstanceInfo> = {
     instance_id: 'instance-large',
     max_upload_size: 10 * MIB,
     allowed_file_types: ['image/png'],
+    max_video_size: 20 * MIB,
+    capabilities: ['video_attachments'],
   },
 };
 
@@ -132,6 +134,25 @@ describe('composer attachment preflight', () => {
     expect(onSmall).toEqual(['a.png']);
     expect(onLarge).toEqual(['b.png']);
     expect(toast.error).toHaveBeenLastCalledWith('File "c.png" exceeds 10.0 MB limit');
+  });
+
+  it('takes videos only on a machine that supports them, up to its video limit', async () => {
+    vi.spyOn(instanceService, 'getInstance').mockImplementation(
+      async (machineId) => INSTANCES[machineId],
+    );
+    const video = (name: string, size: number) => new File([new Uint8Array(size)], name);
+
+    expect(await attachOn(SMALL_ID, [video('a.mov', 1)])).toEqual([]);
+    expect(toast.error).toHaveBeenLastCalledWith('File "a.mov" is not a supported file type');
+
+    const onLarge = await attachOn(LARGE_ID, [
+      video('A.MOV', 12 * MIB),
+      video('b.mp4', 20 * MIB + 1),
+      image('c.png', 10 * MIB + 1),
+    ]);
+    expect(onLarge).toEqual(['A.MOV']);
+    expect(toast.error).toHaveBeenCalledWith('File "c.png" exceeds 10.0 MB limit');
+    expect(toast.error).toHaveBeenCalledWith('File "b.mp4" exceeds 20.0 MB limit');
   });
 
   it('falls back to 5 MiB and the default types when the server omits the fields', async () => {

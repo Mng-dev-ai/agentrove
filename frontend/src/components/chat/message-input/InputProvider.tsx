@@ -134,6 +134,7 @@ export function InputProvider({
     dragHandlers,
     resetDragState,
     handlePaste,
+    videosReady,
   } = useInputAttachments({ machineId: modelMachineId, attachedFiles, onAttach });
 
   const recorder = useVoiceRecorder((file) => onAttach?.((current) => [...current, file]));
@@ -179,6 +180,7 @@ export function InputProvider({
       hasContent,
       onSubmit,
       isRecording: recorder.state.status !== 'idle',
+      videosReady,
       isStreaming,
       onStopStream,
       isLoading,
@@ -234,6 +236,7 @@ export function InputProvider({
       attachedFiles,
       attachedSelections,
       recorder,
+      videosReady,
       previewUrls,
       editingImageIndex,
       contextUsage: visibleContextUsage,
@@ -266,6 +269,7 @@ export function InputProvider({
       attachedFiles,
       attachedSelections,
       recorder,
+      videosReady,
       previewUrls,
       editingImageIndex,
       visibleContextUsage,

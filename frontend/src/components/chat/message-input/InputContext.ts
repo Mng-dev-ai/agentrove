@@ -25,6 +25,7 @@ export interface InputState {
   attachedFiles: File[] | null;
   attachedSelections: ComposerSelection[];
   recorder: VoiceRecorderControls;
+  videosReady: boolean;
   previewUrls: string[];
   editingImageIndex: number | null;
   contextUsage?: ContextUsageInfo;
@@ -89,6 +90,6 @@ export function isSendDisabled(state: InputState): boolean {
     sendStatus === 'idle' ||
     state.isEnhancing ||
     state.isDisabled ||
-    (state.recorder.state.status !== 'idle' && sendStatus === 'ready')
+    ((state.recorder.state.status !== 'idle' || !state.videosReady) && sendStatus === 'ready')
   );
 }

@@ -6,6 +6,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
+import { useDiscardVideosOnUnmount } from '@/hooks/useVideoUploads';
 
 interface UseInputStateParams {
   chatId: string | undefined;
@@ -33,6 +34,7 @@ export function hasUnsentInput(chatId: string): boolean {
 export function useInputState({ chatId }: UseInputStateParams): UseInputStateResult {
   const [inputMessage, setInputMessageState] = useState(() => unsentMessage(chatId));
   const [inputFiles, setInputFiles] = useState<File[]>([]);
+  useDiscardVideosOnUnmount(inputFiles);
   const inputMessageRef = useRef(inputMessage);
   const prevChatIdRef = useRef(chatId);
 

@@ -18,6 +18,7 @@ import { useInitialPrompt } from '@/hooks/useInitialPrompt';
 import { useContextUsageState } from '@/hooks/useContextUsageState';
 import { useMessageInitialization } from '@/hooks/useMessageInitialization';
 import { useModelSelection } from '@/hooks/queries/useModelQueries';
+import { logger } from '@/utils/logger';
 import type { Chat, Message } from '@/types/chat.types';
 import type { useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
 
@@ -113,7 +114,16 @@ export function ChatSessionOrchestrator({
     onElicitationDismissed: handleElicitationDismissed,
   });
 
-  const { messages, sendMessage, isLoading, isStreaming, wasAborted, setMessages } = streamingState;
+  const {
+    messages,
+    sendMessage,
+    isLoading,
+    isStreaming,
+    wasAborted,
+    setMessages,
+    setInputMessage,
+    setInputFiles,
+  } = streamingState;
 
   useMessageInitialization({
     fetchedMessages,
@@ -162,7 +172,14 @@ export function ChatSessionOrchestrator({
         clearAttachedFilesForChat: clearFiles,
       } = initialPromptActionsRef.current;
       const userMessage = messages[0];
-      send(effectiveInitialPrompt, cid, userMessage, files);
+      send(effectiveInitialPrompt, cid, userMessage, files).catch((error: unknown) => {
+        logger.error('Failed to send first message', 'ChatSessionOrchestrator', error);
+        setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
+        setInputMessage((current) =>
+          current ? `${effectiveInitialPrompt}\n${current}` : effectiveInitialPrompt,
+        );
+        setInputFiles((current) => [...files, ...current]);
+      });
       setSent(true);
       clearFiles(cid);
     }
@@ -174,6 +191,9 @@ export function ChatSessionOrchestrator({
     initialPromptSent,
     messagesQuery.isLoading,
     hasFetchedMessages,
+    setMessages,
+    setInputMessage,
+    setInputFiles,
   ]);
 
   const prevChatIdForPromptRef = useRef(chatId);

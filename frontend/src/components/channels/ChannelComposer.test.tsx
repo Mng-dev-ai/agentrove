@@ -1,17 +1,38 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import type { Channel } from '@/types/channel.types';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { ChannelComposer } from './ChannelComposer';
 
-const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const { mutateAsync, queueMessage } = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  queueMessage: vi.fn(),
+}));
 
 vi.mock('@/hooks/useChatContext', () => ({ useChatContext: () => ({ fileStructure: [] }) }));
 vi.mock('@/hooks/queries/useChannelQueries', () => ({
   usePostChannelMessageMutation: () => ({ mutateAsync, isPending: false }),
   useStopChannelMutation: () => ({ mutate: vi.fn() }),
+}));
+
+vi.mock('@/services/channelService', () => ({
+  channelService: { queueMessage, getQueue: vi.fn().mockResolvedValue([]) },
+}));
+vi.mock('@/hooks/queries/useSettingsQueries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/queries/useSettingsQueries')>()),
+  fetchAutoSteerQueuedMessages: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  getMachineClient: () => ({
+    post: vi.fn().mockResolvedValue({ upload_id: 'up1.mp4', chunk_size: 1024 }),
+    putBlob: vi.fn().mockResolvedValue({ complete: true }),
+    delete: vi.fn().mockResolvedValue(null),
+  }),
 }));
 
 const CHANNEL = {
@@ -21,12 +42,12 @@ const CHANNEL = {
   members: [{ id: 'm1', chat_id: 'chat-m1', model_id: 'model', display_name: 'Ada' }],
 } as Channel;
 
-function Composer() {
+function Composer({ isBusy }: { isBusy: boolean }) {
   const [draft, setDraft] = useState('');
   return (
     <ChannelComposer
       channel={CHANNEL}
-      isBusy={false}
+      isBusy={isBusy}
       onSend={vi.fn()}
       draft={draft}
       setDraft={setDraft}
@@ -35,10 +56,16 @@ function Composer() {
   );
 }
 
-function renderComposer(text: string) {
+function renderComposer(text: string, isBusy = false) {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
+    instance_id: 'i1',
+    capabilities: ['video_attachments'],
+    max_video_size: 1024,
+  });
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Composer />
+    <QueryClientProvider client={queryClient}>
+      <Composer isBusy={isBusy} />
     </QueryClientProvider>,
   );
   const textbox = screen.getByLabelText<HTMLTextAreaElement>('Message input');
@@ -100,5 +127,41 @@ describe('ChannelComposer Enter on a touch-only device', () => {
 
     fireEvent.keyDown(textbox, { key: 'Enter', ctrlKey: true });
     expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ChannelComposer in a busy channel with auto-steer on', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class extends URL {}, {
+        createObjectURL: () => 'blob:file',
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    queueMessage.mockReset().mockResolvedValue({ id: 'q1', send_now_failed: false });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { name: 'clip.mp4', type: 'video/mp4', sendNow: false },
+    { name: 'shot.png', type: 'image/png', sendNow: true },
+  ])('queues $name with sendNow $sendNow', async ({ name, type, sendNow }) => {
+    const textbox = renderComposer('look', true);
+    fireEvent.paste(textbox, { clipboardData: { files: [new File(['x'], name, { type })] } });
+    await screen.findByRole('button', { name: `Remove ${name}` });
+    await act(async () => {});
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+
+    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+    expect(queueMessage.mock.calls[0][3]).toBe(sendNow);
   });
 });

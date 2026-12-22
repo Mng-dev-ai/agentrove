@@ -63,6 +63,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = 
     hasContent: true,
     onSubmit: vi.fn(),
     isRecording: false,
+    videosReady: true,
     isStreaming: false,
     onStopStream: vi.fn(),
     isLoading: false,
@@ -204,6 +205,33 @@ describe('useInputSubmit — submitOrStop queue path', () => {
     await act(async () => failQueue(new Error('queue failed')));
 
     expect(result.current.files.map((file) => file.name)).toEqual(['sent.png', 'added.png']);
+  });
+});
+
+describe('useInputSubmit — with a video attached', () => {
+  it.each([
+    { name: 'clip.mp4', sendNow: false },
+    { name: 'shot.png', sendNow: true },
+  ])('queues $name with sendNow $sendNow when auto-steer is on', async ({ name, sendNow }) => {
+    appQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
+      auto_steer_queued_messages: true,
+    } as UserSettings);
+    const { result } = render({ isStreaming: true, attachedFiles: [new File(['x'], name)] });
+    act(() => result.current.submitOrStop());
+
+    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+    expect(queueMessage.mock.calls[0][3]).toMatchObject({ sendNow });
+  });
+
+  it('ignores Enter until the video is uploaded but still stops the agent', () => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { result } = render({ formRef, videosReady: false });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(requestSubmit).not.toHaveBeenCalled();
+
+    const streaming = render({ videosReady: false, isStreaming: true, hasContent: false });
+    act(() => streaming.result.current.handleKeyDown(keyDown('Enter')));
+    expect(streaming.opts.onStopStream).toHaveBeenCalledTimes(1);
   });
 });
 
