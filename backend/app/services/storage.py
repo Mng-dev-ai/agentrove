@@ -10,6 +10,10 @@ from app.models.types import AgentKind, MessageAttachmentDict
 from app.services.acp.adapters import NATIVE_FILE_TYPES
 from app.services.exceptions import StorageException
 from app.services.sandbox import SandboxService
+from app.utils.attachment_paths import (
+    SANDBOX_ATTACHMENTS_DIR,
+    sandbox_attachment_path,
+)
 from app.utils.attachment_urls import AttachmentURL
 
 settings = get_settings()
@@ -94,7 +98,7 @@ class StorageService:
         if not user_id:
             raise StorageException("user_id is required for temp attachments")
 
-        relative_file_path = f"temp/{user_id}/{folder}/{unique_filename}"
+        relative_file_path = f"temp/{user_id}/attachments/{folder}/{unique_filename}"
         physical_file_path = self.storage_path / relative_file_path
         physical_file_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -109,9 +113,17 @@ class StorageService:
         ):
             # Fail if sandbox copy unavailable (agent reads from sandbox).
             # Skip write for inline ACP types (dead data; pollutes desktop workspaces).
-            # Relative filename so both providers resolve under workspace (Host rejects abs).
-            await self.sandbox_service.provider.write_file(
-                sandbox_id=sandbox_id, path=unique_filename, content=contents
+            # Relative path so both providers resolve under workspace (Host rejects abs).
+            provider = self.sandbox_service.provider
+            await provider.write_file(
+                sandbox_id=sandbox_id,
+                path=f"{SANDBOX_ATTACHMENTS_DIR}/.gitignore",
+                content="*\n",
+            )
+            await provider.write_file(
+                sandbox_id=sandbox_id,
+                path=sandbox_attachment_path(relative_file_path),
+                content=contents,
             )
 
         return {
