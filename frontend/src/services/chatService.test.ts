@@ -9,14 +9,8 @@ import {
   chatMachineId,
   sandboxMachineId,
 } from '@/store/machineOrigin';
-import { isMobileApp } from '@/utils/platform';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { PaginatedChats } from '@/types/api.types';
-
-vi.mock('@/utils/platform', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/platform')>()),
-  isMobileApp: vi.fn(() => false),
-}));
 
 const CHAT_ID = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b';
 const chat = { id: CHAT_ID, sandbox_id: 'sbx-remote', title: 'Remote' };
@@ -92,17 +86,13 @@ describe('listChats', () => {
 });
 
 describe('getMessages', () => {
-  it.each([
-    [true, 'true'],
-    [false, null],
-  ])('asks for live turns without tool output when mobile is %s', async (mobile, sent) => {
-    vi.mocked(isMobileApp).mockReturnValue(mobile);
+  it('asks for finished and live turns without tool output', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [] })));
 
     await chatService.getMessages(CHAT_ID);
 
     const { searchParams } = new URL(String(fetchMock.mock.lastCall![0]));
-    expect(searchParams.get('omit_live_tool_results')).toBe(sent);
+    expect(searchParams.get('omit_live_tool_results')).toBe('true');
     expect(searchParams.get('omit_tool_results')).toBe('true');
   });
 });
