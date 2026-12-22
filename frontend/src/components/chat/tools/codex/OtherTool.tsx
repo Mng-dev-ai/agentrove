@@ -35,9 +35,6 @@ const ImageGenerationTool = memo(function ImageGenerationTool({ tool }: { tool: 
 
   return (
     <ToolCard
-      // ToolCard reads defaultExpanded only at mount; remount when the image
-      // arrives mid-stream so the finished image opens without a click.
-      key={attachments.length > 0 ? 'image' : 'pending'}
       icon={<Image className={styles.icon} />}
       status={tool.status}
       title={(status) => {

@@ -66,9 +66,6 @@ export const MCPTool = memo(function MCPTool({ tool }: MCPToolProps) {
 
   return (
     <ToolCard
-      // ToolCard reads defaultExpanded only at mount; remount when an image
-      // arrives mid-stream so screenshots open without a click.
-      key={hasImages ? 'image' : 'default'}
       icon={<Wrench className={toolIcon.icon} />}
       status={toolStatus}
       title={title}

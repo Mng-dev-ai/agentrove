@@ -37,7 +37,8 @@ export const ToolCard = memo(function ToolCard({
   defaultExpanded = false,
 }: ToolCardProps) {
   const expandedByContext = useContext(ToolCardExpandedContext);
-  const [expanded, setExpanded] = useState(defaultExpanded || expandedByContext);
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const expanded = toggled ?? (defaultExpanded || expandedByContext);
   const resolvedTitle = typeof title === 'function' ? title(status) : title;
 
   const hasDetailsError = status === 'failed' && error;
@@ -86,7 +87,7 @@ export const ToolCard = memo(function ToolCard({
           <Button
             variant="unstyled"
             type="button"
-            onClick={() => setExpanded((prev) => !prev)}
+            onClick={() => setToggled(!expanded)}
             className={styles.trigger}
             aria-expanded={expanded}
           >

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentTool } from '@/components/chat/tools/claude/AgentTool';
+import { ExecuteTool } from '@/components/chat/tools/antigravity/ExecuteTool';
 import { BashTool } from '@/components/chat/tools/claude/BashTool';
+import { MCPTool } from '@/components/chat/tools/claude/MCPTool';
+import { EditTool } from '@/components/chat/tools/codex/EditTool';
+import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import { chatService } from '@/services/chatService';
 import type { ToolAggregate } from '@/types/tools.types';
@@ -144,5 +148,118 @@ describe('LiveToolOutput', () => {
 
     rerender(agentCard({ ...agent, status: 'completed', result: 'first answer' }));
     expect(screen.getByRole('button', { name: /Agent completed \(first\)/ })).toBeTruthy();
+  });
+
+  it('shows the file and diff of a failed Codex edit after loading', async () => {
+    const edit: ToolAggregate = {
+      ...live,
+      name: 'edit',
+      title: 'Editing files',
+      status: 'failed',
+      input: null,
+      error: 'patch rejected',
+    };
+    const diffs = [{ path: '/workspace/app.py', oldText: 'old line\n', newText: 'new line\n' }];
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_failed', tool: { ...edit, result: { diffs } } }],
+    });
+    render(
+      <LiveToolOutput
+        tool={edit}
+        source={{ chatId: 'c1', messageId: 'm1' }}
+        Card={EditTool}
+        agentKind="codex"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    expect(await screen.findByRole('button', { name: 'Failed to edit app.py' })).toBeTruthy();
+    expect(screen.getByText('new line')).toBeTruthy();
+    expect(screen.getByText('patch rejected')).toBeTruthy();
+  });
+
+  it('claims no outcome for an Antigravity command until its exit code is loaded', async () => {
+    const command = { ...live, name: 'execute', input: { command_line: 'npm test' } };
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_completed', tool: { ...command, result: { exitCode: 1 } } }],
+    });
+    render(
+      <LiveToolOutput
+        tool={command}
+        source={{ chatId: 'c1', messageId: 'm1' }}
+        Card={ExecuteTool}
+        agentKind="antigravity"
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Command: npm test' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    expect(await screen.findByRole('button', { name: 'Failed (exit 1): npm test' })).toBeTruthy();
+  });
+
+  it('keeps a child card open in the expanded view across load and hide', async () => {
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedAgents);
+    render(agentCard(agent));
+    const modal = await openModal();
+    const child = await modal.findByRole('button', { name: 'Ran: ls' });
+    fireEvent.click(child);
+
+    fireEvent.click(modal.getByRole('button', { name: 'Load output' }));
+    expect(await modal.findByText('a.txt')).toBeTruthy();
+    fireEvent.click(modal.getByRole('button', { name: 'Hide' }));
+    expect(modal.getByRole('button', { name: 'Ran: ls' })).toBe(child);
+    expect(child.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps an expanded view opened during the load open', async () => {
+    let finishLoad: (render: typeof savedAgents) => void = () => {};
+    vi.spyOn(chatService, 'getMessageRender').mockReturnValue(
+      new Promise((resolve) => (finishLoad = resolve)),
+    );
+    render(agentCard(agent));
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    const modal = await openModal();
+
+    await act(async () => finishLoad(savedAgents));
+    expect(screen.getByRole('button', { name: 'Hide' })).toBeTruthy();
+    fireEvent.click(modal.getByRole('button', { name: 'Ran: ls' }));
+    expect(modal.getByText('a.txt')).toBeTruthy();
+  });
+
+  it('leaves untouched child cards collapsed in the expanded view after a load', async () => {
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedAgents);
+    render(agentCard(agent));
+    const modal = await openModal();
+
+    fireEvent.click(modal.getByRole('button', { name: 'Load output' }));
+    await modal.findByRole('button', { name: 'Hide' });
+    const child = modal.getByRole('button', { name: 'Ran: ls' });
+    expect(child.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps a hand-collapsed card collapsed when output opens cards around it', () => {
+    const card = (expanded: boolean) => (
+      <ToolCardExpandedContext value={expanded}>
+        <BashTool tool={live} />
+      </ToolCardExpandedContext>
+    );
+    const { rerender } = render(card(false));
+    const trigger = screen.getByRole('button', { name: 'Ran: ls' });
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+
+    rerender(card(true));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens a card by itself when its image arrives', () => {
+    const image = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' };
+    const screenshot = { ...live, name: 'mcp__browser__shot', status: 'started' as const };
+    const { rerender } = render(<MCPTool tool={screenshot} />);
+    const card = screen.getByRole('button', { name: /browser/ });
+    expect(card.getAttribute('aria-expanded')).toBe('false');
+
+    rerender(<MCPTool tool={{ ...screenshot, status: 'completed', result: [image] }} />);
+    expect(card.getAttribute('aria-expanded')).toBe('true');
   });
 });

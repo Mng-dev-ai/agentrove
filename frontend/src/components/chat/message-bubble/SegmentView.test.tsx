@@ -10,8 +10,8 @@ vi.mock('@/components/chat/tools/registry', async (importOriginal) => {
   const registry = await importOriginal<typeof import('@/components/chat/tools/registry')>();
   return {
     getToolComponent: (name: string, agentKind?: AgentKind) => {
-      const { inputOnly } = registry.getToolComponent(name, agentKind);
-      return Object.assign(() => null, { inputOnly });
+      const { inputOnly, resultOnFailure } = registry.getToolComponent(name, agentKind);
+      return Object.assign(() => null, { inputOnly, resultOnFailure });
     },
   };
 });
@@ -82,6 +82,14 @@ describe('SegmentView tool in a live turn', () => {
     ['render_ui', { name: 'mcp__agentrove__render_ui', input: { html: '<p>hi</p>' } }],
   ])('offers nothing for %s', (_, over) => {
     expect(renderLiveTool(over)).toBeNull();
+  });
+
+  it.each([
+    ['edit', true],
+    ['execute', false],
+  ])('offers output of a failed Codex %s that has its error: %s', (name, offered) => {
+    const button = renderLiveTool({ name, status: 'failed', error: 'boom' }, 'codex');
+    expect(button !== null).toBe(offered);
   });
 
   it.each<[AgentKind, string, boolean]>([

@@ -21,12 +21,17 @@ interface LiveToolOutputProps {
   agentKind?: AgentKind;
 }
 
-const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean =>
-  (!getToolComponent(tool.name, agentKind).inputOnly &&
-    (tool.status === 'completed' || (tool.status === 'failed' && !tool.error)) &&
-    tool.result === undefined &&
-    !tool.images?.length) ||
-  tool.children.some((child) => lacksOutput(child, agentKind));
+const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean => {
+  const { inputOnly, resultOnFailure } = getToolComponent(tool.name, agentKind);
+  return (
+    (!inputOnly &&
+      (tool.status === 'completed' ||
+        (tool.status === 'failed' && (!tool.error || resultOnFailure === true))) &&
+      tool.result === undefined &&
+      !tool.images?.length) ||
+    tool.children.some((child) => lacksOutput(child, agentKind))
+  );
+};
 
 const hasOutput = (tool: ToolAggregate): boolean =>
   tool.result != null || !!tool.images?.length || !!tool.error || tool.children.some(hasOutput);
@@ -86,16 +91,13 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
   };
 
   const offersLoad = lacksOutput(tool, agentKind);
+  const saved = offersLoad && output.status === 'loaded' ? output.tool : null;
 
   return (
     <LiveToolSourceContext value={source}>
-      {offersLoad && output.status === 'loaded' ? (
-        <ToolCardExpandedContext value={true}>
-          <Card tool={withOutput(tool, output.tool)} chatId={source.chatId} />
-        </ToolCardExpandedContext>
-      ) : (
-        <Card tool={tool} chatId={source.chatId} />
-      )}
+      <ToolCardExpandedContext value={saved !== null}>
+        <Card tool={saved ? withOutput(tool, saved) : tool} chatId={source.chatId} />
+      </ToolCardExpandedContext>
       {offersLoad && (
         <p className={styles.status}>
           {output.status === 'idle' && <Action label="Load output" onClick={() => void load()} />}
