@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatComposerSelections } from './composerSelections';
+import { buildComposerPrompt, formatComposerSelections } from './composerSelections';
 import type { ChatTextSelection, EditorCodeSelection } from '@/store/uiStore';
 
 const editorSelection = (over: Partial<EditorCodeSelection> = {}): EditorCodeSelection => ({
@@ -55,5 +55,19 @@ describe('formatComposerSelections', () => {
         'Selected from our conversation:\n```\nquoted text\n```\n\n' +
         'compare these',
     );
+  });
+});
+
+describe('buildComposerPrompt', () => {
+  const audio = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+  const image = new File(['a'], 'photo.png', { type: 'image/png' });
+
+  it.each([
+    ['audio only', '', [audio], 'Voice message'],
+    ['audio with a spaces-only caption', '   ', [audio], 'Voice message'],
+    ['audio with typed text', 'listen', [audio], 'listen'],
+    ['an image only', '', [image], ''],
+  ])('%s', (_, message, files, expected) => {
+    expect(buildComposerPrompt([], message, files)).toBe(expected);
   });
 });

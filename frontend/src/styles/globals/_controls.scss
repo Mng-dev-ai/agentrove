@@ -182,6 +182,33 @@
   }
 }
 
+@mixin composer-icon-button {
+  @include anim.transition-colors;
+  @include responsive.touch-target;
+  padding: var(--space-2);
+  border-radius: var(--radius-full);
+  color: var(--theme-text-tertiary);
+
+  @include responsive.hover {
+    background-color: var(--theme-surface-hover);
+    color: var(--theme-text-secondary);
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    color: var(--theme-text-tertiary);
+  }
+
+  :global([data-theme='dark']) &:hover {
+    color: var(--theme-text-primary);
+  }
+}
+
 // Footer pills of the New thread modal: one height, radius, border and type for every control
 @mixin pill-trigger {
   @include type.type-default(500);

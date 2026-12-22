@@ -1,0 +1,29 @@
+@use '@/styles/globals/controls' as controls;
+@use '@/styles/globals/responsive' as responsive;
+@use '@/styles/globals/typography' as type;
+
+.recorder {
+  display: flex;
+  align-items: center;
+
+  @include responsive.media('touch') {
+    gap: var(--space-2);
+  }
+}
+
+.button {
+  @include controls.composer-icon-button;
+}
+
+.icon {
+  height: var(--space-3);
+  width: var(--space-3);
+  max-width: none;
+}
+
+.timer {
+  @include type.type-meta;
+  padding-inline: var(--space-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-error-text);
+}

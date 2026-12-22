@@ -21,7 +21,7 @@ import { useStreamCallbacks } from '@/hooks/useStreamCallbacks';
 import { useStreamReconnect } from '@/hooks/useStreamReconnect';
 import { chatService } from '@/services/chatService';
 import { useUIStore } from '@/store/uiStore';
-import { formatComposerSelections } from '@/utils/composerSelections';
+import { buildComposerPrompt } from '@/utils/composerSelections';
 
 interface UseChatStreamingParams {
   chatId: string | undefined;
@@ -321,7 +321,6 @@ export function useChatStreaming({
           })
           .then(() => setWasAborted(false));
       }
-      clearInput();
       return;
     }
     void stopActiveStreams(currentMessageIdRef.current || undefined);
@@ -359,7 +358,7 @@ export function useChatStreaming({
       let result;
       try {
         result = await handleMessageSendAction(
-          formatComposerSelections(selections, draftMessage),
+          buildComposerPrompt(selections, draftMessage, draftFiles),
           draftFiles,
         );
       } finally {
@@ -367,7 +366,7 @@ export function useChatStreaming({
       }
       if (!result?.success) {
         setInputMessageWithRef(draftMessage);
-        setInputFiles(draftFiles);
+        setInputFiles((current) => [...draftFiles, ...current]);
         if (chatId) {
           selections.forEach((sel) => useUIStore.getState().addComposerSelection(chatId, sel));
         }

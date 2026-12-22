@@ -13,13 +13,14 @@ import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { composerSendStatus } from '@/components/chat/message-input/InputContext';
+import { composerSendStatus, isSendDisabled } from '@/components/chat/message-input/InputContext';
 import { InputProvider } from '@/components/chat/message-input/InputProvider';
 import { Textarea } from '@/components/chat/message-input/Textarea';
 import { ComposerAttachmentSlots } from '@/components/chat/message-input/ComposerAttachmentSlots';
 import { InputSuggestionsPanel } from '@/components/chat/message-input/InputSuggestionsPanel';
 import { SendButton } from '@/components/chat/message-input/SendButton';
 import { AttachButton } from '@/components/chat/message-input/AttachButton';
+import { VoiceRecorder } from '@/components/chat/message-input/VoiceRecorder';
 import { EnhanceButton } from '@/components/chat/message-input/EnhanceButton';
 import { ModelSelector } from '@/components/chat/model-selector/ModelSelector';
 import { WorkspaceSelector } from '@/components/chat/workspace-selector/WorkspaceSelector';
@@ -66,6 +67,7 @@ import { useModelSelection, useModelMap, useModelsQuery } from '@/hooks/queries/
 import { useFastModeOption } from '@/components/chat/fast-mode-selector/fastModes';
 import { useSettingsQuery } from '@/hooks/queries/useSettingsQueries';
 import { buildAgentChatFields } from '@/utils/chatRequest';
+import { buildComposerPrompt } from '@/utils/composerSelections';
 import { buildFileStructureFromSandboxFiles } from '@/utils/file';
 import { ThreadSettings } from './ThreadSettings';
 import styles from './NewThreadModal.module.scss';
@@ -318,13 +320,13 @@ function NewThreadDialog() {
       );
       clearDraft();
       close();
-      navigate(`/channels/${channel.id}`, { state: { initialDraft: prompt } });
+      navigate(`/channels/${channel.id}`, { state: { initialDraft: message.trim() } });
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const prompt = message.trim();
+    const prompt = buildComposerPrompt([], message.trim(), attachedFiles ?? []);
     if (!prompt || isLoading) return;
     if (isRemote && machineStatus(targetMachineId) !== 'online') {
       toast.error(`${machineName(targetMachineId)} is not connected`);
@@ -439,7 +441,6 @@ function NewThreadDialog() {
 // The modal is the composer: prompt and attachments on top, every control in one footer row.
 function NewThreadComposer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const { state, actions, meta } = useInputContext();
-  const sendStatus = composerSendStatus(state);
   return (
     <form ref={meta.formRef} onSubmit={actions.handleSubmit} className={styles.form}>
       <div className={styles.top}>
@@ -467,7 +468,7 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
         <ComposerAttachmentSlots
           machineId={state.machineId}
           isDragging={state.isDragging}
-          files={state.showPreview && state.attachedFiles ? state.attachedFiles : []}
+          files={state.attachedFiles ?? []}
           previewUrls={state.previewUrls}
           onRemoveFile={actions.handleRemoveFile}
           onEditImage={actions.handleDrawClick}
@@ -487,6 +488,11 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
               actions.setShowFileUpload(true);
             }}
           />
+          <VoiceRecorder
+            recorder={state.recorder}
+            machineId={state.machineId}
+            disabled={state.isDisabled || state.isLoading}
+          />
         </div>
       </div>
       <div className={styles.footer}>
@@ -502,8 +508,8 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
           />
         )}
         <SendButton
-          status={sendStatus}
-          disabled={sendStatus === 'idle' || state.isEnhancing || state.isDisabled}
+          status={composerSendStatus(state)}
+          disabled={isSendDisabled(state)}
           onClick={actions.handleSendClick}
           showLoadingSpinner={state.showLoadingSpinner}
         />

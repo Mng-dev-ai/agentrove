@@ -423,7 +423,6 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
           selectedModelId={selectedModelId}
           onModelChange={onModelChange}
           dropdownPosition="top"
-          showAttachedFilesPreview={true}
           contextUsage={contextUsage}
           chatId={chatId}
           disabled={!machineOnline}

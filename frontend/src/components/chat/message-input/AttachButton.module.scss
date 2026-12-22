@@ -1,33 +1,9 @@
-@use '@/styles/globals/animations' as anim;
-@use '@/styles/globals/responsive' as responsive;
+@use '@/styles/globals/controls' as controls;
 
 .attach-button {
-  @include anim.transition-colors;
-  @include responsive.touch-target;
-  padding: var(--space-2);
+  @include controls.composer-icon-button;
   // Keeps the cell as wide as the filled circle was, so the chat text start stays put
   margin-right: var(--space-0-5);
-  border-radius: var(--radius-full);
-  color: var(--theme-text-tertiary);
-
-  @include responsive.hover {
-    background-color: var(--theme-surface-hover);
-    color: var(--theme-text-secondary);
-  }
-
-  &:active {
-    transform: scale(0.95);
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-    color: var(--theme-text-tertiary);
-  }
-
-  :global([data-theme='dark']) &:hover {
-    color: var(--theme-text-primary);
-  }
 }
 
 .icon {

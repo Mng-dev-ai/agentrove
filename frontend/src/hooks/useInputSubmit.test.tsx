@@ -2,7 +2,7 @@
 
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 import type { UserSettings } from '@/types/user.types';
@@ -13,12 +13,18 @@ vi.mock('@/services/chatService', () => ({
   chatService: { getChat: vi.fn().mockResolvedValue({ id: 'chat-1' }) },
 }));
 vi.mock('@/services/queueService', () => ({ queueService: { queueMessage } }));
+vi.mock('@/hooks/useVoiceRecorder', () => ({
+  useVoiceRecorder: () => ({ state: { status: 'requesting' } }),
+}));
 vi.mock('@/utils/sideQuestion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/sideQuestion')>()),
   startSideQuestion: vi.fn(),
 }));
 
 import { useInputSubmit } from './useInputSubmit';
+import { useInputContext } from './useInputContext';
+import { InputProvider } from '@/components/chat/message-input/InputProvider';
+import { ChatProvider } from '@/contexts/ChatContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { queryClient as appQueryClient } from '@/lib/queryClient';
@@ -56,7 +62,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = 
     disabled: false,
     hasContent: true,
     onSubmit: vi.fn(),
-    setPreviewDismissed: vi.fn(),
+    isRecording: false,
     isStreaming: false,
     onStopStream: vi.fn(),
     isLoading: false,
@@ -213,6 +219,52 @@ describe('useInputSubmit — submitOrStop send path', () => {
     act(() => result.current.submitOrStop());
     expect(opts.onSubmit).not.toHaveBeenCalled();
     expect(opts.onStopStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('useInputSubmit — while recording', () => {
+  it('ignores Enter with text', () => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { opts, result } = render({ formRef, isRecording: true });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    act(() => result.current.handleSubmit({ preventDefault: vi.fn() } as unknown as FormEvent));
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isStreaming: true, hasContent: false }, { isLoading: true }])(
+    'still stops the agent (%o)',
+    (state) => {
+      const { opts, result } = render({ isRecording: true, ...state });
+      act(() => result.current.handleKeyDown(keyDown('Enter')));
+      expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('useInputSubmit — while the microphone permission is pending', () => {
+  it('does not send', () => {
+    const onSubmit = vi.fn();
+    const { result } = renderHook(() => useInputContext(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={testQueryClient}>
+          <ChatProvider>
+            <InputProvider
+              message="hello"
+              setMessage={vi.fn()}
+              onSubmit={onSubmit}
+              isLoading={false}
+              selectedModelId="model-1"
+              onModelChange={vi.fn()}
+            >
+              {children}
+            </InputProvider>
+          </ChatProvider>
+        </QueryClientProvider>
+      ),
+    });
+    act(() => result.current.actions.submitOrStop());
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
 

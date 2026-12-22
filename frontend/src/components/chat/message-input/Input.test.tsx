@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Input } from './Input';
+import { isSendDisabled, type InputState } from './InputContext';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { queryClient } from '@/lib/queryClient';
 import { queueService } from '@/services/queueService';
@@ -31,10 +32,12 @@ vi.mock('./InputControls', () => ({ ComposerFooter: () => null, ModelControls: (
 function Composer({
   isStreaming,
   selectedModelId = 'claude-x',
+  attachedFiles = null,
   onSubmit,
 }: {
   isStreaming: boolean;
   selectedModelId?: string;
+  attachedFiles?: File[] | null;
   onSubmit: (e: FormEvent) => void;
 }) {
   const [message, setMessage] = useState('');
@@ -50,6 +53,7 @@ function Composer({
           selectedModelId={selectedModelId}
           onModelChange={vi.fn()}
           chatId="chat-1"
+          attachedFiles={attachedFiles}
         />
       </ChatProvider>
       <Toaster />
@@ -57,7 +61,11 @@ function Composer({
   );
 }
 
-function renderComposer(props: { isStreaming: boolean; selectedModelId?: string }) {
+function renderComposer(props: {
+  isStreaming: boolean;
+  selectedModelId?: string;
+  attachedFiles?: File[];
+}) {
   const onSubmit = vi.fn((e: FormEvent) => e.preventDefault());
   render(<Composer {...props} onSubmit={onSubmit} />);
   const textbox = screen.getByLabelText<HTMLTextAreaElement>('Message input');
@@ -123,10 +131,36 @@ describe('Input send/queue path', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('keeps the audio chip when the submit does not send', () => {
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:voice', revokeObjectURL: () => {} }),
+    );
+    const file = new File(['a'], 'voice.mp3', { type: 'audio/mpeg' });
+    const { onSubmit } = renderComposer({ isStreaming: false, attachedFiles: [file] });
+    fireEvent.click(screen.getByLabelText('Send message'));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('voice.mp3')).toBeTruthy();
+  });
+
   it('does not submit or queue an empty draft', () => {
     const { onSubmit, send } = renderComposer({ isStreaming: false });
     send('   ');
     expect(onSubmit).not.toHaveBeenCalled();
     expect(queueService.queueMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('isSendDisabled while the recorder is not idle', () => {
+  it.each([
+    { turn: 'no', isStreaming: false, isLoading: false, hasContent: true, disabled: true },
+    { turn: 'a running', isStreaming: true, isLoading: false, hasContent: false, disabled: false },
+    { turn: 'a starting', isStreaming: false, isLoading: true, hasContent: true, disabled: false },
+  ])('returns $disabled with $turn turn', ({ disabled, ...turn }) => {
+    const state = {
+      ...turn,
+      recorder: { state: { status: 'requesting' } },
+    } as unknown as InputState;
+    expect(isSendDisabled(state)).toBe(disabled);
   });
 });

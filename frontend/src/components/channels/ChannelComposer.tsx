@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/queryClient';
 import { AttachButton } from '@/components/chat/message-input/AttachButton';
 import { ComposerAttachmentSlots } from '@/components/chat/message-input/ComposerAttachmentSlots';
 import { ComposerField } from '@/components/chat/message-input/ComposerField';
+import { VoiceRecorder } from '@/components/chat/message-input/VoiceRecorder';
 import { EnhanceButton } from '@/components/chat/message-input/EnhanceButton';
 import { SendButton, type SendButtonStatus } from '@/components/chat/message-input/SendButton';
 import { MentionSuggestionsPanel } from '@/components/chat/message-input/MentionSuggestionsPanel';
@@ -15,6 +16,7 @@ import { useInsertToken, useTokenDeleteKeyDown } from '@/hooks/useComposerTokens
 import { useMentionSuggestions } from '@/hooks/useMentionSuggestions';
 import { useInputAttachments } from '@/hooks/useInputAttachments';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
+import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   usePostChannelMessageMutation,
   useStopChannelMutation,
@@ -25,7 +27,8 @@ import { useChannelQueueStore } from '@/store/messageQueueStore';
 import { channelMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
-import { formatComposerSelections } from '@/utils/composerSelections';
+import { buildComposerPrompt } from '@/utils/composerSelections';
+import { isUploadedAudioFile } from '@/utils/fileTypes';
 import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, Model } from '@/types/chat.types';
@@ -84,9 +87,11 @@ export function ChannelComposer({
   const selections = useUIStore(
     (state) => state.composerSelectionsByChat[channel.anchor_chat_id] ?? NO_SELECTIONS,
   );
-  const canSend = hasDraft || selections.length > 0;
+  const canSend = hasDraft || selections.length > 0 || files.some(isUploadedAudioFile);
 
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
+  const recorder = useVoiceRecorder((file) => setFiles((current) => [...current, file]));
+  const isRecording = recorder.state.status !== 'idle';
   const { isEnhancing, handleEnhancePrompt } = useInputEnhance({
     setMessage: setDraft,
     textareaRef,
@@ -97,8 +102,8 @@ export function ChannelComposer({
 
   const handleSend = async () => {
     const text = draft.trim();
-    if (disabled || !canSend || postMessage.isPending || isEnhancing) return;
-    const content = formatComposerSelections(selections, text);
+    if (disabled || !canSend || isRecording || postMessage.isPending || isEnhancing) return;
+    const content = buildComposerPrompt(selections, text, files);
     const sentFiles = files;
     const sentSelections = selections;
     setDraft('');
@@ -188,13 +193,16 @@ export function ChannelComposer({
         </>
       }
       leading={
-        <AttachButton
-          disabled={disabled}
-          onAttach={() => {
-            attachments.resetDragState();
-            attachments.setShowFileUpload(true);
-          }}
-        />
+        <>
+          <AttachButton
+            disabled={disabled}
+            onAttach={() => {
+              attachments.resetDragState();
+              attachments.setShowFileUpload(true);
+            }}
+          />
+          <VoiceRecorder recorder={recorder} machineId={machineId} disabled={disabled} />
+        </>
       }
       textarea={(fittingPlaceholder) => (
         <>
@@ -244,6 +252,7 @@ export function ChannelComposer({
               sendStatus === 'idle' ||
               sendStatus === 'loading' ||
               isEnhancing ||
+              (isRecording && sendStatus === 'ready') ||
               (sendStatus === 'streaming' && stopChannel.isPending)
             }
             onClick={canSend ? () => void handleSend() : handleStop}

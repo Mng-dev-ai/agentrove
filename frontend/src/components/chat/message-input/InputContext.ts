@@ -1,6 +1,7 @@
 import { createContext, type RefObject } from 'react';
 import type { MentionItem, SlashCommand } from '@/types/ui.types';
 import type { ComposerSelection } from '@/store/uiStore';
+import type { VoiceRecorderControls } from '@/hooks/useVoiceRecorder';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 import type { DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
 import type { SendButtonStatus } from './SendButton';
@@ -14,7 +15,6 @@ export interface InputState {
   isEnhancing: boolean;
   hasMessage: boolean;
   hasContent: boolean;
-  showPreview: boolean;
   showFileUpload: boolean;
   showDrawingModal: boolean;
   showLoadingSpinner: boolean;
@@ -24,6 +24,7 @@ export interface InputState {
   dropdownPosition: DropdownPosition;
   attachedFiles: File[] | null;
   attachedSelections: ComposerSelection[];
+  recorder: VoiceRecorderControls;
   previewUrls: string[];
   editingImageIndex: number | null;
   contextUsage?: ContextUsageInfo;
@@ -80,4 +81,14 @@ export function composerSendStatus(state: InputState): SendButtonStatus {
   if (state.isStreaming) return state.hasContent ? 'ready' : 'streaming';
   if (state.isLoading) return 'loading';
   return state.hasContent ? 'ready' : 'idle';
+}
+
+export function isSendDisabled(state: InputState): boolean {
+  const sendStatus = composerSendStatus(state);
+  return (
+    sendStatus === 'idle' ||
+    state.isEnhancing ||
+    state.isDisabled ||
+    (state.recorder.state.status !== 'idle' && sendStatus === 'ready')
+  );
 }

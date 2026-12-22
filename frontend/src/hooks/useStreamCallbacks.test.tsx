@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -22,6 +22,8 @@ import type { QueueProcessingData, StreamEnvelope } from '@/types/stream.types';
 import { makeMessage, readMessagePages, seedMessagePages, wireEnvelope } from '@/test/fixtures';
 import channelEnvelopes from '@/test/channelEnvelopes.json';
 import streamEnvelopes from '@/test/streamEnvelopes.json';
+import { ChatProvider } from '@/contexts/ChatContext';
+import { useChatStreaming } from './useChatStreaming';
 import { useStreamCallbacks } from './useStreamCallbacks';
 
 const notifyBackground = vi.hoisted(() => vi.fn());
@@ -730,5 +732,75 @@ describe('channel envelopes', () => {
     expect(useChannelStore.getState().activity).toBe(before.activity);
     expect(useChannelQueueStore.getState().queues).toBe(queues);
     expect(notices).toEqual([]);
+  });
+});
+
+describe('useChatStreaming files attached while a turn is starting', () => {
+  const sent = new File(['a'], 'sent.mp3', { type: 'audio/mpeg' });
+  const added = new File(['b'], 'added.mp3', { type: 'audio/mpeg' });
+
+  function sendThenAttach() {
+    let failStart!: (error: Error) => void;
+    vi.spyOn(streamService, 'startStream').mockReturnValue(
+      new Promise((_, reject) => {
+        failStart = reject;
+      }),
+    );
+    const fetchedMessages: Message[] = [];
+    const { result } = renderHook(
+      () =>
+        useChatStreaming({
+          chatId: 'c1',
+          currentChat: undefined,
+          fetchedMessages,
+          hasFetchedMessages: false,
+          isInitialLoading: true,
+          queryClient,
+          selectedModelId: 'm1',
+          worktree: false,
+          baseBranch: undefined,
+          fastMode: false,
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>
+            <MemoryRouter>
+              <ChatProvider chatId="c1">{children}</ChatProvider>
+            </MemoryRouter>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    act(() => result.current.setInputFiles([sent]));
+    act(
+      () =>
+        void result.current.handleMessageSend({
+          preventDefault: vi.fn(),
+        } as unknown as FormEvent),
+    );
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.inputFiles).toEqual([]);
+    act(() => result.current.setInputFiles((current) => [...current, added]));
+    return { result, failStart };
+  }
+
+  it('restores the sent files ahead of them when the send fails', async () => {
+    const { result, failStart } = sendThenAttach();
+    await act(async () => failStart(new Error('start failed')));
+
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.mp3', 'added.mp3']);
+  });
+
+  it('keeps them when the turn is stopped', async () => {
+    const stopStream = vi.spyOn(chatService, 'stopStream').mockResolvedValue(undefined);
+    const { result, failStart } = sendThenAttach();
+    await act(async () => {
+      result.current.handleStop();
+      failStart(new Error('aborted'));
+    });
+
+    expect(stopStream).toHaveBeenCalledWith('c1');
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.inputFiles.map((file) => file.name)).toEqual(['added.mp3']);
   });
 });

@@ -4,5 +4,7 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>AgentRove uses the camera to attach photos to chats.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AgentRove uses the microphone to record voice messages.</string>
 </dict>
 </plist>
