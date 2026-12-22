@@ -47,7 +47,6 @@ export function InputProvider({
   selectedModelId,
   onModelChange,
   dropdownPosition = 'auto',
-  showAttachedFilesPreview = true,
   contextUsage,
   chatId,
   machineId,
@@ -103,9 +102,6 @@ export function InputProvider({
     hasMessage ||
     attachedSelections.length > 0 ||
     (attachedFiles?.some(isUploadedAudioFile) ?? false);
-  const hasAttachments = (attachedFiles?.length ?? 0) > 0;
-
-  const showPreview = showAttachedFilesPreview && hasAttachments;
 
   const {
     previewUrls,
@@ -166,7 +162,7 @@ export function InputProvider({
       disabled,
       hasContent,
       onSubmit,
-      isRecording: recorder.state.status === 'recording',
+      isRecording: recorder.state.status !== 'idle',
       isStreaming,
       onStopStream,
       isLoading,
@@ -212,7 +208,6 @@ export function InputProvider({
       isEnhancing,
       hasMessage,
       hasContent,
-      showPreview,
       showFileUpload,
       showDrawingModal,
       showLoadingSpinner,
@@ -245,7 +240,6 @@ export function InputProvider({
       isEnhancing,
       hasMessage,
       hasContent,
-      showPreview,
       showFileUpload,
       showDrawingModal,
       showLoadingSpinner,

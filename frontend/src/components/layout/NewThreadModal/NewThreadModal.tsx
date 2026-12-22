@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { composerSendStatus } from '@/components/chat/message-input/InputContext';
+import { composerSendStatus, isSendDisabled } from '@/components/chat/message-input/InputContext';
 import { InputProvider } from '@/components/chat/message-input/InputProvider';
 import { Textarea } from '@/components/chat/message-input/Textarea';
 import { ComposerAttachmentSlots } from '@/components/chat/message-input/ComposerAttachmentSlots';
@@ -441,7 +441,6 @@ function NewThreadDialog() {
 // The modal is the composer: prompt and attachments on top, every control in one footer row.
 function NewThreadComposer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const { state, actions, meta } = useInputContext();
-  const sendStatus = composerSendStatus(state);
   return (
     <form ref={meta.formRef} onSubmit={actions.handleSubmit} className={styles.form}>
       <div className={styles.top}>
@@ -469,7 +468,7 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
         <ComposerAttachmentSlots
           machineId={state.machineId}
           isDragging={state.isDragging}
-          files={state.showPreview && state.attachedFiles ? state.attachedFiles : []}
+          files={state.attachedFiles ?? []}
           previewUrls={state.previewUrls}
           onRemoveFile={actions.handleRemoveFile}
           onEditImage={actions.handleDrawClick}
@@ -492,7 +491,7 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
           <VoiceRecorder
             recorder={state.recorder}
             machineId={state.machineId}
-            disabled={state.isDisabled}
+            disabled={state.isDisabled || state.isLoading}
           />
         </div>
       </div>
@@ -509,13 +508,8 @@ function NewThreadComposer({ onClose, children }: { onClose: () => void; childre
           />
         )}
         <SendButton
-          status={sendStatus}
-          disabled={
-            sendStatus === 'idle' ||
-            state.isEnhancing ||
-            state.isDisabled ||
-            (state.recorder.state.status === 'recording' && sendStatus === 'ready')
-          }
+          status={composerSendStatus(state)}
+          disabled={isSendDisabled(state)}
           onClick={actions.handleSendClick}
           showLoadingSpinner={state.showLoadingSpinner}
         />

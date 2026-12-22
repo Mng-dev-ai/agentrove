@@ -10,7 +10,7 @@ import { ComposerAttachmentSlots } from './ComposerAttachmentSlots';
 import { SelectionAttachments } from './SelectionAttachments';
 import { InputSuggestionsPanel } from './InputSuggestionsPanel';
 import { InputProvider } from './InputProvider';
-import { composerSendStatus } from './InputContext';
+import { composerSendStatus, isSendDisabled } from './InputContext';
 import { useInputContext } from '@/hooks/useInputContext';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 import type { DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
@@ -28,7 +28,6 @@ export interface InputProps {
   selectedModelId: string;
   onModelChange: (modelId: string) => void;
   dropdownPosition?: DropdownPosition;
-  showAttachedFilesPreview?: boolean;
   contextUsage?: ContextUsageInfo;
   chatId?: string;
   machineId?: string;
@@ -47,8 +46,6 @@ export const Input = memo(function Input(props: InputProps) {
 function InputLayout() {
   const { state, actions, meta } = useInputContext();
 
-  const sendStatus = composerSendStatus(state);
-
   return (
     <ComposerField
       ref={meta.formRef}
@@ -62,7 +59,7 @@ function InputLayout() {
           <ComposerAttachmentSlots
             machineId={state.machineId}
             isDragging={state.isDragging}
-            files={state.showPreview && state.attachedFiles ? state.attachedFiles : []}
+            files={state.attachedFiles ?? []}
             previewUrls={state.previewUrls}
             onRemoveFile={actions.handleRemoveFile}
             onEditImage={actions.handleDrawClick}
@@ -124,13 +121,8 @@ function InputLayout() {
           )}
           <ModelControls />
           <SendButton
-            status={sendStatus}
-            disabled={
-              sendStatus === 'idle' ||
-              state.isEnhancing ||
-              state.isDisabled ||
-              (state.recorder.state.status === 'recording' && sendStatus === 'ready')
-            }
+            status={composerSendStatus(state)}
+            disabled={isSendDisabled(state)}
             onClick={actions.handleSendClick}
             type="button"
             showLoadingSpinner={state.showLoadingSpinner}

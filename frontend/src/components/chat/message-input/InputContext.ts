@@ -15,7 +15,6 @@ export interface InputState {
   isEnhancing: boolean;
   hasMessage: boolean;
   hasContent: boolean;
-  showPreview: boolean;
   showFileUpload: boolean;
   showDrawingModal: boolean;
   showLoadingSpinner: boolean;
@@ -82,4 +81,14 @@ export function composerSendStatus(state: InputState): SendButtonStatus {
   if (state.isStreaming) return state.hasContent ? 'ready' : 'streaming';
   if (state.isLoading) return 'loading';
   return state.hasContent ? 'ready' : 'idle';
+}
+
+export function isSendDisabled(state: InputState): boolean {
+  const sendStatus = composerSendStatus(state);
+  return (
+    sendStatus === 'idle' ||
+    state.isEnhancing ||
+    state.isDisabled ||
+    (state.recorder.state.status !== 'idle' && sendStatus === 'ready')
+  );
 }

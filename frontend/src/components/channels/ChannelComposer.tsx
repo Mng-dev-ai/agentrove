@@ -91,7 +91,7 @@ export function ChannelComposer({
 
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
   const recorder = useVoiceRecorder((file) => setFiles((current) => [...current, file]));
-  const isRecording = recorder.state.status === 'recording';
+  const isRecording = recorder.state.status !== 'idle';
   const { isEnhancing, handleEnhancePrompt } = useInputEnhance({
     setMessage: setDraft,
     textareaRef,

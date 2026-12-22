@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Input } from './Input';
+import { isSendDisabled, type InputState } from './InputContext';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { queryClient } from '@/lib/queryClient';
 import { queueService } from '@/services/queueService';
@@ -147,5 +148,19 @@ describe('Input send/queue path', () => {
     send('   ');
     expect(onSubmit).not.toHaveBeenCalled();
     expect(queueService.queueMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('isSendDisabled while the recorder is not idle', () => {
+  it.each([
+    { turn: 'no', isStreaming: false, isLoading: false, hasContent: true, disabled: true },
+    { turn: 'a running', isStreaming: true, isLoading: false, hasContent: false, disabled: false },
+    { turn: 'a starting', isStreaming: false, isLoading: true, hasContent: true, disabled: false },
+  ])('returns $disabled with $turn turn', ({ disabled, ...turn }) => {
+    const state = {
+      ...turn,
+      recorder: { state: { status: 'requesting' } },
+    } as unknown as InputState;
+    expect(isSendDisabled(state)).toBe(disabled);
   });
 });
