@@ -286,6 +286,8 @@ async def test_a_complete_upload_refuses_other_bytes_and_earlier_chunks(
     statuses = [
         (await videos.put(upload_id, 25, b"OTHER")).status_code,
         (await videos.put(upload_id, 0, VIDEO[:12])).status_code,
+        (await videos.put(upload_id, len(VIDEO), b"x")).status_code,
+        (await videos.put(upload_id, 25, VIDEO[25:], size=len(VIDEO) + 1)).status_code,
     ]
     sent = await videos.send("chat_queue", chat_id, upload_id)
     statuses.append((await videos.put(upload_id, 25, b"OTHER")).status_code)
@@ -295,7 +297,7 @@ async def test_a_complete_upload_refuses_other_bytes_and_earlier_chunks(
     )
 
     assert sent.status_code == 201, sent.text
-    assert statuses == [409, 409, 409]
+    assert statuses == [409] * 5
     assert stored_uploads(videos.workspace.user_id) == {upload_id: VIDEO}
     assert preview.content == VIDEO
 

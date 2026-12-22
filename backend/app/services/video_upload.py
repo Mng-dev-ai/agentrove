@@ -61,17 +61,17 @@ class VideoUploadService:
         # write, so a late chunk can't touch a finished file.
         final = self.upload_path(upload_id)
         part = self._part_path(upload_id)
-        self._require_allowed_size(size)
         end = offset + len(data)
+        if final.exists():
+            if data and end == size == final.stat().st_size:
+                with final.open("rb") as file:
+                    file.seek(offset)
+                    if file.read() == data:
+                        return True
+            raise StorageException("Upload is already complete", status_code=409)
+        self._require_allowed_size(size)
         if not data or end > size:
             raise StorageException("Chunk is empty or goes past the video's size")
-        if final.exists():
-            with final.open("rb") as file:
-                file.seek(offset)
-                stored = file.read(len(data))
-            if end == final.stat().st_size and stored == data:
-                return True
-            raise StorageException("Upload is already complete", status_code=409)
         if not part.exists():
             raise StorageException("Video upload not found", status_code=404)
         stored_size = part.stat().st_size
