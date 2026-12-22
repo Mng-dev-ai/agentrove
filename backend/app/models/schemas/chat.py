@@ -18,6 +18,10 @@ class MessageAttachmentBase(BaseModel):
     filename: str | None = None
 
 
+class MediaUrlOut(BaseModel):
+    url: str
+
+
 class MessageAttachment(MessageAttachmentBase):
     model_config = ConfigDict(from_attributes=True)
 
