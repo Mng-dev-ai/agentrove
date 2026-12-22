@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useCallback, useRef, ReactNode } from 'react';
-import { useParams, Navigate, useNavigate } from 'react-router-dom';
+import { useParams, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '@/components/layout/Sidebar/Sidebar';
 import { useLayoutSidebar } from '@/components/layout/Layout/layoutState';
 import { useUIStore } from '@/store/uiStore';
@@ -33,6 +33,7 @@ import { SubThreadDialog } from './SubThreadDialog';
 export function ChatPage() {
   const { chatId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   useCommandMenu();
   const subThreadDialogOpen = useUIStore((s) => s.subThreadDialogOpen);
 
@@ -52,6 +53,15 @@ export function ChatPage() {
     evictThread(queryClient, { kind: 'chat', id: chatId });
     navigate('/', { replace: true });
   }, [isChatGone, chatId, queryClient, navigate]);
+
+  // Only the first answer counts: archiving the open chat later must not close it
+  const isRestored = (location.state as { restored?: boolean } | null)?.restored === true;
+  const answeredChatIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentChat || answeredChatIdRef.current === currentChat.id) return;
+    answeredChatIdRef.current = currentChat.id;
+    if (isRestored && currentChat.archived_at) navigate('/', { replace: true });
+  }, [currentChat, isRestored, navigate]);
 
   // Share AgentPane's chat-query cache; also drive split close-on-error.
   const splitQuery1 = useChatQuery(splitChatIds[0], {

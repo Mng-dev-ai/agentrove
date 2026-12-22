@@ -7,9 +7,9 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { CommandMenu } from '@/components/ui/command-menu/CommandMenu';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { useCommandMenu } from '@/hooks/useCommandMenu';
-import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { evictThread } from '@/hooks/queries/chatListCache';
-import { useChannelQuery, useMachinesChannels } from '@/hooks/queries/useChannelQueries';
+import { useMachinesChannels } from '@/hooks/queries/useChannelQueries';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
 import { useNewThreadStore } from '@/store/newThreadStore';
@@ -17,21 +17,31 @@ import { useUIStore } from '@/store/uiStore';
 import { recordedThreadStatus, resolveRootTarget } from './rootTarget';
 import styles from './HomePage.module.scss';
 
+// Navigate navigates again whenever its state prop changes identity
+const RESTORED_STATE = { restored: true };
+
 export function HomePage() {
   const navigate = useNavigate();
   useCommandMenu();
   const workspaces = useWorkspacesList();
   const lastThread = useUIStore((state) => state.lastThread);
-  const chatQuery = useChatQuery(lastThread?.kind === 'chat' ? lastThread.id : undefined);
-  const channelQuery = useChannelQuery(lastThread?.kind === 'channel' ? lastThread.id : undefined);
-  const recordQuery = lastThread?.kind === 'chat' ? chatQuery : channelQuery;
   const { pinnedChats, recentChats, isLoadingChats, isLoadingPinned } =
     useSidebarChatLists(workspaces);
   const { machineChannels, isLoading: isLoadingChannels } = useMachinesChannels(true);
-  const lastThreadStatus = lastThread ? recordedThreadStatus(recordQuery) : 'gone';
+  const queryClient = useQueryClient();
+  // Read, not observed: an observer would refetch a detail that answered 404, turning it back
+  // to pending and reopening the gone thread
+  const lastThreadStatus = lastThread
+    ? recordedThreadStatus(
+        queryClient.getQueryState<object>(
+          lastThread.kind === 'chat'
+            ? queryKeys.chat(lastThread.id)
+            : queryKeys.channel(lastThread.id),
+        ),
+      )
+    : 'gone';
   // A recorded thread that answers 404 leaves the lists too, so a stale list can't send the
   // user back to it after the fallback thread turns out to be gone as well
-  const queryClient = useQueryClient();
   useEffect(() => {
     if (lastThread && lastThreadStatus === 'gone') evictThread(queryClient, lastThread);
   }, [lastThread, lastThreadStatus, queryClient]);
@@ -55,7 +65,11 @@ export function HomePage() {
   );
   useLayoutSidebar(sidebarContent);
 
-  if (target.kind === 'thread') return <Navigate to={target.path} replace />;
+  if (target.kind === 'thread') {
+    return (
+      <Navigate to={target.path} replace state={target.restored ? RESTORED_STATE : undefined} />
+    );
+  }
   return (
     <>
       {target.kind === 'empty' && (
