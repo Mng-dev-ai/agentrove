@@ -1179,17 +1179,11 @@ class ChatService(BaseDbService[Chat]):
         if member_turn is not None:
             attachments = member_turn.attachments
         elif request.attached_files or request.attached_uploads:
-            storage = StorageService(self.sandbox_for_workspace(chat.workspace))
-            agent_kind = MODELS[request.model_id].agent_kind
-            attachments = await storage.save_files(
+            ws_sandbox = self.sandbox_for_workspace(chat.workspace)
+            attachments = await StorageService(ws_sandbox).save_attachments(
                 request.attached_files or [],
-                agent_kind=agent_kind,
-                sandbox_id=chat.sandbox_id,
-                user_id=str(current_user.id),
-            )
-            attachments += await storage.attach_uploads(
                 request.attached_uploads,
-                agent_kind=agent_kind,
+                agent_kind=MODELS[request.model_id].agent_kind,
                 sandbox_id=chat.sandbox_id,
                 user_id=str(current_user.id),
             )

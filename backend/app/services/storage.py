@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -10,7 +9,7 @@ from app.core.config import get_settings
 from app.models.schemas.chat import AttachedUpload
 from app.models.types import AgentKind, MessageAttachmentDict
 from app.services.acp.adapters import NATIVE_FILE_TYPES
-from app.services.exceptions import StorageException
+from app.services.exceptions import SandboxException, StorageException
 from app.services.sandbox import SandboxService
 from app.services.video_upload import VideoUploadService, require_free_space
 from app.utils.attachment_paths import (
@@ -71,66 +70,67 @@ class StorageService:
                 f"Filename must end in {expected} for {file.content_type}"
             )
 
-    async def save_files(
+    async def save_attachments(
         self,
         files: list[UploadFile],
-        agent_kind: AgentKind | None,
-        sandbox_id: str | None = None,
-        user_id: str | None = None,
-    ) -> list[MessageAttachmentDict]:
-        return list(
-            await asyncio.gather(
-                *(
-                    self.save_file(file, agent_kind, sandbox_id, user_id)
-                    for file in files
-                )
-            )
-        )
-
-    async def attach_uploads(
-        self,
         uploads: list[AttachedUpload],
         agent_kind: AgentKind | None,
         sandbox_id: str | None,
         user_id: str,
     ) -> list[MessageAttachmentDict]:
-        video_uploads = VideoUploadService(user_id)
-        attachments: list[MessageAttachmentDict] = []
         for upload in uploads:
-            uploaded = video_uploads.upload_path(upload.upload_id)
-            relative_file_path = f"temp/{user_id}/attachments/videos/{uploaded.name}"
-            linked = self.storage_path / relative_file_path
-            source = linked if linked.exists() else uploaded
-            if not source.exists():
-                raise self._missing_upload()
-            if sandbox_id and agent_kind is not None:
-                require_free_space(source.stat().st_size)
-                await self._ignore_attachments_dir(sandbox_id)
-                await self.sandbox_service.provider.copy_file(
-                    sandbox_id, source, sandbox_attachment_path(relative_file_path)
-                )
-            if source is uploaded:
-                linked.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    with contextlib.suppress(FileExistsError):
-                        os.link(uploaded, linked)
-                except FileNotFoundError as e:
-                    raise self._missing_upload() from e
-            attachments.append(
-                {
-                    "file_url": AttachmentURL.build_temp_preview_url(
-                        relative_file_path
-                    ),
-                    "file_path": relative_file_path,
-                    "file_type": "video",
-                    "filename": upload.filename,
-                }
-            )
-        return attachments
+            self._video_source(upload.upload_id, user_id)
+        attachments = await asyncio.gather(
+            *(self.save_file(file, agent_kind, sandbox_id, user_id) for file in files)
+        )
+        return [
+            *attachments,
+            *[
+                await self._attach_upload(upload, sandbox_id, user_id)
+                for upload in uploads
+            ],
+        ]
+
+    async def _attach_upload(
+        self, upload: AttachedUpload, sandbox_id: str | None, user_id: str
+    ) -> MessageAttachmentDict:
+        relative_file_path = self._video_path(upload.upload_id, user_id)
+        if sandbox_id:
+            source = self._video_source(upload.upload_id, user_id)
+            require_free_space(source.stat().st_size)
+            await self._ignore_attachments_dir(sandbox_id)
+            provider = self.sandbox_service.provider
+            sandbox_path = sandbox_attachment_path(relative_file_path)
+            try:
+                await provider.copy_file(sandbox_id, source, sandbox_path)
+            except (FileNotFoundError, SandboxException):
+                if source.exists():
+                    raise
+                source = self._video_source(upload.upload_id, user_id)
+                await provider.copy_file(sandbox_id, source, sandbox_path)
+        source = self._video_source(upload.upload_id, user_id)
+        linked = self.storage_path / relative_file_path
+        if source != linked:
+            linked.parent.mkdir(parents=True, exist_ok=True)
+            os.link(source, linked)
+        return {
+            "file_url": AttachmentURL.build_temp_preview_url(relative_file_path),
+            "file_path": relative_file_path,
+            "file_type": "video",
+            "filename": upload.filename,
+        }
 
     @staticmethod
-    def _missing_upload() -> StorageException:
-        return StorageException(
+    def _video_path(upload_id: str, user_id: str) -> str:
+        return f"temp/{user_id}/attachments/videos/{upload_id}"
+
+    def _video_source(self, upload_id: str, user_id: str) -> Path:
+        uploaded = VideoUploadService(user_id).upload_path(upload_id)
+        linked = self.storage_path / self._video_path(upload_id, user_id)
+        for source in (linked, uploaded):
+            if source.exists():
+                return source
+        raise StorageException(
             "Video upload not found. Attach the video again.", status_code=404
         )
 

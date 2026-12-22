@@ -5,16 +5,18 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import tests.bootstrap
 from app.api.endpoints import attachments as attachments_endpoint
 from app.constants import REDIS_KEY_USER_CHATS_LIVE, REDIS_KEY_USER_STREAMS_LIVE
 from app.core.security import create_mcp_access_token
+from app.models.db_models.channel import ChannelMember
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.services import video_upload as video_upload_module
@@ -530,6 +532,98 @@ async def test_a_failed_sandbox_copy_stores_no_message_and_can_be_retried(
     assert messages == []
     assert retried.status_code == 200, retried.text
     await wait_for_latest_assistant(videos.client, videos.headers, chat_id)
+    assert videos.sandbox_files() == {upload_id: VIDEO}
+
+
+@pytest.mark.parametrize("vanishes", ["before_copy", "before_link"])
+async def test_a_send_falls_back_to_the_link_when_its_upload_vanishes(
+    videos: VideoClient, monkeypatch: pytest.MonkeyPatch, vanishes: str
+) -> None:
+    copy_file = LocalHostProvider.copy_file
+
+    async def copy_while_another_send_finishes(*args: Any) -> None:
+        monkeypatch.setattr(LocalHostProvider, "copy_file", copy_file)
+        if vanishes == "before_link":
+            await copy_file(*args)
+        other = await videos.send("chat_queue", chat_id, upload_id)
+        assert other.status_code == 201, other.text
+        await videos.delete(upload_id)
+        if vanishes == "before_copy":
+            await copy_file(*args)
+
+    upload_id = await videos.upload()
+    chat_id = await videos.new_chat()
+    monkeypatch.setattr(
+        LocalHostProvider, "copy_file", copy_while_another_send_finishes
+    )
+    sent = await videos.send("chat_queue", chat_id, upload_id)
+
+    assert sent.status_code == 201, sent.text
+    assert len(await videos.get(f"/chat/chats/{chat_id}/queue")) == 2
+    assert videos.sandbox_files() == {upload_id: VIDEO}
+
+
+async def test_a_send_is_refused_when_its_upload_vanishes_without_a_link(
+    videos: VideoClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy_file = LocalHostProvider.copy_file
+
+    async def copy_after_delete(*args: Any) -> None:
+        await videos.delete(upload_id)
+        await copy_file(*args)
+
+    upload_id = await videos.upload()
+    chat_id = await videos.new_chat()
+    monkeypatch.setattr(LocalHostProvider, "copy_file", copy_after_delete)
+    sent = await videos.send("chat_queue", chat_id, upload_id)
+
+    assert sent.status_code == 404
+    assert sent.json()["detail"] == "Video upload not found. Attach the video again."
+    assert await videos.get(f"/chat/chats/{chat_id}/queue") == []
+
+
+async def test_an_unknown_upload_is_refused_before_other_files_are_saved(
+    videos: VideoClient,
+) -> None:
+    chat_id = await videos.new_chat()
+    response = await videos.client.post(
+        f"/api/v1/chat/chats/{chat_id}/queue",
+        data={
+            "content": "Watch",
+            "model_id": MODEL_ID,
+            "attached_uploads": json.dumps(
+                [{"upload_id": f"{uuid4()}.mp4", "filename": "clip.mp4"}]
+            ),
+        },
+        files={"attached_files": ("memo.pdf", b"%PDF-1.4 fake", "application/pdf")},
+        headers=videos.headers,
+    )
+    user_files = (
+        tests.bootstrap.TEST_DIR / "storage" / "temp" / str(videos.workspace.user_id)
+    )
+
+    assert response.status_code == 404
+    assert videos.sandbox_files() == {}
+    assert [path for path in user_files.rglob("*") if path.is_file()] == []
+
+
+async def test_a_channel_without_a_known_model_still_gets_the_sandbox_copy(
+    videos: VideoClient, db_session: AsyncSession
+) -> None:
+    upload_id = await videos.upload()
+    channel_id = await videos.new_channel()
+    [member] = channel_engine.states[UUID(channel_id)].channel.members
+    await db_session.execute(
+        update(ChannelMember)
+        .where(ChannelMember.id == member.id)
+        .values(model_id="retired:model")
+    )
+    await db_session.commit()
+    member.model_id = "retired:model"
+
+    sent = await videos.send("channel", channel_id, upload_id)
+
+    assert sent.status_code == 201, sent.text
     assert videos.sandbox_files() == {upload_id: VIDEO}
 
 

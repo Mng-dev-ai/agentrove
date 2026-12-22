@@ -73,13 +73,8 @@ async def queue_message(
         ws_sandbox = ChatService.sandbox_for_workspace(chat.workspace)
         file_storage = StorageService(ws_sandbox)
         agent_kind = MODELS[turn.model_id].agent_kind
-        attachments = await file_storage.save_files(
+        attachments = await file_storage.save_attachments(
             files,
-            agent_kind=agent_kind,
-            sandbox_id=chat.workspace.sandbox_id,
-            user_id=str(current_user.id),
-        )
-        attachments += await file_storage.attach_uploads(
             turn.attached_uploads,
             agent_kind=agent_kind,
             sandbox_id=chat.workspace.sandbox_id,

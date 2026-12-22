@@ -741,19 +741,13 @@ class ChannelService(BaseDbService[Channel]):
             if member.model_id in MODELS
         ]
         kind = min(kinds, key=lambda kind: len(NATIVE_FILE_TYPES[kind]), default=None)
-        attachments = await storage.save_files(
+        return await storage.save_attachments(
             files or [],
-            agent_kind=kind,
-            sandbox_id=chat.sandbox_id,
-            user_id=str(channel.user_id),
-        )
-        attachments += await storage.attach_uploads(
             uploads,
             agent_kind=kind,
             sandbox_id=chat.sandbox_id,
             user_id=str(channel.user_id),
         )
-        return attachments
 
     async def delete(self, channel: Channel, *, parent_deleted: bool = False) -> None:
         state = self.engine.state(channel)
