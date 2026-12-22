@@ -596,7 +596,7 @@ async def put_attachment(
 
 
 def stored_audio(user: User) -> list[Path]:
-    return list(storage_path("temp", str(user.id), "audio").glob("*"))
+    return list(storage_path("temp", str(user.id), "attachments", "audio").glob("*"))
 
 
 async def attachment_rows() -> list[MessageAttachment]:
