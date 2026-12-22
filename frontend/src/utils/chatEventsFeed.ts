@@ -1,5 +1,6 @@
 import { AuthEventSource } from '@/services/authEventSource';
 import { logger } from '@/utils/logger';
+import { subscribePageWake } from '@/utils/pageWake';
 
 const REOPEN_DELAY_MS = 15_000;
 
@@ -67,29 +68,27 @@ export function subscribeChatEventsFeed(options: {
       });
   };
 
-  const wake = () => {
-    if (document.visibilityState !== 'visible' || !navigator.onLine || opening) return;
+  const wake = (hiddenLong: boolean) => {
+    if (opening) return;
     if (retryTimer !== undefined) {
       window.clearTimeout(retryTimer);
       retryTimer = undefined;
       openFeed();
       return;
     }
-    if (!source?.stalled) return;
-    source.close();
+    if (!hiddenLong && !source?.stalled && !source?.reconnecting) return;
+    source?.close();
     source = undefined;
     needsResync = true;
     openFeed();
   };
 
-  window.addEventListener('online', wake);
-  document.addEventListener('visibilitychange', wake);
+  const unsubscribeWake = subscribePageWake(wake);
   openFeed();
 
   return () => {
     cancelled = true;
-    window.removeEventListener('online', wake);
-    document.removeEventListener('visibilitychange', wake);
+    unsubscribeWake();
     window.clearTimeout(retryTimer);
     source?.close();
   };

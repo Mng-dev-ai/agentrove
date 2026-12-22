@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { removeMachine } from '@/services/machineActions';
 import { DEFAULT_CHAT_SETTINGS_KEY, useChatSettingsStore } from '@/store/chatSettingsStore';
 import { useDiffCommentsStore, type DiffComment } from '@/store/diffCommentsStore';
 import { useDiffReviewStore } from '@/store/diffReviewStore';
+import { useElicitationStore } from '@/store/elicitationStore';
 import { forgetChat, forgetChatsForMachine, forgetWorkspace } from '@/store/forgetChat';
 import {
   assignChannelsToMachine,
@@ -18,6 +20,8 @@ import {
 import { useMachineStore } from '@/store/machineStore';
 import { useChannelQueueStore, useMessageQueueStore } from '@/store/messageQueueStore';
 import { DEFAULT_MODEL_KEY, useModelStore } from '@/store/modelStore';
+import { usePermissionStore } from '@/store/permissionStore';
+import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { terminalStorageKey } from '@/utils/terminal';
@@ -192,6 +196,36 @@ describe('forgetChatsForMachine', () => {
     expect(chatMachineId('chat-remote')).toBe(REMOTE_ID);
     expect(persisted('machine-chat-origins')).not.toContain('chat-local');
     expect(persisted('machine-chat-origins')).toContain('chat-member');
+  });
+});
+
+describe('removeMachine', () => {
+  it("drops the machine's running entries and pending requests and keeps another chat's", async () => {
+    assignChatsToMachine(REMOTE_ID, ['chat-remote']);
+    const chatIds = ['chat-remote', 'chat-local'];
+    const permission = { request_id: 'p', tool_name: 'Bash', tool_input: {}, options: [], seq: 1 };
+    const elicitation = {
+      request_id: 'e',
+      message: 'Which?',
+      tool_call_id: null,
+      requested_schema: {},
+    };
+    useStreamStore.setState({
+      activeStreamMetadata: chatIds.map((chatId) => ({ chatId, messageId: 'm', startTime: 0 })),
+    });
+    usePermissionStore.setState({
+      pendingRequests: new Map(chatIds.map((chatId) => [chatId, [permission]])),
+    });
+    useElicitationStore.setState({
+      pendingRequests: new Map(chatIds.map((chatId) => [chatId, [elicitation]])),
+    });
+
+    await removeMachine(REMOTE_ID);
+
+    const tracked = useStreamStore.getState().activeStreamMetadata.map((meta) => meta.chatId);
+    expect(tracked).toEqual(['chat-local']);
+    expect([...usePermissionStore.getState().pendingRequests.keys()]).toEqual(['chat-local']);
+    expect([...useElicitationStore.getState().pendingRequests.keys()]).toEqual(['chat-local']);
   });
 });
 

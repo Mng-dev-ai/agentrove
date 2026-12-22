@@ -41,6 +41,10 @@ export class AuthEventSource extends EventTarget {
     return this.attempt !== null && Date.now() - this.lastActivityAt > STALL_TIMEOUT_MS;
   }
 
+  get reconnecting(): boolean {
+    return this.reconnectTimer !== null;
+  }
+
   close(): void {
     this.readyState = AuthEventSource.CLOSED;
     if (this.reconnectTimer) {

@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
+import { ServiceError } from '@/types/errors.types';
 import { useGlobalStream } from './useGlobalStream';
 
 const { checkChatStatus } = vi.hoisted(() => ({ checkChatStatus: vi.fn() }));
@@ -89,7 +90,7 @@ describe('useGlobalStream', () => {
 
   it('prunes without a Done badge when the status probe fails', async () => {
     track('unknown');
-    checkChatStatus.mockRejectedValue(new Error('offline'));
+    checkChatStatus.mockRejectedValue(new ServiceError('denied', 'API_ERROR', undefined, 403));
 
     renderHook(() => useGlobalStream());
     await vi.advanceTimersByTimeAsync(INITIAL_PRUNE_MS);
@@ -117,7 +118,7 @@ describe('useGlobalStream', () => {
       has_active_task: true,
       pending_permissions: [request],
     });
-    checkChatStatus.mockRejectedValueOnce(new Error('offline'));
+    checkChatStatus.mockRejectedValueOnce(new ServiceError('denied', 'API_ERROR', undefined, 403));
     checkChatStatus.mockResolvedValueOnce({ has_active_task: true, pending_permissions: [] });
 
     renderHook(() => useGlobalStream());

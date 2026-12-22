@@ -1,7 +1,11 @@
+import logging
 import os
 import re
 import shutil
+import stat
+import time
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from app.core.config import get_settings
@@ -9,9 +13,12 @@ from app.services.exceptions import StorageException
 
 settings = get_settings()
 
+logger = logging.getLogger(__name__)
+
 VIDEO_CHUNK_SIZE = 8 * 1024 * 1024
 UPLOAD_ID_RE = re.compile(r"[0-9a-f-]{36}\.(mp4|m4v|mov|webm)")
 VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".webm"})
+STALE_UPLOAD_SECONDS = 86400.0
 
 
 def require_free_space(needed: int) -> None:
@@ -93,3 +100,23 @@ class VideoUploadService:
     def delete(self, upload_id: str) -> None:
         self._part_path(upload_id).unlink(missing_ok=True)
         self.upload_path(upload_id).unlink(missing_ok=True)
+
+    @staticmethod
+    async def delete_stale_uploads() -> dict[str, Any]:
+        # temp/ is where attachments live for good; only uploads/ holds leftovers.
+        storage = Path(settings.STORAGE_PATH).resolve()
+        cutoff = time.time() - STALE_UPLOAD_SECONDS
+        deleted = 0
+        for path in storage.glob("temp/*/uploads/*"):
+            if path.parent.resolve() != path.parent:
+                continue
+            try:
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_mtime >= cutoff:
+                    continue
+                path.unlink()
+            except OSError:
+                logger.exception("Failed to delete stale upload %s", path)
+                continue
+            deleted += 1
+        return {"deleted": deleted}

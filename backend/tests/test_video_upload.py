@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,8 +25,10 @@ from app.services import video_upload as video_upload_module
 from app.services.channels import engine as channel_engine_module
 from app.services.channels.engine import channel_engine
 from app.services.exceptions import ChatException, SandboxException
+from app.services.maintenance import MaintenanceJob, MaintenanceService
 from app.services.sandbox_providers.host_provider import LocalHostProvider
 from app.services.streaming.scaffold import TurnScaffold
+from app.services.video_upload import STALE_UPLOAD_SECONDS, VideoUploadService
 from tests.conftest import FakeAgentHandle, LoginClient, UserFactory
 from tests.fake_acp_agent import MARKER_CANCEL
 from tests.helpers import (
@@ -41,6 +45,7 @@ pytestmark = pytest.mark.anyio
 
 UPLOADS = "/api/v1/attachments/uploads"
 MODEL_ID = "sonnet"
+STORAGE = tests.bootstrap.TEST_DIR / "storage"
 VIDEO = b"first-chunk|second-chunk|third"
 M4V_RESPONSE_SCRIPT = """\
 import mimetypes
@@ -153,8 +158,20 @@ class VideoClient:
 
 
 def stored_uploads(user_id: UUID) -> dict[str, bytes]:
-    folder = tests.bootstrap.TEST_DIR / "storage" / "temp" / str(user_id) / "uploads"
+    folder = STORAGE / "temp" / str(user_id) / "uploads"
     return {path.name: path.read_bytes() for path in folder.glob("*")}
+
+
+def make_stale(path: Path, age: float = STALE_UPLOAD_SECONDS + 60) -> None:
+    written = time.time() - age
+    os.utime(path, (written, written))
+
+
+def write_stale(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(VIDEO)
+    make_stale(path)
+    return path
 
 
 def assert_video_split(output: dict[str, Any]) -> None:
@@ -598,9 +615,7 @@ async def test_an_unknown_upload_is_refused_before_other_files_are_saved(
         files={"attached_files": ("memo.pdf", b"%PDF-1.4 fake", "application/pdf")},
         headers=videos.headers,
     )
-    user_files = (
-        tests.bootstrap.TEST_DIR / "storage" / "temp" / str(videos.workspace.user_id)
-    )
+    user_files = STORAGE / "temp" / str(videos.workspace.user_id)
 
     assert response.status_code == 404
     assert videos.sandbox_files() == {}
@@ -688,3 +703,143 @@ async def test_a_media_url_streams_a_video_until_its_chat_is_deleted(
     assert part.headers["content-range"] == f"bytes 6-10/{len(VIDEO)}"
     assert deleted.status_code == 204, deleted.text
     assert gone.status_code == 404
+
+
+async def test_only_uploads_last_written_over_a_day_ago_are_deleted(
+    videos: VideoClient,
+) -> None:
+    uploads = STORAGE / "temp" / str(videos.workspace.user_id) / "uploads"
+    old = [f"{await videos.new_upload()}.part", await videos.upload()]
+    recent = [f"{await videos.new_upload()}.part", await videos.upload()]
+    for name in old:
+        make_stale(uploads / name)
+    for name in recent:
+        make_stale(uploads / name, STALE_UPLOAD_SECONDS - 60)
+
+    await VideoUploadService.delete_stale_uploads()
+
+    assert set(stored_uploads(videos.workspace.user_id)) == set(recent)
+
+
+async def test_old_files_outside_the_uploads_folders_stay(tmp_path: Path) -> None:
+    user_files = STORAGE / "temp" / str(uuid4())
+    outside = tmp_path / "outside"
+    kept = [
+        write_stale(path)
+        for path in (
+            user_files / "attachments" / "videos" / "clip.mp4",
+            user_files / "images" / "photo.png",
+            user_files / "pdfs" / "memo.pdf",
+            user_files / "uploads" / "folder" / "clip.mp4",
+            STORAGE / f"{uuid4()}.db",
+            outside / "uploads" / "clip.mp4",
+        )
+    ]
+    make_stale(user_files / "uploads" / "folder")
+    file_link = user_files / "uploads" / "link.mp4"
+    file_link.symlink_to(kept[-1])
+    os.utime(file_link, (0, 0), follow_symlinks=False)
+    linked_uploads = STORAGE / "temp" / str(uuid4())
+    linked_uploads.mkdir()
+    (linked_uploads / "uploads").symlink_to(outside / "uploads")
+    linked_user = STORAGE / "temp" / str(uuid4())
+    linked_user.symlink_to(outside)
+
+    await VideoUploadService.delete_stale_uploads()
+
+    assert [path for path in kept if not path.exists()] == []
+    assert file_link.is_symlink()
+
+
+async def test_queued_and_sent_videos_survive_the_cleanup(videos: VideoClient) -> None:
+    user_id = videos.workspace.user_id
+    uploads = STORAGE / "temp" / str(user_id) / "uploads"
+    chat_id = await videos.new_chat()
+    sent = await videos.send("chat", chat_id, await videos.upload())
+    assert sent.status_code == 200, sent.text
+    await wait_for_latest_assistant(videos.client, videos.headers, chat_id)
+    running = await send_message(
+        videos.client,
+        videos.headers,
+        chat_id=chat_id,
+        model_id=MODEL_ID,
+        prompt=MARKER_CANCEL,
+    )
+    assert running.status_code == 200, running.text
+    queued = await videos.send("chat_queue", chat_id, await videos.upload())
+    assert queued.status_code == 201, queued.text
+    for path in uploads.iterdir():
+        make_stale(path)
+
+    await VideoUploadService.delete_stale_uploads()
+
+    assert stored_uploads(user_id) == {}
+    [item] = await videos.get(f"/chat/chats/{chat_id}/queue")
+    assert_video_split(item)
+    preview = await videos.client.get(
+        item["video_attachments"][0]["file_url"], headers=videos.headers
+    )
+    assert (preview.status_code, preview.content) == (200, VIDEO)
+    send_now = await videos.client.post(
+        f"/api/v1/chat/chats/{chat_id}/queue/{item['id']}/send-now",
+        headers=videos.headers,
+    )
+    assert send_now.status_code == 204, send_now.text
+    await wait_for_latest_assistant(videos.client, videos.headers, chat_id)
+    messages = [
+        message
+        for message in await videos.user_messages(chat_id)
+        if message["content_text"] == "Watch"
+    ]
+    assert len(messages) == 2
+    for message in messages:
+        [video] = message["video_attachments"]
+        download = await videos.client.get(
+            f"/api/v1/attachments/{video['id']}/download", headers=videos.headers
+        )
+        assert (download.status_code, download.content) == (200, VIDEO)
+
+
+async def test_an_upload_that_cannot_be_deleted_does_not_stop_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    for _ in range(2):
+        write_stale(STORAGE / "temp" / str(user_id) / "uploads" / f"{uuid4()}.mp4")
+    unlink = Path.unlink
+    attempts: list[Path] = []
+
+    def fail_once(path: Path, missing_ok: bool = False) -> None:
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise PermissionError("locked")
+        unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fail_once)
+    await VideoUploadService.delete_stale_uploads()
+    left = list(stored_uploads(user_id))
+    await VideoUploadService.delete_stale_uploads()
+
+    assert left == [attempts[0].name]
+    assert stored_uploads(user_id) == {}
+
+
+async def test_maintenance_schedules_the_upload_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs: list[MaintenanceJob] = []
+
+    async def record(_service: MaintenanceService, job: MaintenanceJob) -> None:
+        jobs.append(job)
+
+    monkeypatch.setattr(MaintenanceService, "_run_job_loop", record)
+    service = MaintenanceService()
+    await service.start()
+    await asyncio.sleep(0)
+    await service.stop()
+
+    assert [
+        job.interval_seconds
+        for job in jobs
+        if job.run is VideoUploadService.delete_stale_uploads
+    ] == [86400.0]
