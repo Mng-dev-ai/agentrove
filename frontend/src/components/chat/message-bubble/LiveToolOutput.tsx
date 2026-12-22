@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
 import { getToolComponent } from '@/components/chat/tools/registry';
-import { AgentToolsContext } from '@/contexts/AgentToolsContext';
+import { LiveToolSourceContext, type LiveToolSource } from '@/contexts/LiveToolSourceContext';
 import { chatService } from '@/services/chatService';
 import type { AgentKind } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
@@ -16,7 +16,7 @@ type LoadState =
 
 interface LiveToolOutputProps {
   tool: ToolAggregate;
-  source: { chatId: string; messageId: string };
+  source: LiveToolSource;
   Card: ToolComponent;
   agentKind?: AgentKind;
 }
@@ -30,6 +30,26 @@ const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean =>
 
 const hasOutput = (tool: ToolAggregate): boolean =>
   tool.result != null || !!tool.images?.length || !!tool.error || tool.children.some(hasOutput);
+
+const findTool = (tools: ToolAggregate[], id: string): ToolAggregate | undefined => {
+  for (const tool of tools) {
+    const found = tool.id === id ? tool : findTool(tool.children, id);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+// The live tool keeps its own status and children: the stream moves past the saved copy.
+const withOutput = (tool: ToolAggregate, saved: ToolAggregate): ToolAggregate => ({
+  ...tool,
+  result: tool.result ?? saved.result,
+  images: tool.images ?? saved.images,
+  error: tool.error ?? saved.error,
+  children: tool.children.map((child) => {
+    const savedChild = saved.children.find(({ id }) => id === child.id);
+    return savedChild ? withOutput(child, savedChild) : child;
+  }),
+});
 
 export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutputProps) {
   const [output, setOutput] = useState<LoadState>({ status: 'idle' });
@@ -48,13 +68,12 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
         request.signal,
       );
       if (request.signal.aborted) return;
-      const saved = buildSegments(events).find(
-        (segment) => segment.kind === 'tool' && segment.tool.id === tool.id,
+      const saved = findTool(
+        buildSegments(events).flatMap((segment) => (segment.kind === 'tool' ? segment.tool : [])),
+        tool.id,
       );
       setOutput(
-        saved?.kind === 'tool' && hasOutput(saved.tool)
-          ? { status: 'loaded', tool: saved.tool }
-          : { status: 'empty' },
+        saved && hasOutput(saved) ? { status: 'loaded', tool: saved } : { status: 'empty' },
       );
     } catch {
       if (!request.signal.aborted) setOutput({ status: 'failed' });
@@ -69,13 +88,11 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
   const offersLoad = lacksOutput(tool, agentKind);
 
   return (
-    <>
+    <LiveToolSourceContext value={source}>
       {offersLoad && output.status === 'loaded' ? (
-        <AgentToolsContext value={[output.tool]}>
-          <ToolCardExpandedContext value={true}>
-            <Card tool={output.tool} chatId={source.chatId} />
-          </ToolCardExpandedContext>
-        </AgentToolsContext>
+        <ToolCardExpandedContext value={true}>
+          <Card tool={withOutput(tool, output.tool)} chatId={source.chatId} />
+        </ToolCardExpandedContext>
       ) : (
         <Card tool={tool} chatId={source.chatId} />
       )}
@@ -101,7 +118,7 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
           {output.status === 'loaded' && <Action label="Hide" onClick={discard} />}
         </p>
       )}
-    </>
+    </LiveToolSourceContext>
   );
 }
 

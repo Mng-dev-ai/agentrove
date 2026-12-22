@@ -1,4 +1,4 @@
-import { useMemo, useState, Suspense } from 'react';
+import { useContext, useMemo, useState, Suspense } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
@@ -7,6 +7,9 @@ import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
 import type { ToolAggregate } from '@/types/tools.types';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
+import { LiveToolSourceContext } from '@/contexts/LiveToolSourceContext';
+import { LiveToolOutput } from '@/components/chat/message-bubble/LiveToolOutput';
+import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
 import { statusIndicator } from '@/components/chat/tools/common/statusIndicator';
 import { getToolComponent } from '@/components/chat/tools/registry';
 import { extractResultText } from '@/utils/agentTool';
@@ -18,36 +21,27 @@ interface AgentToolExpandedModalProps {
   onClose: () => void;
 }
 
+const agentType = (agent: ToolAggregate): string =>
+  (agent.input?.subagent_type as string | undefined) ??
+  (agent.input?.agent as string | undefined) ??
+  'general-purpose';
+
 export function AgentToolExpandedModal({
   agents,
   initialAgentId,
   onClose,
 }: AgentToolExpandedModalProps) {
+  const liveSource = useContext(LiveToolSourceContext);
   const [selectedId, setSelectedId] = useState(initialAgentId);
 
   const selectedAgent = agents.find((a) => a.id === selectedId);
-
-  const childAgentTools = useMemo(() => {
-    if (!selectedAgent) {
-      throw new Error('AgentToolExpandedModal requires a selected agent');
-    }
-
-    return selectedAgent.children.filter(
-      (c) => c.name === 'Agent' || c.name === 'subagent' || c.name === 'task',
-    );
-  }, [selectedAgent]);
 
   if (!selectedAgent) {
     throw new Error('AgentToolExpandedModal requires a selected agent');
   }
 
-  const prompt = selectedAgent.input?.prompt as string | undefined;
   const description = selectedAgent.input?.description as string | undefined;
-  const subagentType =
-    (selectedAgent.input?.subagent_type as string | undefined) ??
-    (selectedAgent.input?.agent as string | undefined) ??
-    'general-purpose';
-  const result = extractResultText(selectedAgent.result);
+  const subagentType = agentType(selectedAgent);
 
   const hasSidebar = agents.length > 1;
 
@@ -58,10 +52,7 @@ export function AgentToolExpandedModal({
         {hasSidebar && (
           <div className={styles.sidebar}>
             {agents.map((agent) => {
-              const type =
-                (agent.input?.subagent_type as string | undefined) ??
-                (agent.input?.agent as string | undefined) ??
-                'general-purpose';
+              const type = agentType(agent);
               const desc = agent.input?.description as string | undefined;
               const isSelected = agent.id === selectedAgent.id;
               return (
@@ -99,70 +90,96 @@ export function AgentToolExpandedModal({
             {description && <span className={styles['detail-desc']}>— {description}</span>}
           </div>
 
-          {prompt && (
-            <div>
-              <h4 className={styles['section-header']}>Prompt</h4>
-              <div className={styles['code-block']}>{prompt}</div>
-            </div>
+          {liveSource ? (
+            <LiveToolOutput
+              key={selectedAgent.id}
+              tool={selectedAgent}
+              source={liveSource}
+              Card={AgentDetail}
+            />
+          ) : (
+            <AgentDetail tool={selectedAgent} />
           )}
-
-          {selectedAgent.children.length > 0 && (
-            <div>
-              <h4 className={styles['section-header']}>
-                Tool activity ({selectedAgent.children.length})
-              </h4>
-              <AgentToolsContext value={childAgentTools}>
-                <div className={styles['tool-list']}>
-                  {selectedAgent.children.map((child) => {
-                    const Component = getToolComponent(child.name);
-                    return (
-                      <Suspense
-                        key={child.id}
-                        fallback={<Spinner size="sm" className={styles.empty} />}
-                      >
-                        <div className={styles['tool-item']}>
-                          <Component tool={child} />
-                        </div>
-                      </Suspense>
-                    );
-                  })}
-                </div>
-              </AgentToolsContext>
-            </div>
-          )}
-
-          {result && (
-            <div>
-              <h4 className={styles['section-header']}>Result</h4>
-              <div className={styles['code-block']}>{result}</div>
-            </div>
-          )}
-
-          {selectedAgent.status === 'failed' && selectedAgent.error && (
-            <div>
-              <h4 className={clsx(styles['section-header'], styles['section-header--error'])}>
-                Error
-              </h4>
-              <div className={styles['error-block']}>{selectedAgent.error}</div>
-            </div>
-          )}
-
-          {selectedAgent.status === 'started' && (
-            <div className={styles.running}>
-              <Spinner size="sm" className={styles.empty} />
-              Agent is still running…
-            </div>
-          )}
-
-          {!prompt &&
-            selectedAgent.children.length === 0 &&
-            !result &&
-            selectedAgent.status !== 'started' &&
-            selectedAgent.status !== 'failed' && (
-              <p className={styles.empty}>No details available for this agent.</p>
-            )}
         </div>
       </div>
     </BaseModal>
+  );
+}
+
+function AgentDetail({ tool }: { tool: ToolAggregate }) {
+  const liveSource = useContext(LiveToolSourceContext);
+  const childAgentTools = useMemo(
+    () =>
+      tool.children.filter((c) => c.name === 'Agent' || c.name === 'subagent' || c.name === 'task'),
+    [tool.children],
+  );
+
+  const prompt = tool.input?.prompt as string | undefined;
+  const result = extractResultText(tool.result);
+
+  return (
+    <>
+      {prompt && (
+        <div>
+          <h4 className={styles['section-header']}>Prompt</h4>
+          <div className={styles['code-block']}>{prompt}</div>
+        </div>
+      )}
+
+      {tool.children.length > 0 && (
+        <div>
+          <h4 className={styles['section-header']}>Tool activity ({tool.children.length})</h4>
+          <AgentToolsContext value={childAgentTools}>
+            <ToolCardExpandedContext value={false}>
+              <div className={styles['tool-list']}>
+                {tool.children.map((child) => {
+                  const Component = getToolComponent(child.name);
+                  return (
+                    <Suspense
+                      key={child.id}
+                      fallback={<Spinner size="sm" className={styles.empty} />}
+                    >
+                      <div className={styles['tool-item']}>
+                        <Component tool={child} />
+                      </div>
+                    </Suspense>
+                  );
+                })}
+              </div>
+            </ToolCardExpandedContext>
+          </AgentToolsContext>
+        </div>
+      )}
+
+      {result && (
+        <div>
+          <h4 className={styles['section-header']}>Result</h4>
+          <div className={styles['code-block']}>{result}</div>
+        </div>
+      )}
+
+      {tool.status === 'failed' && tool.error && (
+        <div>
+          <h4 className={clsx(styles['section-header'], styles['section-header--error'])}>Error</h4>
+          <div className={styles['error-block']}>{tool.error}</div>
+        </div>
+      )}
+
+      {tool.status === 'started' && (
+        <div className={styles.running}>
+          <Spinner size="sm" className={styles.empty} />
+          Agent is still running…
+        </div>
+      )}
+
+      {!liveSource &&
+        !prompt &&
+        tool.children.length === 0 &&
+        !result &&
+        tool.status !== 'started' &&
+        tool.status !== 'failed' && (
+          <p className={styles.empty}>No details available for this agent.</p>
+        )}
+    </>
   );
 }

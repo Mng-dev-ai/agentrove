@@ -147,7 +147,7 @@ export function AgentTool({ tool }: AgentToolProps) {
       {modalOpen && (
         <Suspense fallback={null}>
           <LazyExpandedModal
-            agents={siblingAgents}
+            agents={siblingAgents.map((agent) => (agent.id === tool.id ? tool : agent))}
             initialAgentId={tool.id}
             onClose={() => setModalOpen(false)}
           />
