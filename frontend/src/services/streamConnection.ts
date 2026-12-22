@@ -64,6 +64,13 @@ class StreamConnectionManager {
   private resume = (hiddenLong: boolean): void => {
     this.reopenOnResume ||= hiddenLong;
     if (this.resumeTimer) return;
+    // A retry due before the resume would open a feed that the resume then replaces.
+    for (const connection of this.connections.values()) {
+      if (connection.retryTimer) {
+        clearTimeout(connection.retryTimer);
+        connection.retryTimer = null;
+      }
+    }
     this.resumeTimer = setTimeout(() => {
       this.resumeTimer = null;
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;

@@ -10,7 +10,12 @@ import {
   storeMachineAccess,
 } from '@/services/machineSession';
 import { MachineVaultError, machineVault } from '@/services/machineVault';
-import { claimRemovedMachineOrigins, recordRemovedMachine } from '@/store/machineOrigin';
+import {
+  chatMachineId,
+  claimRemovedMachineOrigins,
+  recordRemovedMachine,
+} from '@/store/machineOrigin';
+import { useStreamStore } from '@/store/streamStore';
 import { parsePairingLink } from '@/utils/machineUrl';
 import { isDesktopApp } from '@/utils/platform';
 import type { Machine } from '@/types/machine.types';
@@ -152,6 +157,11 @@ async function releaseMachineSession(machine: Machine, revoke: boolean): Promise
   }
   dropMachineAccess(machine.id);
   disposeMachineClient(machine.id);
+  // No status answer can settle a removed machine's running entries.
+  const { activeStreamMetadata, removeStreamMetadata } = useStreamStore.getState();
+  for (const { chatId } of activeStreamMetadata) {
+    if (chatMachineId(chatId) === machine.id) removeStreamMetadata(chatId);
+  }
   return revoked;
 }
 

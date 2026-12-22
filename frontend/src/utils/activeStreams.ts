@@ -6,7 +6,7 @@ import { syncChatStatus } from '@/services/chatStatusSync';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { logger } from '@/utils/logger';
-import { NetworkError } from '@/types/errors.types';
+import { ServiceError } from '@/types/errors.types';
 import type { ActiveStreamSnapshot, StreamMetadata } from '@/types/stream.types';
 
 // Re-check before remove — an EventSource may attach while the status request is in flight.
@@ -52,7 +52,7 @@ export async function reconcileOrphan(
     if (isCurrent() && !status?.has_active_task) pruneIfStillOrphan(chatId, true);
   } catch (error) {
     // Pruning a chat the server never answered for would lose its Done badge.
-    if (error instanceof NetworkError) return;
+    if (!(error instanceof ServiceError && error.status)) return;
     logger.error('Stream prune check failed', logContext, error);
     // A blocked chat stays tracked: only a later successful probe can clear
     // approvals answered elsewhere.
@@ -94,6 +94,11 @@ export async function resyncActiveStreams(
     const { activeStreamMetadata, addStreamMetadata } = useStreamStore.getState();
     const tracked = activeStreamMetadata.find((meta) => meta.chatId === chatId);
     if (tracked && (tracked.messageId === messageId || !trackedBefore.includes(tracked))) continue;
+    // The turn ended after the server answered.
+    const endedSince =
+      !tracked &&
+      trackedBefore.some((meta) => meta.chatId === chatId && meta.messageId === messageId);
+    if (endedSince) continue;
     addStreamMetadata({ chatId, messageId, startTime: Date.now() });
   }
 

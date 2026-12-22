@@ -249,6 +249,25 @@ describe('streamConnection', () => {
     expect(latest().cursors).toEqual({ c1: 9 });
   });
 
+  it('opens one feed when a retry is due while a long return is debounced', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    startStream('c1');
+    await settle();
+    latest().onerror?.();
+    await vi.advanceTimersByTimeAsync(950);
+
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.setSystemTime(Date.now() + 6000);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(sources()).toHaveLength(2);
+    expect(latest().closed).toBe(false);
+  });
+
   const attachChat = async () => {
     startStream('c2');
     streamConnection.requestReplay('c2');

@@ -24,6 +24,7 @@ import type {
 import { StreamProcessingError } from '@/types/stream.types';
 import { chatService } from '@/services/chatService';
 import { streamConnection } from '@/services/streamConnection';
+import { reconcileOrphan } from '@/utils/activeStreams';
 import { logger } from '@/utils/logger';
 import { chatStorage } from '@/utils/storage';
 
@@ -290,8 +291,9 @@ class StreamService {
       useStreamStore.getState().removeStream(streamId);
       usePermissionStore.getState().clearPermissionRequests(chatId);
       useElicitationStore.getState().clearElicitationRequests(chatId);
+      const hasNewerTurn = this.resyncNewerTurn(chatId);
       // Only successful finish earns the sidebar "Done" badge.
-      if (parsed.kind === 'complete') {
+      if (parsed.kind === 'complete' && !hasNewerTurn) {
         useStreamStore.getState().markCompleted(chatId);
       }
       callbacks?.onComplete?.(
@@ -314,7 +316,19 @@ class StreamService {
         new Error(message),
       );
       this.cleanupStream(streamId, wrappedError, parsed.messageId, parsed.streamId);
+      this.resyncNewerTurn(chatId);
     }
+  }
+
+  // An entry that outlives its chat's ended stream is a newer turn, whose approvals were
+  // cleared with the old one's.
+  private resyncNewerTurn(chatId: string): boolean {
+    const newerTurn = useStreamStore
+      .getState()
+      .activeStreamMetadata.find((meta) => meta.chatId === chatId);
+    if (!newerTurn) return false;
+    void reconcileOrphan(newerTurn, () => false, 'streamService');
+    return true;
   }
 
   // Shared connection gave up — fail every stream on it.

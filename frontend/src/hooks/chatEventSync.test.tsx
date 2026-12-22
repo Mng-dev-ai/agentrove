@@ -36,6 +36,8 @@ import { useChatEvents } from './useChatEvents';
 import { useRemoteMachineSync } from './useRemoteMachineSync';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatQuery } from '@/hooks/queries/useChatQueries';
+import { serviceCall } from '@/services/base/BaseService';
+import { MachineUnavailableError } from '@/services/machineSession';
 import {
   assignChannelsToMachine,
   assignChatsToMachine,
@@ -48,6 +50,7 @@ import { useUIStore } from '@/store/uiStore';
 import chatEvents from '@/test/chatEvents.json';
 import { CHAT_EVENT_KEYS, makeMessage, readMessagePages, seedMessagePages } from '@/test/fixtures';
 import type { Chat, ChatEvent, MessageAttachment } from '@/types/chat.types';
+import { NetworkError } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 
 const MACHINE_ID = 'machine-1';
@@ -420,6 +423,40 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     ]);
     expect(checkChatStatus).not.toHaveBeenCalledWith(late);
     expect(usePermissionStore.getState().pendingRequests.size).toBe(0);
+  });
+
+  it.each([
+    ['an unreachable server', () => new NetworkError()],
+    ['an offline machine', () => new MachineUnavailableError('machine')],
+  ])('keeps a running entry when %s gives no status answer', async (_name, makeError) => {
+    origin.own(chatId);
+    const source = await mount(origin);
+    useStreamStore.getState().addStreamMetadata({ chatId, messageId: 'm1', startTime: 0 });
+    checkChatStatus.mockImplementation(() => serviceCall(() => Promise.reject(makeError())));
+
+    source.reconnect();
+    await waitFor(() => expect(checkChatStatus).toHaveBeenCalledWith(chatId));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(trackedStreams()).toEqual([{ chatId, messageId: 'm1' }]);
+    expect(useStreamStore.getState().completedChatIds.size).toBe(0);
+  });
+
+  it('does not bring back a turn that ended while the request was in flight', async () => {
+    origin.own(chatId);
+    const source = await mount(origin);
+    useStreamStore.getState().addStreamMetadata({ chatId, messageId: 'm1', startTime: 0 });
+    checkChatStatus.mockResolvedValue({ has_active_task: false });
+    let answer!: (streams: { chat_id: string; message_id: string }[]) => void;
+    origin.getActiveStreams.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    source.reconnect();
+    useStreamStore.getState().removeStreamMetadata(chatId);
+    answer([{ chat_id: chatId, message_id: 'm1' }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(trackedStreams()).toEqual([]);
+    expect(useStreamStore.getState().completedChatIds.size).toBe(0);
   });
 
   it('requests the active streams once per wake', async () => {
