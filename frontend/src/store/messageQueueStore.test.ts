@@ -266,3 +266,25 @@ describe('fetchQueue', () => {
     expect(queueOf('c1').map((m) => m.id)).toEqual(['m1']);
   });
 });
+
+describe('fetchQueue', () => {
+  it('puts a queued video from video_attachments into the attachments', async () => {
+    const video = { file_url: '/v', file_type: 'video' };
+    svc.getQueue.mockResolvedValue([
+      {
+        id: 'q1',
+        content: 'watch',
+        queued_at: '2026-01-01T00:00:00Z',
+        model_id: 'm',
+        permission_mode: 'default',
+        worktree: false,
+        fast_mode: false,
+        selected_persona_name: 'Agent',
+        attachments: [],
+        video_attachments: [video],
+      },
+    ]);
+    await useMessageQueueStore.getState().fetchQueue('c1');
+    expect(queueOf('c1')[0].attachments).toEqual([video]);
+  });
+});

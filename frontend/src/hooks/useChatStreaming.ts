@@ -22,6 +22,7 @@ import { useStreamReconnect } from '@/hooks/useStreamReconnect';
 import { chatService } from '@/services/chatService';
 import { useUIStore } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
+import { discardVideoUpload } from '@/utils/videoUpload';
 
 interface UseChatStreamingParams {
   chatId: string | undefined;
@@ -324,11 +325,13 @@ export function useChatStreaming({
       return;
     }
     void stopActiveStreams(currentMessageIdRef.current || undefined);
+    inputFiles.forEach(discardVideoUpload);
     clearInput();
   }, [
     cancelPendingStart,
     chatId,
     clearInput,
+    inputFiles,
     markStreamIdleAfterAbort,
     stopActiveStreams,
     streamState,

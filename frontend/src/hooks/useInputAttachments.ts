@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { useDragAndDrop } from '@/hooks/useDragAndDrop';
 import { useFileHandling } from '@/hooks/useFileHandling';
 import { useInputFileOperations } from '@/hooks/useInputFileOperations';
+import { useVideoUploads } from '@/hooks/useVideoUploads';
 import { getCopiedAttachments } from '@/utils/copiedAttachments';
 
 interface UseInputAttachmentsOptions {
@@ -16,6 +17,7 @@ export function useInputAttachments({
   attachedFiles,
   onAttach,
 }: UseInputAttachmentsOptions) {
+  const videosReady = useVideoUploads(attachedFiles, machineId);
   const { previewUrls } = useFileHandling({
     machineId,
     initialFiles: attachedFiles,
@@ -89,5 +91,6 @@ export function useInputAttachments({
     dragHandlers,
     resetDragState,
     handlePaste,
+    videosReady,
   };
 }

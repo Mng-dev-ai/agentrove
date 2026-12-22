@@ -1,6 +1,7 @@
 import { useState, useCallback, type Dispatch, type SetStateAction } from 'react';
 import { logger } from '@/utils/logger';
 import { convertDataUrlToUploadedFile, filterChatAttachmentFiles } from '@/utils/file';
+import { discardVideoUpload } from '@/utils/videoUpload';
 import { useUploadLimits } from '@/hooks/queries/useMachineQueries';
 
 interface UseInputFileOperationsProps {
@@ -39,9 +40,11 @@ export const useInputFileOperations = ({
 
   const handleRemoveFile = useCallback(
     (index: number) => {
+      const file = attachedFiles?.[index];
+      if (file) discardVideoUpload(file);
       onAttach?.((current) => current.filter((_, fileIndex) => fileIndex !== index));
     },
-    [onAttach],
+    [attachedFiles, onAttach],
   );
 
   const handleDrawClick = useCallback((index: number) => {

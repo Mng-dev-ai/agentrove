@@ -17,6 +17,7 @@ import {
   DEFAULT_FAST_MODE,
 } from '@/store/chatSettingsStore';
 import { resolvePersona } from '@/utils/settings';
+import { isUploadedVideoFile } from '@/utils/fileTypes';
 import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import { useTokenDeleteKeyDown } from '@/hooks/useComposerTokens';
 import {
@@ -32,6 +33,7 @@ interface UseInputSubmitOptions {
   hasContent: boolean;
   onSubmit: (e: React.FormEvent) => void;
   isRecording: boolean;
+  videosReady: boolean;
   isStreaming: boolean;
   onStopStream?: () => void;
   isLoading: boolean;
@@ -60,6 +62,7 @@ export function useInputSubmit({
   hasContent,
   onSubmit,
   isRecording,
+  videosReady,
   isStreaming,
   onStopStream,
   isLoading,
@@ -86,11 +89,11 @@ export function useInputSubmit({
     (event: React.FormEvent) => {
       event.preventDefault();
       if (disabled) return;
-      if (!hasContent || isRecording) return;
+      if (!hasContent || isRecording || !videosReady) return;
 
       onSubmit(event);
     },
-    [disabled, hasContent, isRecording, onSubmit],
+    [disabled, hasContent, isRecording, videosReady, onSubmit],
   );
 
   const submitOrStop = useCallback(() => {
@@ -101,7 +104,7 @@ export function useInputSubmit({
 
     if (disabled) return;
 
-    if (isRecording) {
+    if (isRecording || !videosReady) {
       if (isLoading && !isStreaming) onStopStream?.();
       return;
     }
@@ -116,6 +119,7 @@ export function useInputSubmit({
       const sentFiles = attachedFiles ?? [];
       const sentSelections = attachedSelections;
       sideQuestionPendingRef.current = true;
+      onAttach?.([]);
       void startSideQuestion(
         sideQuestion,
         {
@@ -130,9 +134,6 @@ export function useInputSubmit({
       )
         .then(() => {
           if (messageRef.current === text) setMessage('');
-          if (sentFiles.length > 0) {
-            onAttach?.((current) => current.filter((file) => !sentFiles.includes(file)));
-          }
           const uiStore = useUIStore.getState();
           const current = uiStore.composerSelectionsByChat[parentChatId] ?? [];
           for (let index = current.length - 1; index >= 0; index -= 1) {
@@ -141,7 +142,10 @@ export function useInputSubmit({
             }
           }
         })
-        .catch((error: unknown) => toast.error(sideQuestionErrorMessage(error)))
+        .catch((error: unknown) => {
+          onAttach?.((current) => [...sentFiles, ...current]);
+          toast.error(sideQuestionErrorMessage(error));
+        })
         .finally(() => {
           sideQuestionPendingRef.current = false;
         });
@@ -169,7 +173,8 @@ export function useInputSubmit({
       const sentFiles = attachedFiles ?? [];
       const fullMessage = buildComposerPrompt(attachedSelections, text.trim(), sentFiles);
       void fetchAutoSteerQueuedMessages(queryClient, chatMachineId(chatId))
-        .then(async (sendNow) => {
+        .then(async (autoSteer) => {
+          const sendNow = autoSteer && !sentFiles.some(isUploadedVideoFile);
           const result = await useMessageQueueStore
             .getState()
             .queueMessage(chatId, fullMessage, selectedModelId, {
@@ -225,6 +230,7 @@ export function useInputSubmit({
     disabled,
     hasContent,
     isRecording,
+    videosReady,
     isLoading,
     isStreaming,
     onStopStream,

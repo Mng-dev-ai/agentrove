@@ -4,7 +4,7 @@
 @use '@/styles/globals/responsive' as responsive;
 @use '@/styles/globals/controls' as controls;
 
-.audio {
+.chip {
   display: flex;
   width: 320px;
   min-width: 0;
@@ -94,7 +94,8 @@
   color: var(--theme-error-text);
 }
 
-.retry {
+.action {
+  flex-shrink: 0;
   @include controls.focus-ring;
   @include type.type-meta(500);
   @include responsive.touch-target;
@@ -111,4 +112,13 @@
   width: 100%;
   max-width: 100%;
   height: var(--space-10);
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius-md);
+  background-color: rgb(0 0 0);
 }

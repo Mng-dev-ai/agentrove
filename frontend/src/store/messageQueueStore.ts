@@ -10,6 +10,7 @@ import type {
 } from '@/types/queue.types';
 import { channelService } from '@/services/channelService';
 import { queueService } from '@/services/queueService';
+import { mergeVideoAttachments } from '@/utils/message';
 
 export const EMPTY_QUEUE: LocalQueuedMessage[] = [];
 
@@ -241,7 +242,7 @@ const createQueueStore = <AddArgs extends unknown[]>(api: QueueApi<AddArgs>) =>
             id: msg.id,
             key: existingQueue.find((m) => m.id === msg.id)?.key ?? msg.id,
             content: msg.content,
-            attachments: msg.attachments,
+            attachments: mergeVideoAttachments(msg).attachments,
             queuedAt: new Date(msg.queued_at).getTime(),
             synced: true,
             sendingNow: false,

@@ -64,6 +64,17 @@ describe('useMessageInitialization', () => {
     expect(result.current.messages[0].attachments).toEqual([attachment]);
   });
 
+  it('renders a message whose attachment has a future file type', () => {
+    const attachment = { id: 'a1', file_url: '/a', file_type: 'hologram', filename: 'clip' };
+    const { result } = renderInit({
+      fetchedMessages: [
+        makeMessage('m1', { attachments: [attachment as unknown as MessageAttachment] }),
+      ],
+    });
+
+    expect(result.current.messages[0].attachments).toEqual([attachment]);
+  });
+
   it('keeps a locally ended turn marked when it is read back from cache until a page clears it', () => {
     const stopped = makeMessage('a1', { stream_status: 'interrupted', tool_results_omitted: true });
     const { result, rerender } = renderInit({

@@ -167,6 +167,14 @@ function AuthenticatedPreview({ attachment }: { attachment: QueueAttachment }) {
     );
   }
 
+  if (attachment.file_type !== 'image') {
+    return (
+      <div className={styles['file-thumb-icon']}>
+        <FileText className={clsx(styles['thumb-icon'], styles['thumb-icon--muted'])} />
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className={styles['file-thumb-icon']}>

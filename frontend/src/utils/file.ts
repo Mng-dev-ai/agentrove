@@ -4,7 +4,7 @@ import type { Workspace } from '@/types/workspace.types';
 import type { UploadLimits } from '@/types/machine.types';
 import type { FileOpenTarget } from '@/store/uiStore';
 import toast from 'react-hot-toast';
-import { resolveUploadMimeType } from '@/utils/fileTypes';
+import { isUploadedVideoFile, resolveUploadMimeType } from '@/utils/fileTypes';
 import { formatBytes } from '@/utils/format';
 import {
   isApiAttachmentUrl,
@@ -200,6 +200,19 @@ export function detectLanguage(path: string): string {
   return LANGUAGE_MAP[extension] || 'plaintext';
 }
 
+export function oversizedFileMessage(file: File, limit: number): string {
+  return `File "${file.name}" exceeds ${formatBytes(limit)} limit`;
+}
+
+function toastOversized(files: File[], limit: number): void {
+  if (files.length === 0) return;
+  if (files.length === 1) {
+    toast.error(oversizedFileMessage(files[0], limit));
+  } else {
+    toast.error(`${files.length} files exceed ${formatBytes(limit)} limit`);
+  }
+}
+
 export function filterChatAttachmentFiles(
   files: File[],
   limits: UploadLimits,
@@ -208,8 +221,17 @@ export function filterChatAttachmentFiles(
   const validFiles: File[] = [];
   const unsupportedFiles: File[] = [];
   const oversizedFiles: File[] = [];
+  const oversizedVideos: File[] = [];
+  const emptyVideos: File[] = [];
 
   for (const file of files) {
+    if (isUploadedVideoFile(file)) {
+      if (limits.maxVideoSize === null) unsupportedFiles.push(file);
+      else if (file.size === 0) emptyVideos.push(file);
+      else if (file.size > limits.maxVideoSize) oversizedVideos.push(file);
+      else validFiles.push(file);
+      continue;
+    }
     const type = resolveUploadMimeType(file, limits.allowedFileTypes);
     if (type === null) {
       unsupportedFiles.push(file);
@@ -232,13 +254,17 @@ export function filterChatAttachmentFiles(
     }
   }
 
-  if (toastOnError && oversizedFiles.length > 0) {
-    const maxSize = formatBytes(limits.maxUploadSize);
-    if (oversizedFiles.length === 1) {
-      toast.error(`File "${oversizedFiles[0].name}" exceeds ${maxSize} limit`);
+  if (toastOnError && emptyVideos.length > 0) {
+    if (emptyVideos.length === 1) {
+      toast.error(`File "${emptyVideos[0].name}" is empty`);
     } else {
-      toast.error(`${oversizedFiles.length} files exceed ${maxSize} limit`);
+      toast.error(`${emptyVideos.length} files are empty`);
     }
+  }
+
+  if (toastOnError) {
+    toastOversized(oversizedFiles, limits.maxUploadSize);
+    if (limits.maxVideoSize !== null) toastOversized(oversizedVideos, limits.maxVideoSize);
   }
 
   return validFiles;

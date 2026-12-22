@@ -59,6 +59,7 @@ export interface InstanceInfo {
 export interface UploadLimits {
   maxUploadSize: number;
   allowedFileTypes: readonly string[];
+  maxVideoSize: number | null;
 }
 
 export interface PairingLink {

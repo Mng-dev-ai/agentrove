@@ -96,16 +96,18 @@ const instanceQuery = (machineId: string) => ({
   staleTime: 30_000,
 });
 
-export const useUploadLimits = (machineId: string): UploadLimits => {
+export const useUploadLimitsQuery = (machineId: string) => {
   const online = useMachineOnline(machineId);
   const launchSettled = useLaunchSettled();
-  const { data } = useQuery({
+  return useQuery({
     ...instanceQuery(machineId),
     select: uploadLimitsFromInstance,
     enabled: online && launchSettled,
   });
-  return data ?? DEFAULT_UPLOAD_LIMITS;
 };
+
+export const useUploadLimits = (machineId: string): UploadLimits =>
+  useUploadLimitsQuery(machineId).data ?? DEFAULT_UPLOAD_LIMITS;
 
 // undefined: unknown, including older machines whose /instance has no capabilities.
 const hasCapability = (instance: InstanceInfo | undefined, capability: MachineCapability) =>

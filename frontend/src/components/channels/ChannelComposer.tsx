@@ -16,6 +16,7 @@ import { useInsertToken, useTokenDeleteKeyDown } from '@/hooks/useComposerTokens
 import { useMentionSuggestions } from '@/hooks/useMentionSuggestions';
 import { useInputAttachments } from '@/hooks/useInputAttachments';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
+import { useDiscardVideosOnUnmount } from '@/hooks/useVideoUploads';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   usePostChannelMessageMutation,
@@ -28,7 +29,7 @@ import { channelMachineId } from '@/store/machineOrigin';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
-import { isUploadedAudioFile } from '@/utils/fileTypes';
+import { isUploadedAudioFile, isUploadedVideoFile } from '@/utils/fileTypes';
 import { isImeComposing, isSubmitEnter } from '@/utils/keyboard';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, Model } from '@/types/chat.types';
@@ -90,6 +91,7 @@ export function ChannelComposer({
   const canSend = hasDraft || selections.length > 0 || files.some(isUploadedAudioFile);
 
   const attachments = useInputAttachments({ machineId, attachedFiles: files, onAttach: setFiles });
+  useDiscardVideosOnUnmount(files);
   const recorder = useVoiceRecorder((file) => setFiles((current) => [...current, file]));
   const isRecording = recorder.state.status !== 'idle';
   const { isEnhancing, handleEnhancePrompt } = useInputEnhance({
@@ -102,7 +104,8 @@ export function ChannelComposer({
 
   const handleSend = async () => {
     const text = draft.trim();
-    if (disabled || !canSend || isRecording || postMessage.isPending || isEnhancing) return;
+    if (disabled || !canSend || isRecording || !attachments.videosReady) return;
+    if (postMessage.isPending || isEnhancing) return;
     const content = buildComposerPrompt(selections, text, files);
     const sentFiles = files;
     const sentSelections = selections;
@@ -112,7 +115,9 @@ export function ChannelComposer({
     onSend();
     try {
       if (isBusy) {
-        const sendNow = await fetchAutoSteerQueuedMessages(queryClient, machineId);
+        const sendNow =
+          !sentFiles.some(isUploadedVideoFile) &&
+          (await fetchAutoSteerQueuedMessages(queryClient, machineId));
         const result = await useChannelQueueStore
           .getState()
           .queueMessage(channel.id, content, sentFiles, sendNow);
@@ -252,7 +257,7 @@ export function ChannelComposer({
               sendStatus === 'idle' ||
               sendStatus === 'loading' ||
               isEnhancing ||
-              (isRecording && sendStatus === 'ready') ||
+              ((isRecording || !attachments.videosReady) && sendStatus === 'ready') ||
               (sendStatus === 'streaming' && stopChannel.isPending)
             }
             onClick={canSend ? () => void handleSend() : handleStop}

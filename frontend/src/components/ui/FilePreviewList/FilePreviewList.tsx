@@ -1,14 +1,18 @@
-import { memo } from 'react';
+import { memo, useSyncExternalStore, type ReactNode } from 'react';
 import { X, Edit } from 'lucide-react';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FileChip, TileImage } from '@/components/ui/attachment-viewer/AttachmentThumbnails';
 import { AudioAttachment } from '@/components/ui/attachment-viewer/AudioAttachment';
+import { MediaChipError } from '@/components/ui/attachment-viewer/MediaChip';
+import { VideoAttachment } from '@/components/ui/attachment-viewer/VideoAttachment';
 import {
   isUploadedAudioFile,
   isUploadedImageFile,
   isUploadedPdfFile,
+  isUploadedVideoFile,
   isUploadedXlsxFile,
 } from '@/utils/fileTypes';
+import { retryVideoUpload, subscribeToVideoUploads, videoUploadState } from '@/utils/videoUpload';
 import styles from './FilePreviewList.module.scss';
 
 interface FilePreviewItemProps {
@@ -16,6 +20,32 @@ interface FilePreviewItemProps {
   previewUrl: string;
   onRemove: () => void;
   onEdit?: () => void;
+}
+
+function VideoPreview({ file, removeButton }: { file: File; removeButton: ReactNode }) {
+  const upload = useSyncExternalStore(subscribeToVideoUploads, () => videoUploadState(file));
+  return (
+    <VideoAttachment
+      source={file}
+      filename={file.name}
+      trailing={
+        <>
+          {upload?.status === 'uploading' && (
+            <span className={styles.progress}>{Math.floor(upload.progress * 100)}%</span>
+          )}
+          {removeButton}
+        </>
+      }
+    >
+      {upload?.status === 'failed' && (
+        <MediaChipError
+          message={upload.error}
+          action={{ label: 'Retry', onClick: () => retryVideoUpload(file) }}
+        />
+      )}
+      {upload?.status === 'rejected' && <MediaChipError message={upload.error} />}
+    </VideoAttachment>
+  );
 }
 
 const FilePreviewItem = memo(function FilePreviewItem({
@@ -65,6 +95,10 @@ const FilePreviewItem = memo(function FilePreviewItem({
       <X className={styles['action-icon']} />
     </Button>
   );
+
+  if (isUploadedVideoFile(file)) {
+    return <VideoPreview file={file} removeButton={removeButton} />;
+  }
 
   if (isUploadedAudioFile(file)) {
     return <AudioAttachment source={file} filename={file.name} trailing={removeButton} />;

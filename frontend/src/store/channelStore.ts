@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { mergeVideoAttachments } from '@/utils/message';
 import type {
   Channel,
   ChannelEnvelope,
@@ -65,7 +66,9 @@ let lastSyncToken = 0;
 function upsert(slice: ChannelSlice, incoming: ChannelMessage[]): ChannelSlice {
   const messages = { ...slice.messages };
   for (const message of incoming) {
-    if (message.version > (messages[message.id]?.version ?? 0)) messages[message.id] = message;
+    if (message.version > (messages[message.id]?.version ?? 0)) {
+      messages[message.id] = mergeVideoAttachments(message);
+    }
   }
   return { ...slice, messages };
 }

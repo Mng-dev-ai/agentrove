@@ -1,6 +1,7 @@
 import { memo, useRef } from 'react';
 import { Plus, Image, FileText, FileSpreadsheet, Camera } from 'lucide-react';
 import clsx from 'clsx';
+import { useUploadLimits } from '@/hooks/queries/useMachineQueries';
 import { useDragAndDrop } from '@/hooks/useDragAndDrop';
 import { useFileHandling } from '@/hooks/useFileHandling';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -11,6 +12,9 @@ import { DialogFooter } from '@/components/ui/shared/DialogFooter/DialogFooter';
 import { Input } from '@/components/ui/primitives/Input/Input';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import styles from './FileUploadDialog.module.scss';
+
+const ACCEPT = 'image/*,application/pdf,.xlsx,audio/mpeg,.mp3';
+const VIDEO_ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm';
 
 interface FileUploadDialogProps {
   machineId: string;
@@ -26,6 +30,8 @@ export const FileUploadDialog = memo(function FileUploadDialog({
   onFileSelect,
 }: FileUploadDialogProps) {
   const isMobile = useIsMobile();
+  const acceptsVideo = useUploadLimits(machineId).maxVideoSize !== null;
+  const accept = acceptsVideo ? `${ACCEPT},${VIDEO_ACCEPT}` : ACCEPT;
   const addMoreInputRef = useRef<HTMLInputElement>(null);
   const { files, previewUrls, addFiles, removeFile, clearFiles } = useFileHandling({
     machineId,
@@ -76,7 +82,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
               <Input
                 ref={addMoreInputRef}
                 type="file"
-                accept="image/*,application/pdf,.xlsx,audio/mpeg,.mp3"
+                accept={accept}
                 multiple
                 onChange={handleFileInput}
                 variant="unstyled"
@@ -103,7 +109,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
                     browse
                     <Input
                       type="file"
-                      accept="image/*,application/pdf,.xlsx,audio/mpeg,.mp3"
+                      accept={accept}
                       multiple
                       onChange={handleFileInput}
                       variant="unstyled"
@@ -127,6 +133,7 @@ export const FileUploadDialog = memo(function FileUploadDialog({
                 )}
                 <p className={styles['empty-formats']}>
                   Supported formats: PNG, JPEG, GIF, PDF, XLSX, MP3
+                  {acceptsVideo && ', MP4, MOV, WEBM'}
                 </p>
               </div>
             </div>

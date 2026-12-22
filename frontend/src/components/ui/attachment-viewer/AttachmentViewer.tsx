@@ -8,6 +8,7 @@ import { fetchAttachmentBlob, downloadAttachmentFile, getDefaultFilename } from 
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
 import { ImagePreviewModal } from '../ImagePreviewModal/ImagePreviewModal';
 import { AudioAttachment } from './AudioAttachment';
+import { VideoAttachment } from './VideoAttachment';
 import {
   FileAttachment,
   ImageErrorTile,
@@ -220,7 +221,14 @@ export const AttachmentViewer = memo(function AttachmentViewer({
         {fileAttachments.length > 0 && (
           <div className={styles.list}>
             {fileAttachments.map((attachment, index) =>
-              attachment.file_type === 'audio' ? (
+              attachment.file_type === 'video' ? (
+                <VideoAttachment
+                  key={attachment.id}
+                  source={attachment.file_url instanceof File ? attachment.file_url : attachment}
+                  filename={attachment.filename || getDefaultFilename('video', index)}
+                  chatId={chatId}
+                />
+              ) : attachment.file_type === 'audio' ? (
                 <AudioAttachment
                   key={attachment.id}
                   source={attachment.file_url}

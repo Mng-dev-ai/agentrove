@@ -63,6 +63,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = 
     hasContent: true,
     onSubmit: vi.fn(),
     isRecording: false,
+    videosReady: true,
     isStreaming: false,
     onStopStream: vi.fn(),
     isLoading: false,
@@ -207,6 +208,33 @@ describe('useInputSubmit — submitOrStop queue path', () => {
   });
 });
 
+describe('useInputSubmit — with a video attached', () => {
+  it.each([
+    { name: 'clip.mp4', sendNow: false },
+    { name: 'shot.png', sendNow: true },
+  ])('queues $name with sendNow $sendNow when auto-steer is on', async ({ name, sendNow }) => {
+    appQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
+      auto_steer_queued_messages: true,
+    } as UserSettings);
+    const { result } = render({ isStreaming: true, attachedFiles: [new File(['x'], name)] });
+    act(() => result.current.submitOrStop());
+
+    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+    expect(queueMessage.mock.calls[0][3]).toMatchObject({ sendNow });
+  });
+
+  it('ignores Enter until the video is uploaded but still stops the agent', () => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { result } = render({ formRef, videosReady: false });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(requestSubmit).not.toHaveBeenCalled();
+
+    const streaming = render({ videosReady: false, isStreaming: true, hasContent: false });
+    act(() => streaming.result.current.handleKeyDown(keyDown('Enter')));
+    expect(streaming.opts.onStopStream).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('useInputSubmit — submitOrStop send path', () => {
   it('falls back to a synthetic submit event when there is no form', () => {
     const { opts, result } = render();
@@ -348,5 +376,26 @@ describe('useInputSubmit — /btw side question', () => {
 
     expect(vi.mocked(startSideQuestion).mock.calls[0][1].attachedFiles).toEqual([sent]);
     expect(result.current.files.map((file) => file.name)).toEqual(['added.png']);
+  });
+
+  it('takes the files out of the composer at once and puts them back when it fails', async () => {
+    let failStart!: (error: Error) => void;
+    vi.mocked(startSideQuestion).mockReturnValue(
+      new Promise<void>((_, reject) => {
+        failStart = reject;
+      }),
+    );
+    const sent = new File(['a'], 'clip.mp4', { type: 'video/mp4' });
+    const opts = makeOptions({
+      chat: forkableChat,
+      chatModel: forkableModel,
+      messageRef: { current: '/btw where is retry?' },
+    });
+    const { result } = renderWithFiles(opts, [sent]);
+    act(() => result.current.submit.submitOrStop());
+    expect(result.current.files).toEqual([]);
+
+    await act(async () => failStart(new Error('offline')));
+    expect(result.current.files).toEqual([sent]);
   });
 });

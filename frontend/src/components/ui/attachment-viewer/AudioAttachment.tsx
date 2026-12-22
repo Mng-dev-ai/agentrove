@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Download, Music, Play } from 'lucide-react';
+import { Music, Play } from 'lucide-react';
 import { resolveChatClient } from '@/lib/api';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
-import { downloadAttachmentFile, fetchAttachmentBlob } from '@/utils/file';
+import { fetchAttachmentBlob } from '@/utils/file';
 import { logger } from '@/utils/logger';
 import { Button } from '../primitives/Button/Button';
 import { Spinner } from '../primitives/Spinner/Spinner';
-import styles from './AudioAttachment.module.scss';
+import { MediaChip, MediaChipError } from './MediaChip';
+import styles from './MediaChip.module.scss';
 
 const AUDIO_MIME_TYPE = 'audio/mpeg';
 
@@ -75,18 +76,10 @@ export function AudioAttachment({
     if (typeof source === 'string') setRequest({ source });
   };
 
-  const handleDownload = async () => {
-    try {
-      await downloadAttachmentFile(source, filename, resolveChatClient(chatId));
-    } catch (error) {
-      logger.error('File download failed', 'AudioAttachment', error);
-    }
-  };
-
   return (
-    <div className={styles.audio}>
-      <div className={styles.header}>
-        {audio.status === 'idle' && typeof source === 'string' ? (
+    <MediaChip
+      leading={
+        audio.status === 'idle' && typeof source === 'string' ? (
           <Button
             type="button"
             variant="unstyled"
@@ -104,29 +97,18 @@ export function AudioAttachment({
               <Music className={styles.glyph} />
             )}
           </span>
-        )}
-        <span className={styles.name} title={filename}>
-          {filename}
-        </span>
-        {trailing ?? (
-          <Button
-            type="button"
-            variant="unstyled"
-            onClick={() => void handleDownload()}
-            className={styles.download}
-            aria-label={`Download ${filename}`}
-          >
-            <Download className={styles['download-glyph']} />
-          </Button>
-        )}
-      </div>
+        )
+      }
+      source={source}
+      filename={filename}
+      chatId={chatId}
+      trailing={trailing}
+    >
       {audio.status === 'error' && (
-        <div className={styles.error} role="alert">
-          <span>Couldn&apos;t load audio</span>
-          <Button type="button" variant="unstyled" onClick={handleLoad} className={styles.retry}>
-            Retry
-          </Button>
-        </div>
+        <MediaChipError
+          message="Couldn't load audio"
+          action={{ label: 'Retry', onClick: handleLoad }}
+        />
       )}
       {audio.status === 'ready' && (
         <audio
@@ -137,6 +119,6 @@ export function AudioAttachment({
           className={styles.player}
         />
       )}
-    </div>
+    </MediaChip>
   );
 }

@@ -161,3 +161,14 @@ describe('paired-machine responses', () => {
     expect(sandboxMachineId('workspace-sandbox')).toBe('vps');
   });
 });
+
+describe('getMessages', () => {
+  it('puts a video from video_attachments into the attachments', async () => {
+    const video = { id: 'v1', file_type: 'video' };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ items: [{ attachments: [], video_attachments: [video] }] })),
+    );
+    const page = await chatService.getMessages(CHAT_ID);
+    expect(page.items[0].attachments).toEqual([video]);
+  });
+});
