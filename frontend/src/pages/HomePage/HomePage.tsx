@@ -12,6 +12,7 @@ import { useMachinesChannels } from '@/hooks/queries/useChannelQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useNewThreadStore } from '@/store/newThreadStore';
 import { useUIStore } from '@/store/uiStore';
 import { recordedThreadStatus, resolveRootTarget } from './rootTarget';
@@ -23,11 +24,14 @@ const RESTORED_STATE = { restored: true };
 export function HomePage() {
   const navigate = useNavigate();
   useCommandMenu();
-  const workspaces = useWorkspacesList();
+  const launchSettled = useLaunchSettled();
+  const workspaces = useWorkspacesList({ enabled: launchSettled });
   const lastThread = useUIStore((state) => state.lastThread);
-  const { pinnedChats, recentChats, isLoadingChats, isLoadingPinned } =
-    useSidebarChatLists(workspaces);
-  const { machineChannels, isLoading: isLoadingChannels } = useMachinesChannels(true);
+  const { pinnedChats, recentChats, isLoadingChats, isLoadingPinned } = useSidebarChatLists(
+    workspaces,
+    launchSettled,
+  );
+  const { machineChannels, isLoading: isLoadingChannels } = useMachinesChannels(launchSettled);
   const queryClient = useQueryClient();
   // Read, not observed: an observer would refetch a detail that answered 404, turning it back
   // to pending and reopening the gone thread
@@ -50,7 +54,7 @@ export function HomePage() {
     lastThreadStatus,
     chats: [...pinnedChats, ...recentChats],
     channels: machineChannels.map(({ channel }) => channel),
-    isLoadingThreads: isLoadingChats || isLoadingPinned || isLoadingChannels,
+    isLoadingThreads: !launchSettled || isLoadingChats || isLoadingPinned || isLoadingChannels,
   });
 
   const sidebarContent = useMemo(

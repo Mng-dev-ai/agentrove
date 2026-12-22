@@ -6,7 +6,11 @@ import { activeSplitSlot } from '@/utils/tileHelpers';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useActiveChat } from '@/hooks/useActiveChat';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
-import { useGitBranchesQuery, useCheckoutBranchMutation } from '@/hooks/queries/useSandboxQueries';
+import {
+  useCheckoutBranchMutation,
+  useFilesMetadataQuery,
+  useGitBranchesQuery,
+} from '@/hooks/queries/useSandboxQueries';
 import { useWorkspacesList } from '@/hooks/queries/useWorkspaceQueries';
 import { useSidebarChatLists } from '@/hooks/queries/useSidebarChatLists';
 import { useMachinesChannels } from '@/hooks/queries/useChannelQueries';
@@ -54,6 +58,9 @@ export function useCommandMenuData(mode: MenuMode, query: string) {
   const fileStructure = activeSlot ? splitFiles : primaryCtx.fileStructure;
   const sandboxId = activeSlot ? (splitChat?.sandbox_id ?? undefined) : primaryCtx.sandboxId;
   const worktreeCwd = activeSlot ? (splitChat?.worktree_cwd ?? undefined) : primaryCtx.worktreeCwd;
+
+  // A phone's chat page only observes this query, so opening the menu is what fetches it.
+  useFilesMetadataQuery(sandboxId, worktreeCwd, { enabled: isMobile && isOpen && !!sandboxId });
 
   // Fetch branches whenever the menu is open so we can both render the branches mode and
   // filter the switch-branch command out of the list for chats without a repo. Cache is

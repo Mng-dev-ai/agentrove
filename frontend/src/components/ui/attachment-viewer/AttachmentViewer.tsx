@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { logger } from '@/utils/logger';
 import type { MessageAttachment } from '@/types/chat.types';
 import { resolveChatClient } from '@/lib/api';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { fetchAttachmentBlob, downloadAttachmentFile, getDefaultFilename } from '@/utils/file';
 import { isBrowserObjectUrl } from '@/utils/attachmentUrl';
 import { ImagePreviewModal } from '../ImagePreviewModal/ImagePreviewModal';
@@ -26,6 +27,9 @@ interface AttachmentViewerProps {
 
 const DEFAULT_IMAGE_STATE: ImageState = { isLoading: true, error: false, imageSrc: '' };
 
+const isLocalSource = (source: string | File) =>
+  source instanceof File || isBrowserObjectUrl(source);
+
 export const AttachmentViewer = memo(function AttachmentViewer({
   attachments,
   uploadingAttachmentIds,
@@ -36,6 +40,7 @@ export const AttachmentViewer = memo(function AttachmentViewer({
   // Lightbox index into imageAttachments; null = closed.
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const launchSettled = useLaunchSettled();
   const loadedIdsRef = useRef<Set<string>>(new Set());
   const ownedObjectUrlsRef = useRef<Map<string, string>>(new Map());
   const uploadingIdSet = useMemo(
@@ -86,7 +91,9 @@ export const AttachmentViewer = memo(function AttachmentViewer({
         loadedIds.delete(id);
       }
     }
-    const newAttachments = imageAttachments.filter((a) => !loadedIds.has(a.id));
+    const newAttachments = imageAttachments.filter(
+      (a) => !loadedIds.has(a.id) && (launchSettled || isLocalSource(a.file_url)),
+    );
     if (newAttachments.length === 0) return;
 
     for (const attachment of newAttachments) {
@@ -151,7 +158,7 @@ export const AttachmentViewer = memo(function AttachmentViewer({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageIdKey, retryCount]);
+  }, [imageIdKey, retryCount, launchSettled]);
 
   useEffect(() => {
     const loadedIds = loadedIdsRef.current;

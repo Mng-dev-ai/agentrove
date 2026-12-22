@@ -9,11 +9,13 @@ import type { Chat } from '@/types/chat.types';
 import { ChatPage } from './ChatPage';
 
 const chatData = vi.hoisted(() => ({ currentChat: undefined as Chat | undefined }));
+const viewport = vi.hoisted(() => ({ isMobile: false }));
+const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn() }));
 
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/layout/Layout/layoutState', () => ({ useLayoutSidebar: () => {} }));
 vi.mock('@/hooks/useCommandMenu', () => ({ useCommandMenu: () => {} }));
-vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => viewport.isMobile }));
 vi.mock('@/hooks/useChatData', () => ({
   useChatData: () => ({
     currentChat: chatData.currentChat,
@@ -28,11 +30,17 @@ vi.mock('@/hooks/queries/useChatQueries', () => ({
   markChatViewed: () => Promise.resolve(),
 }));
 vi.mock('@/hooks/useSandboxFiles', () => ({
-  useSandboxFiles: () => ({ fileStructure: [], refetchFilesMetadata: () => {} }),
+  useSandboxFiles: (_chat: unknown, _chatId: unknown, enabled: boolean) => {
+    fetches.files(enabled);
+    return { fileStructure: [], refetchFilesMetadata: () => {} };
+  },
 }));
 vi.mock('@/hooks/queries/useWorkspaceQueries', () => ({
   useWorkspacesList: () => [],
-  useWorkspaceResourcesQuery: () => ({ data: undefined }),
+  useWorkspaceResourcesQuery: (_machineId: unknown, _workspaceId: unknown, enabled: boolean) => {
+    fetches.resources(enabled);
+    return { data: undefined };
+  },
 }));
 vi.mock('@/hooks/queries/useSettingsQueries', () => ({
   useSettingsForChatQuery: () => ({ data: undefined }),
@@ -212,5 +220,34 @@ describe('ChatPage opening an archived chat', () => {
     rerender(page());
 
     expect(screen.queryByText('root')).toBeNull();
+  });
+});
+
+describe('ChatPage on a phone', () => {
+  beforeEach(() => {
+    viewport.isMobile = true;
+  });
+  afterEach(() => {
+    viewport.isMobile = false;
+    useUIStore.setState({ subThreadDialogOpen: false });
+    useUIStore.getState().resetWorkspace();
+  });
+
+  it('fetches the slash commands only while the sub-thread dialog is open', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/chat/recorded']}>
+          <Routes>
+            <Route path="/chat/:chatId" element={<ChatPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(fetches.resources).toHaveBeenLastCalledWith(false);
+
+    act(() => useUIStore.getState().setSubThreadDialogOpen(true));
+
+    expect(fetches.resources).toHaveBeenLastCalledWith(true);
+    expect(fetches.files).toHaveBeenLastCalledWith(false);
   });
 });

@@ -2,11 +2,13 @@
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Model } from '@/types/chat.types';
 import { useAuthStore } from '@/store/authStore';
+import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useModelStore } from '@/store/modelStore';
 import { ModelSelector, type ModelSelectorProps } from './ModelSelector';
+import styles from './ModelSelector.module.scss';
 
 const models: Model[] = [
   {
@@ -63,6 +65,19 @@ async function openSelector(
 beforeEach(() => {
   useAuthStore.setState({ isAuthenticated: true });
   useModelStore.setState({ modelByChat: {}, favoriteModelIds: [] });
+});
+
+afterEach(() => useLaunchGateStore.setState({ settled: true }));
+
+it('shows the loading pill, not an empty list, while the launch is held', () => {
+  useLaunchGateStore.setState({ settled: false });
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ModelSelector selectedModelId={current.model_id} onModelChange={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('No models')).toBeNull();
+  expect(container.getElementsByClassName(styles['status-pill'])).toHaveLength(1);
 });
 
 describe('ModelSelector legacy models', () => {

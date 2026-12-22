@@ -6,6 +6,7 @@ import { retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useModelMap } from '@/hooks/queries/useModelQueries';
 import { useAuthStore } from '@/store/authStore';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { CHAT_TOKEN_PREFIX, MODEL_TOKEN_PREFIX } from '@/utils/mentionParser';
 import { ProviderIcon } from '../icons/ProviderIcon';
@@ -50,7 +51,11 @@ function ModelChip({ token, className }: MentionChipProps) {
 
 function ChatChip({ token, className }: MentionChipProps) {
   const chatId = CHAT_ID_RE.exec(token.slice(CHAT_PREFIX.length))?.[0];
-  const { data: chat } = useChatQuery(chatId, { retry: retryTransientOnce });
+  const launchSettled = useLaunchSettled();
+  const { data: chat } = useChatQuery(chatId, {
+    enabled: !!chatId && launchSettled,
+    retry: retryTransientOnce,
+  });
   if (!chatId || !chat) return <span className={className}>{token}</span>;
   return (
     <>

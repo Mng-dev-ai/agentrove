@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { queryClient } from '@/lib/queryClient';
 import { logger } from '@/utils/logger';
 import { syncChatStatus } from '@/services/chatStatusSync';
 import { chatStorage } from '@/utils/storage';
@@ -24,6 +26,10 @@ interface UseStreamReconnectParams {
   replayStream: (messageId: string, afterSeq?: number) => Promise<string>;
 }
 
+function findLastAssistantMessage(messages: Message[]): Message | undefined {
+  return [...messages].reverse().find((message) => message.role === 'assistant');
+}
+
 // On chat entry: poll active task, resume SSE from the message's snapshot seq.
 export function useStreamReconnect({
   chatId,
@@ -45,6 +51,7 @@ export function useStreamReconnect({
   );
   const fetchedMessagesRef = useRef(fetchedMessages);
   fetchedMessagesRef.current = fetchedMessages;
+  const refetchedMessageIdRef = useRef<string | null>(null);
   const selectedModelIdRef = useRef(selectedModelId);
   selectedModelIdRef.current = selectedModelId;
 
@@ -62,24 +69,21 @@ export function useStreamReconnect({
         if (cancelled) return;
 
         if (!status?.has_active_task) {
-          pruneIfStillOrphan(chatId, false);
+          if (pruneIfStillOrphan(chatId, false) || !status) return;
+          // The turn ended after the page was read
+          const lastReply = findLastAssistantMessage(fetchedMessagesRef.current);
+          if (
+            lastReply?.stream_status === 'in_progress' &&
+            refetchedMessageIdRef.current !== lastReply.id
+          ) {
+            refetchedMessageIdRef.current = lastReply.id;
+            void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
+          }
           return;
         }
 
-        let targetMessageId = status.message_id;
-
-        if (!targetMessageId) {
-          const msgs = fetchedMessagesRef.current;
-          let lastAssistantMessage: Message | undefined;
-          for (let i = msgs.length - 1; i >= 0; i--) {
-            if (msgs[i].role === 'assistant') {
-              lastAssistantMessage = msgs[i];
-              break;
-            }
-          }
-          targetMessageId = lastAssistantMessage?.id;
-        }
-
+        const targetMessageId =
+          status.message_id || findLastAssistantMessage(fetchedMessagesRef.current)?.id;
         if (!targetMessageId) return;
 
         setStreamState('streaming');

@@ -3,9 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import { ServiceError } from '@/services/base/ServiceError';
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { workspaceService } from '@/services/workspaceService';
+import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useUIStore } from '@/store/uiStore';
 import { HomePage } from './HomePage';
 
@@ -22,6 +25,7 @@ function OpenedThread() {
 afterEach(() => {
   vi.restoreAllMocks();
   useUIStore.setState({ lastThread: null });
+  useLaunchGateStore.setState({ settled: true });
 });
 
 it.each([
@@ -52,4 +56,27 @@ it.each([
   expect(screen.getByText(`${path} {"restored":true}`)).toBeTruthy();
   expect(getChat).not.toHaveBeenCalled();
   expect(getChannel).not.toHaveBeenCalled();
+});
+
+it('shows no empty state when the recorded chat answers 404 while the launch is held', async () => {
+  useLaunchGateStore.setState({ settled: false });
+  useUIStore.setState({ lastThread: { kind: 'chat', id: 'recorded' } });
+  const client = new QueryClient();
+  await client.prefetchQuery({
+    queryKey: queryKeys.chat('recorded'),
+    queryFn: () => Promise.reject(new ServiceError('Chat not found', undefined, undefined, 404)),
+  });
+
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <HomePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+
+  expect(useUIStore.getState().lastThread).toBeNull();
+  expect(screen.queryByText('No threads yet')).toBeNull();
 });

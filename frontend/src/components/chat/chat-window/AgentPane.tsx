@@ -7,6 +7,7 @@ import { useChatData } from '@/hooks/useChatData';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
 import { useWorkspaceResourcesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
+import { useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { PaneSessionPanel } from '@/components/chat/session-panel/PaneSessionPanel';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -24,14 +25,17 @@ interface AgentPaneProps {
 // Own messages query + SSE via ChatSessionOrchestrator; demux by envelope.chatId for split panes.
 export const AgentPane = memo(function AgentPane({ chatId, agentTile }: AgentPaneProps) {
   const { currentChat, fetchedMessages, hasFetchedMessages, messagesQuery } = useChatData(chatId);
-  const { fileStructure } = useSandboxFiles(currentChat, chatId);
+  const isMobile = useIsMobile();
+  const launchSettled = useLaunchSettled();
+  const loadsPanelData = launchSettled && !isMobile;
+  const { fileStructure } = useSandboxFiles(currentChat, chatId, loadsPanelData);
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),
     currentChat?.workspace_id,
+    loadsPanelData,
   );
   // Personas come from the instance that owns the chat (local or cloud VPS).
-  const { data: settings } = useSettingsForChatQuery(chatId);
-  const isMobile = useIsMobile();
+  const { data: settings } = useSettingsForChatQuery(chatId, launchSettled);
   const closeButton = useMemo(
     () =>
       isMobile && (
