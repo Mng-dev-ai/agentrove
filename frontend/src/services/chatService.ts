@@ -3,6 +3,7 @@ import { ensureResponse, serviceCall, buildQueryString } from '@/services/base/B
 import { AuthEventSource } from '@/services/authEventSource';
 import { validateRequired, validateId } from '@/utils/validation';
 import { chatStorage } from '@/utils/storage';
+import { appendFiles } from '@/utils/videoUpload';
 import {
   assignChannelsToMachine,
   assignChatRecordsToMachine,
@@ -39,11 +40,7 @@ function buildChatFormData(request: ChatRequest): FormData {
   if (request.model_id) {
     formData.append('model_id', request.model_id);
   }
-  if (request.attached_files && request.attached_files.length > 0) {
-    request.attached_files.forEach((file) => {
-      formData.append('attached_files', file);
-    });
-  }
+  appendFiles(formData, request.attached_files ?? []);
   if (request.thinking_mode) {
     formData.append('thinking_mode', request.thinking_mode);
   }

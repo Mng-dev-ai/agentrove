@@ -14,9 +14,11 @@ const EXTENSION_MIME_TYPES: readonly (readonly [string, string])[] = [
 export const DEFAULT_UPLOAD_LIMITS: UploadLimits = {
   maxUploadSize: 5 * 1024 * 1024,
   allowedFileTypes: [...UPLOADED_IMAGE_MIME_TYPES, PDF_MIME_TYPE, XLSX_MIME_TYPE],
+  maxVideoSize: null,
 };
 
 const IMAGE_EXT_RE = /\.(jpg|jpeg|png|gif|bmp|webp|svg)$/i;
+const VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm)$/i;
 
 const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
   markdown: ['.md', '.markdown'],
@@ -28,7 +30,7 @@ const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
   pdf: ['.pdf'],
 };
 
-type UploadedFileType = 'image' | 'pdf' | 'xlsx' | 'audio';
+type UploadedFileType = 'image' | 'pdf' | 'xlsx' | 'audio' | 'video';
 
 const checkMimeType = (file: File, mimeType: string | string[], extension?: string): boolean => {
   const types = Array.isArray(mimeType) ? mimeType : [mimeType];
@@ -61,9 +63,14 @@ export const isUploadedXlsxFile = (file: File): boolean =>
 export const isUploadedAudioFile = (file: File): boolean =>
   checkMimeType(file, 'audio/mpeg', '.mp3');
 
+export const isUploadedVideoFile = (file: File): boolean => VIDEO_EXT_RE.test(file.name);
+
 export const uploadLimitsFromInstance = (instance: InstanceInfo): UploadLimits => ({
   maxUploadSize: instance.max_upload_size ?? DEFAULT_UPLOAD_LIMITS.maxUploadSize,
   allowedFileTypes: instance.allowed_file_types ?? DEFAULT_UPLOAD_LIMITS.allowedFileTypes,
+  maxVideoSize: instance.capabilities?.includes('video_attachments')
+    ? (instance.max_video_size ?? null)
+    : null,
 });
 
 export const resolveUploadMimeType = (
@@ -124,6 +131,10 @@ export const detectFileType = (filename: string, mimeType?: string): UploadedFil
 
   if (lowerMimeType === 'audio/mpeg' || lowerFilename.endsWith('.mp3')) {
     return 'audio';
+  }
+
+  if (VIDEO_EXT_RE.test(lowerFilename)) {
+    return 'video';
   }
 
   if (lowerMimeType === 'application/pdf' || lowerFilename.endsWith('.pdf')) {

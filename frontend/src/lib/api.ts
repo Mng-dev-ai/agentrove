@@ -375,6 +375,15 @@ class APIClient {
     return this.request<T>(endpoint, 'PUT', { data, signal });
   }
 
+  async putBlob<T>(endpoint: string, blob: Blob, signal?: AbortSignal) {
+    return this.request<T>(
+      endpoint,
+      'PUT',
+      { body: blob, signal },
+      { 'Content-Type': 'application/octet-stream' },
+    );
+  }
+
   async postForm<T>(endpoint: string, formData: FormData, signal?: AbortSignal) {
     return this.request<T>(endpoint, 'POST', { formData, signal });
   }

@@ -2,6 +2,7 @@ import { resolveChatClient } from '@/lib/api';
 import { ensureResponse, serviceCall } from '@/services/base/BaseService';
 import { DEFAULT_PERSONA, DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
 import { validateId, validateRequired } from '@/utils/validation';
+import { appendFiles } from '@/utils/videoUpload';
 import type { QueuedMessage, QueueAddResponse, QueueMessageOptions } from '@/types/queue.types';
 
 async function queueMessage(
@@ -45,11 +46,7 @@ async function queueMessage(
     }
     formData.append('selected_persona_name', selectedPersonaName);
 
-    if (files) {
-      files.forEach((file) => {
-        formData.append('attached_files', file);
-      });
-    }
+    appendFiles(formData, files ?? []);
 
     const response = await resolveChatClient(chatId).postForm<QueueAddResponse>(
       `/chat/chats/${chatId}/queue`,

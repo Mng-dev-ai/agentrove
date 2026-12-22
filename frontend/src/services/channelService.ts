@@ -2,6 +2,7 @@ import { getMachineClient, resolveChannelClient } from '@/lib/api';
 import { ensureResponse, serviceCall } from '@/services/base/BaseService';
 import { useChannelStore } from '@/store/channelStore';
 import { assignChannelsToMachine, channelMachineId } from '@/store/machineOrigin';
+import { appendFiles } from '@/utils/videoUpload';
 import type {
   Channel,
   ChannelCreateRequest,
@@ -157,7 +158,7 @@ async function getMemberTurn(channelId: string, memberId: string): Promise<Messa
 function messageForm(content: string, files: File[]): FormData {
   const formData = new FormData();
   formData.append('content', content);
-  files.forEach((file) => formData.append('attached_files', file));
+  appendFiles(formData, files);
   return formData;
 }
 
