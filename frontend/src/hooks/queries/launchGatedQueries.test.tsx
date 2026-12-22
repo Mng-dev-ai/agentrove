@@ -10,6 +10,7 @@ import { instanceService } from '@/services/instanceService';
 import { useAuthStore } from '@/store/authStore';
 import { useLaunchGateStore, useLaunchSettled } from '@/store/launchGateStore';
 import { useMachineStore } from '@/store/machineStore';
+import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { evictThread } from './chatListCache';
 import { infiniteChatsQueryKey, useInfiniteChatsQuery } from './useChatQueries';
@@ -39,10 +40,14 @@ afterEach(() => {
   useLaunchGateStore.setState({ settled: true });
 });
 
-it('requests the inboxes only once the launch settles', () => {
+it.each([
+  { sidebar: 'open', heldRequests: 2 },
+  { sidebar: 'closed', heldRequests: 0 },
+])('with the sidebar $sidebar, requests $heldRequests inboxes while held', (row) => {
+  useUIStore.setState({ sidebarOpen: row.sidebar === 'open' });
   const listInbox = vi.spyOn(inboxService, 'listInbox').mockReturnValue(new Promise(() => {}));
   renderHook(() => useInboxAcrossMachines(), { wrapper });
-  expect(listInbox).not.toHaveBeenCalled();
+  expect(listInbox).toHaveBeenCalledTimes(row.heldRequests);
 
   act(() => useLaunchGateStore.getState().release());
   expect(listInbox).toHaveBeenCalledTimes(2);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { getActiveStreams } = vi.hoisted(() => ({ getActiveStreams: vi.fn() }));
@@ -8,7 +8,9 @@ const { getActiveStreams } = vi.hoisted(() => ({ getActiveStreams: vi.fn() }));
 vi.mock('@/services/chatService', () => ({ chatService: { getActiveStreams } }));
 
 import { useLocalStreamRestoration } from './useLocalStreamRestoration';
+import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useStreamStore } from '@/store/streamStore';
+import { useUIStore } from '@/store/uiStore';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const restoredChatIds = () => useStreamStore.getState().activeStreamMetadata.map((s) => s.chatId);
@@ -36,6 +38,19 @@ describe('useLocalStreamRestoration', () => {
 
     await waitFor(() => expect(restoredChatIds()).toEqual(['c1', 'c2']));
     expect(useStreamStore.getState().activeStreamMetadata[0].messageId).toBe('m1');
+  });
+
+  it.each([
+    { sidebar: 'open', heldRequests: 1 },
+    { sidebar: 'closed', heldRequests: 0 },
+  ])('with the sidebar $sidebar, requests $heldRequests times while held', (row) => {
+    useUIStore.setState({ sidebarOpen: row.sidebar === 'open' });
+    useLaunchGateStore.setState({ settled: false });
+    renderHook(() => useLocalStreamRestoration({ enabled: true }));
+    expect(getActiveStreams).toHaveBeenCalledTimes(row.heldRequests);
+
+    act(() => useLaunchGateStore.getState().release());
+    expect(getActiveStreams).toHaveBeenCalledTimes(1);
   });
 
   it('restores at most once even across re-renders', async () => {

@@ -11,7 +11,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { createMutation } from '@/hooks/queries/createMutation';
 import { listLoadState, retryTransientOnce } from '@/hooks/queries/listLoad';
 import { useAuthStore } from '@/store/authStore';
-import { useLaunchSettled } from '@/store/launchGateStore';
+import { useSidebarDataEnabled } from '@/store/launchGateStore';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { mergeRecentSources } from '@/utils/mergeRecentSources';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -80,7 +80,7 @@ async function failedMachines(
 export const useInboxAcrossMachines = () => {
   const queryClient = useQueryClient();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const enabled = useLaunchSettled() && isAuthenticated;
+  const enabled = useSidebarDataEnabled() && isAuthenticated;
   const remoteIds = useOnlineRemoteMachineIds();
 
   const local = useInfiniteQuery({
