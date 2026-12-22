@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { AuthEventSource } from '@/services/authEventSource';
+import { AuthEventSource } from '@/services/authEventSource';
 import { subscribeChatEventsFeed } from './chatEventsFeed';
 
 vi.mock('@/utils/logger', () => ({ logger: { error: vi.fn() } }));
@@ -199,6 +199,54 @@ describe('subscribeChatEventsFeed', () => {
 
     expect(createSource).toHaveBeenCalledTimes(1);
     expect(onResync).not.toHaveBeenCalled();
+  });
+
+  it('reopens on return after 6 s hidden but not after 4 s', async () => {
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    sources[0].onopen?.();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    setVisibility('hidden');
+    await vi.advanceTimersByTimeAsync(4000);
+    setVisibility('visible');
+    expect(createSource).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await vi.advanceTimersByTimeAsync(6000);
+    wake();
+    expect(createSource).toHaveBeenCalledTimes(1);
+    setVisibility('visible');
+    setVisibility('visible');
+    expect(createSource).toHaveBeenCalledTimes(2);
+    expect(sources[0].closed).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(0);
+    sources[1].onopen?.();
+    setVisibility('visible');
+    expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens one connection when it returns during the reconnect delay', async () => {
+    const openStream = vi
+      .fn<(endpoint: string, signal: AbortSignal) => Promise<Response>>()
+      .mockResolvedValue(
+        new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } }),
+      )
+      .mockRejectedValueOnce(new Error('connection reset'));
+    createSource.mockImplementation(async () => new AuthEventSource({ openStream }, '/events'));
+    setVisibility('hidden');
+    await vi.advanceTimersByTimeAsync(6000);
+    subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openStream).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(openStream).toHaveBeenCalledTimes(2);
   });
 
   it('replaces a stalled feed once on becoming visible and ignores the old source', async () => {

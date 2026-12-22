@@ -28,14 +28,17 @@ export function useRemoteMachineSync(machineId: string): void {
     const resyncOnOpen = syncedMachineIds.has(machineId);
     syncedMachineIds.add(machineId);
 
-    getOwnedStreams(machineId)
-      .then((active) => {
-        if (cancelled) return;
-        registerActiveStreams(active);
-      })
-      .catch((error) => {
-        logger.error('Machine stream restoration failed', 'useRemoteMachineSync', error);
-      });
+    // A restart's resync on open reads the active streams itself.
+    if (!resyncOnOpen) {
+      getOwnedStreams(machineId)
+        .then((active) => {
+          if (cancelled) return;
+          registerActiveStreams(active);
+        })
+        .catch((error) => {
+          logger.error('Machine stream restoration failed', 'useRemoteMachineSync', error);
+        });
+    }
 
     const unsubscribe = subscribeChatEvents(queryClient, {
       machineId,

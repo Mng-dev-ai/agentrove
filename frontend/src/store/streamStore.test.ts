@@ -83,8 +83,8 @@ describe('removeStream', () => {
   });
 
   it('drops chat metadata when the only remaining sibling stream is inactive', () => {
-    state().addStream(makeStream('s1', 'c1', 'm1'));
     state().addStream(makeStream('s2', 'c1', 'm2', false));
+    state().addStream(makeStream('s1', 'c1', 'm1'));
     state().removeStream('s1');
     expect(state().activeStreamMetadata).toEqual([]);
   });

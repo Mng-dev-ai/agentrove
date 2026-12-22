@@ -4,6 +4,7 @@ import { syncChatStatus } from '@/services/chatStatusSync';
 import { useStreamStore } from '@/store/streamStore';
 import { chatStorage } from '@/utils/storage';
 import { logger } from '@/utils/logger';
+import { subscribePageWake } from '@/utils/pageWake';
 
 type StreamApiClient = ReturnType<typeof resolveChatClient>;
 
@@ -39,12 +40,13 @@ class StreamConnectionManager {
   private handlers: StreamConnectionHandlers | null = null;
   private retainCounts = new Map<StreamApiClient, number>();
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  // Kept until a resume runs: the page may hide again before the timer fires.
+  private reopenOnResume = false;
 
   configure(handlers: StreamConnectionHandlers): void {
     this.handlers = handlers;
     useStreamStore.subscribe(() => this.reconcile());
-    document.addEventListener('visibilitychange', this.resume);
-    window.addEventListener('online', this.resume);
+    subscribePageWake(this.resume);
     window.addEventListener('offline', this.pause);
   }
 
@@ -59,13 +61,24 @@ class StreamConnectionManager {
     }
   };
 
-  private resume = (): void => {
-    if (document.visibilityState !== 'visible' || !navigator.onLine || this.resumeTimer) return;
+  private resume = (hiddenLong: boolean): void => {
+    this.reopenOnResume ||= hiddenLong;
+    if (this.resumeTimer) return;
+    // A retry due before the resume would open a feed that the resume then replaces.
+    for (const connection of this.connections.values()) {
+      if (connection.retryTimer) {
+        clearTimeout(connection.retryTimer);
+        connection.retryTimer = null;
+      }
+    }
     this.resumeTimer = setTimeout(() => {
       this.resumeTimer = null;
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      const reopenLive = this.reopenOnResume;
+      this.reopenOnResume = false;
       for (const [client, connection] of this.connections) {
         if (
+          !reopenLive &&
           connection.source &&
           connection.source.readyState !== AuthEventSource.CLOSED &&
           !connection.source.stalled

@@ -4,6 +4,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
 import { useChannelStore } from '@/store/channelStore';
 import { useChannelTurnStore } from '@/store/channelTurnStore';
+import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
 import type { ChannelEnvelope, ChannelMember } from '@/types/channel.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -18,6 +19,7 @@ interface Handlers {
 const h = vi.hoisted(() => ({
   onOpen: vi.fn<Handlers['onOpen']>(),
   onEnvelopeData: vi.fn<Handlers['onEnvelopeData']>(),
+  checkChatStatus: vi.fn(),
 }));
 
 vi.mock('@/services/streamConnection', () => ({
@@ -29,6 +31,8 @@ vi.mock('@/services/streamConnection', () => ({
     requestReplay: vi.fn(),
   },
 }));
+
+vi.mock('@/services/chatService', () => ({ chatService: { checkChatStatus: h.checkChatStatus } }));
 
 await import('./streamService');
 
@@ -123,5 +127,60 @@ describe('streamService channel lists on open', () => {
     h.onOpen({ afterGap: row.afterGap });
 
     expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(row.refreshed);
+  });
+});
+
+describe('streamService end of an older turn', () => {
+  const approval = (id: string, seq: number) => ({
+    request_id: id,
+    tool_name: 'Bash',
+    tool_input: {},
+    options: [],
+    seq,
+  });
+
+  beforeEach(() => {
+    useStreamStore.setState({
+      activeStreams: new Map(),
+      activeStreamMetadata: [],
+      completedChatIds: new Set(),
+    });
+    usePermissionStore.setState({ pendingRequests: new Map() });
+    localStorage.clear();
+  });
+
+  it.each([
+    { kind: 'complete', payload: { status: 'completed' } },
+    { kind: 'error', payload: { error: 'failed' } },
+  ])('restores the newer turn after a replayed $kind', async ({ kind, payload }) => {
+    const chatId = `chat-${kind}`;
+    const store = useStreamStore.getState();
+    store.addStream({ id: 's', chatId, messageId: 'a', startTime: 0, isActive: true });
+    store.addStreamMetadata({ chatId, messageId: 'b', startTime: 0 });
+    usePermissionStore.setState({
+      pendingRequests: new Map([[chatId, [approval('ra', 1), approval('rb', 5)]]]),
+    });
+    h.checkChatStatus.mockResolvedValue({
+      has_active_task: true,
+      pending_permissions: [approval('rb', 5)],
+    });
+
+    deliver({
+      chatId,
+      messageId: 'a',
+      streamId: 's1',
+      seq: 4,
+      kind,
+      payload,
+    } as StreamEnvelope);
+    await vi.waitFor(() =>
+      expect(usePermissionStore.getState().pendingRequests.get(chatId)).toEqual([
+        approval('rb', 5),
+      ]),
+    );
+
+    const { activeStreamMetadata, completedChatIds } = useStreamStore.getState();
+    expect(activeStreamMetadata.map((meta) => meta.messageId)).toEqual(['b']);
+    expect(completedChatIds.size).toBe(0);
   });
 });
