@@ -1,23 +1,30 @@
+import json
+from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import tests.bootstrap
 from app.catalog import MODELS
-from app.models.db_models.chat import Message, MessageAttachment
+from app.db.session import SessionLocal
+from app.models.db_models.channel import Channel
+from app.models.db_models.chat import Chat, Message, MessageAttachment
 from app.models.db_models.enums import AttachmentType, MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.services import storage as storage_module
+from app.services.message import MessageService
 from app.services.sandbox_providers.base import SandboxProvider
 
 from tests.conftest import LoginClient, UserFactory
 from tests.helpers import (
     FakeProviderFactory,
     FakeSandboxProvider,
+    PublishedEvents,
     create_authenticated_workspace,
     create_chat_row,
 )
@@ -526,3 +533,312 @@ async def test_untyped_document_is_stored_only_under_the_type_preflight_assigns(
     assert as_sent_by_browser.status_code == 400
     assert as_sent_by_browser.json()["detail"].startswith("Invalid file type")
     assert as_sent_after_preflight.status_code == 201
+
+
+async def create_message_row(
+    db_session: AsyncSession,
+    chat: Chat,
+    *,
+    role: MessageRole = MessageRole.ASSISTANT,
+    stream_status: MessageStreamStatus = MessageStreamStatus.COMPLETED,
+    deleted_at: datetime | None = None,
+) -> Message:
+    message = Message(
+        chat_id=chat.id,
+        content_text="Reply",
+        content_render={"events": [{"type": "assistant_text", "text": "Reply"}]},
+        role=role,
+        stream_status=stream_status,
+        deleted_at=deleted_at,
+    )
+    db_session.add(message)
+    await db_session.commit()
+    return message
+
+
+async def create_member_chat(
+    db_session: AsyncSession, user: User, workspace: Workspace
+) -> Chat:
+    channel = Channel(user_id=user.id, workspace_id=workspace.id, name="Channel")
+    db_session.add(channel)
+    await db_session.flush()
+    chat = Chat(
+        title="Member",
+        user_id=user.id,
+        workspace_id=workspace.id,
+        channel_id=channel.id,
+    )
+    db_session.add(chat)
+    await db_session.commit()
+    return chat
+
+
+async def put_attachment(
+    client: AsyncClient,
+    headers: dict[str, str],
+    message_id: UUID,
+    attachment_id: UUID,
+    *,
+    filename: str = "reply.mp3",
+    content: bytes = b"ID3 spoken reply",
+) -> Response:
+    return await client.put(
+        f"/api/v1/chat/messages/{message_id}/attachments/{attachment_id}",
+        files={"file": (filename, content, "audio/mpeg")},
+        headers=headers,
+    )
+
+
+def stored_audio(user: User) -> list[Path]:
+    return list(storage_path("temp", str(user.id), "audio").glob("*"))
+
+
+async def attachment_rows() -> list[MessageAttachment]:
+    async with SessionLocal() as db:
+        return list((await db.scalars(select(MessageAttachment))).all())
+
+
+async def test_put_attachment_is_idempotent_and_announced_once(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    published: PublishedEvents,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(db_session, chat)
+    attachment_id = uuid4()
+
+    created = await put_attachment(client, headers, message.id, attachment_id)
+    repeated = await put_attachment(
+        client, headers, message.id, attachment_id, content=b"ID3 other body"
+    )
+    preview = await client.get(created.json()["file_url"], headers=headers)
+
+    assert created.status_code == 201
+    assert repeated.status_code == 200
+    assert repeated.json() == created.json()
+    assert created.json()["id"] == str(attachment_id)
+    assert created.json()["message_id"] == str(message.id)
+    assert created.json()["file_type"] == "audio"
+    assert [row.id for row in await attachment_rows()] == [attachment_id]
+    assert len(stored_audio(user)) == 1
+    assert [json.loads(raw) for raw in published.raw] == [
+        {
+            "kind": "message_attachment_added",
+            "chat_id": str(chat.id),
+            "message_id": str(message.id),
+            "attachment": created.json(),
+        }
+    ]
+    assert sandbox_provider.writes == []
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "audio/mpeg"
+    assert preview.content == b"ID3 spoken reply"
+
+
+async def test_put_attachment_losing_an_insert_race_returns_the_winner(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(db_session, chat)
+    attachment_id = uuid4()
+    winner = await put_attachment(client, headers, message.id, attachment_id)
+    winner_files = stored_audio(user)
+    find_attachment = MessageService.find_attachment
+    lookups: list[UUID] = []
+
+    async def miss_first(
+        self: MessageService, wanted_id: UUID
+    ) -> MessageAttachment | None:
+        lookups.append(wanted_id)
+        return None if len(lookups) == 1 else await find_attachment(self, wanted_id)
+
+    monkeypatch.setattr(MessageService, "find_attachment", miss_first)
+
+    loser = await put_attachment(client, headers, message.id, attachment_id)
+
+    assert len(lookups) == 2
+    assert loser.status_code == 200
+    assert loser.json() == winner.json()
+    assert stored_audio(user) == winner_files
+
+
+async def test_put_attachment_keeps_the_file_when_a_step_after_the_commit_fails(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(db_session, chat)
+    attachment_id = uuid4()
+
+    async def fail_refresh(self: AsyncSession, instance: object) -> None:
+        raise RuntimeError("refresh failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "refresh", fail_refresh)
+        with pytest.raises(RuntimeError, match="refresh failed"):
+            await put_attachment(client, headers, message.id, attachment_id)
+
+    [row] = await attachment_rows()
+    [stored] = stored_audio(user)
+    retried = await put_attachment(client, headers, message.id, attachment_id)
+
+    assert row.id == attachment_id
+    assert storage_path(row.file_path) == stored
+    assert retried.status_code == 200
+    assert stored_audio(user) == [stored]
+
+
+@pytest.mark.parametrize(
+    "target", ["other_user", "deleted_message", "deleted_chat", "channel_member"]
+)
+async def test_put_attachment_hides_messages_the_user_cannot_open(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    target: str,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    now = datetime.now(timezone.utc)
+    if target == "other_user":
+        _, owner, owner_workspace = await create_authenticated_workspace(
+            db_session,
+            create_user,
+            login,
+            email="put-owner@example.com",
+            username="putowner",
+        )
+        chat = await create_chat_row(db_session, owner, owner_workspace)
+    elif target == "channel_member":
+        chat = await create_member_chat(db_session, user, workspace)
+    else:
+        chat = await create_chat_row(db_session, user, workspace)
+    if target == "deleted_chat":
+        chat.deleted_at = now
+    message = await create_message_row(
+        db_session, chat, deleted_at=now if target == "deleted_message" else None
+    )
+
+    response = await put_attachment(client, headers, message.id, uuid4())
+
+    assert response.status_code == 404
+    assert await attachment_rows() == []
+    assert stored_audio(user) == []
+
+
+@pytest.mark.parametrize(
+    ("role", "stream_status"),
+    [
+        (MessageRole.USER, MessageStreamStatus.COMPLETED),
+        (MessageRole.ASSISTANT, MessageStreamStatus.IN_PROGRESS),
+        (MessageRole.ASSISTANT, MessageStreamStatus.FAILED),
+        (MessageRole.ASSISTANT, MessageStreamStatus.INTERRUPTED),
+    ],
+)
+async def test_put_attachment_requires_a_completed_assistant_message(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    role: MessageRole,
+    stream_status: MessageStreamStatus,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(
+        db_session, chat, role=role, stream_status=stream_status
+    )
+
+    response = await put_attachment(client, headers, message.id, uuid4())
+
+    assert response.status_code == 409
+    assert await attachment_rows() == []
+    assert stored_audio(user) == []
+
+
+@pytest.mark.parametrize("in_member_chat", [False, True])
+async def test_put_attachment_rejects_an_id_used_on_another_message(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    in_member_chat: bool,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(db_session, chat)
+    other_chat = (
+        await create_member_chat(db_session, user, workspace)
+        if in_member_chat
+        else chat
+    )
+    other_message = await create_message_row(db_session, other_chat)
+    taken = MessageAttachment(
+        message_id=other_message.id,
+        file_url="/api/v1/attachments/taken/preview",
+        file_path="temp/taken.mp3",
+        file_type=AttachmentType.AUDIO,
+        filename="taken.mp3",
+    )
+    db_session.add(taken)
+    await db_session.commit()
+
+    response = await put_attachment(client, headers, message.id, taken.id)
+
+    assert response.status_code == 409
+    assert stored_audio(user) == []
+    assert [row.message_id for row in await attachment_rows()] == [other_message.id]
+
+
+@pytest.mark.parametrize("filename", ["voice", ".mp3"])
+async def test_put_attachment_requires_the_extension_of_its_type(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    sandbox_provider: FakeSandboxProvider,
+    filename: str,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    message = await create_message_row(db_session, chat)
+
+    response = await put_attachment(
+        client, headers, message.id, uuid4(), filename=filename
+    )
+
+    assert response.status_code == 400
+    assert await attachment_rows() == []
+    assert stored_audio(user) == []

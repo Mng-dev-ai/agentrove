@@ -50,7 +50,7 @@ class StreamActionDict(TypedDict):
 
 class MessageAttachmentDict(TypedDict):
     file_url: str
-    file_path: str | None
+    file_path: str
     file_type: str
     filename: str | None
 

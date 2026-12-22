@@ -152,7 +152,13 @@ export type ChatEvent =
   | { kind: 'slash_commands_updated'; workspace_id: string; agent_kind: AgentKind }
   | { kind: 'pane_requested'; chat_id: string; channel_id: string | null; view: 'browser' }
   | { kind: 'chat_archived'; chat_id: string }
-  | { kind: 'chat_unarchived'; chat_id: string };
+  | { kind: 'chat_unarchived'; chat_id: string }
+  | {
+      kind: 'message_attachment_added';
+      chat_id: string;
+      message_id: string;
+      attachment: MessageAttachment;
+    };
 
 export interface ChatRequest {
   prompt: string;

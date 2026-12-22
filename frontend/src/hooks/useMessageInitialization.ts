@@ -85,6 +85,21 @@ function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {
   return changed ? settled : local;
 }
 
+function addFetchedAttachments(local: Message[], fetched: Message[]): Message[] {
+  const fetchedById = new Map(fetched.map((message) => [message.id, message]));
+  let changed = false;
+  const merged = local.map((message) => {
+    const update = fetchedById.get(message.id);
+    if (message.role !== 'assistant' || !update) return message;
+    const localIds = new Set(message.attachments.map(({ id }) => id));
+    if (update.attachments.every(({ id }) => localIds.has(id))) return message;
+    changed = true;
+    const missing = normalizeMessage(update).attachments.filter(({ id }) => !localIds.has(id));
+    return { ...message, attachments: [...message.attachments, ...missing] };
+  });
+  return changed ? merged : local;
+}
+
 // Normalize fetched messages into local state; inject synthetic user msg for route initial prompts.
 export function useMessageInitialization({
   fetchedMessages,
@@ -103,16 +118,27 @@ export function useMessageInitialization({
   const lastMergedKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!fetchedMessages || !chatId || wasAborted) return;
+    if (!fetchedMessages || !chatId) return;
+
+    if (wasAborted) {
+      setMessages((prev) => addFetchedAttachments(prev, fetchedMessages));
+      return;
+    }
 
     if (isLoading || (isStreaming && initializedChatRef.current === chatId)) {
       const fetchedKey = `${chatId}:${fetchedMessages
-        .map((message) => `${message.id}:${message.stream_status}`)
+        .map(
+          ({ id, stream_status, attachments }) =>
+            `${id}:${stream_status}:${attachments.map((attachment) => attachment.id).join('|')}`,
+        )
         .join(',')}`;
       if (lastMergedKeyRef.current === fetchedKey) return;
       lastMergedKeyRef.current = fetchedKey;
       setMessages((prev) => {
-        const settled = settleFinishedTurns(prev, fetchedMessages);
+        const settled = addFetchedAttachments(
+          settleFinishedTurns(prev, fetchedMessages),
+          fetchedMessages,
+        );
         const existingIds = new Set(prev.map((message) => message.id));
         if (fetchedMessages.every((message) => existingIds.has(message.id))) return settled;
         const incoming = fetchedMessages.map((message) =>
