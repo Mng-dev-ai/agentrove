@@ -562,6 +562,7 @@ async def get_chat_messages(
     pagination: CursorPaginationParams = Depends(),
     # Opt-in: only clients that fetch /render on demand can handle omitted results.
     omit_tool_results: bool = False,
+    omit_live_tool_results: bool = False,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> CursorPaginatedResponse[MessageSchema]:
@@ -571,6 +572,7 @@ async def get_chat_messages(
         pagination.cursor,
         pagination.limit,
         omit_tool_results=omit_tool_results,
+        omit_live_tool_results=omit_live_tool_results,
     )
 
 
