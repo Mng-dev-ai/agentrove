@@ -33,11 +33,11 @@ export const useLaunchGateStore = create<LaunchGateState>((set, get) => ({
     (useUIStore.getState().sidebarOpen && (isMobileViewport() || isMobileApp())),
   release: () => {
     if (get().settled) return;
-    // Lists enabled after mount refetch only when stale, whatever their refetchOnMount; an open
-    // sidebar's lists are active and already fetched
+    // Lists enabled after mount refetch only when stale, whatever their refetchOnMount. Only
+    // `promise` tells a list fetched since launch from a restored snapshot or a cache patch
     void queryClient.invalidateQueries({
       queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID),
-      type: 'inactive',
+      predicate: ({ promise }) => !promise,
       refetchType: 'none',
     });
     set({ settled: true });

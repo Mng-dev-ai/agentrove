@@ -7,16 +7,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat } from '@/types/chat.types';
+import type { TileId } from '@/types/ui.types';
 import { ChatPage } from './ChatPage';
 
 const chatData = vi.hoisted(() => ({ currentChat: undefined as Chat | undefined }));
-const viewport = vi.hoisted(() => ({ isMobile: false }));
+const viewport = vi.hoisted(() => ({ isMobile: false, isMobileApp: false }));
 const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn(), workspaces: vi.fn() }));
 
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/layout/Layout/layoutState', () => ({ useLayoutSidebar: () => {} }));
 vi.mock('@/hooks/useCommandMenu', () => ({ useCommandMenu: () => {} }));
 vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => viewport.isMobile }));
+vi.mock('@/utils/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/platform')>()),
+  isMobileApp: () => viewport.isMobileApp,
+}));
 vi.mock('@/hooks/useChatData', () => ({
   useChatData: () => ({
     currentChat: chatData.currentChat,
@@ -58,8 +63,20 @@ vi.mock('@/components/chat/chat-window/ChatSessionOrchestrator', () => ({
 vi.mock('@/components/chat/chat-window/Chat', () => ({ Chat: () => null }));
 vi.mock('@/components/chat/session-panel/SessionPanel', () => ({ SessionPanel: () => null }));
 vi.mock('@/components/layout/WorkspaceSurface/WorkspaceSurface', () => ({
-  WorkspaceSurface: () => null,
-  WorkspaceTile: () => null,
+  WorkspaceSurface: ({
+    renderView,
+  }: {
+    renderView: (tile: TileId, visible: boolean) => ReactNode;
+  }) => (
+    <>
+      {renderView('agent:split-1', false)}
+      {renderView('agent:split-2', false)}
+    </>
+  ),
+  WorkspaceTile: ({ agent }: { agent: ReactNode }) => agent,
+}));
+vi.mock('@/components/chat/chat-window/AgentPane', () => ({
+  AgentPane: ({ chatId }: { chatId: string }) => <p>pane {chatId}</p>,
 }));
 
 let navigate: NavigateFunction = () => {};
@@ -230,6 +247,7 @@ describe('ChatPage opening an archived chat', () => {
 describe('ChatPage launch data', () => {
   afterEach(() => {
     viewport.isMobile = false;
+    viewport.isMobileApp = false;
     useLaunchGateStore.setState({ settled: true });
     useUIStore.setState({ subThreadDialogOpen: false });
     useUIStore.getState().resetWorkspace();
@@ -265,5 +283,36 @@ describe('ChatPage launch data', () => {
 
     expect(fetches.resources).toHaveBeenLastCalledWith(true);
     expect(fetches.files).toHaveBeenLastCalledWith(false);
+  });
+
+  it('fetches slash commands in the iOS app at desktop width on release, not for the dialog', () => {
+    viewport.isMobileApp = true;
+    useLaunchGateStore.setState({ settled: false });
+    renderPage();
+    act(() => useUIStore.getState().setSubThreadDialogOpen(true));
+    expect(fetches.resources).toHaveBeenLastCalledWith(false);
+
+    act(() => useLaunchGateStore.getState().release());
+    expect(fetches.resources).toHaveBeenLastCalledWith(true);
+  });
+
+  it.each([
+    { panels: 'both panels open', panelChatIds: ['hosted', 'off-screen'], heldPanes: ['hosted'] },
+    { panels: 'no panel open', panelChatIds: [], heldPanes: [] },
+  ])('with $panels, mounts hidden split panes $heldPanes while held', (row) => {
+    useLaunchGateStore.setState({ settled: false });
+    useUIStore.setState({
+      currentWorkspaceChatId: 'recorded',
+      splitChatIds: ['hosted', 'off-screen'],
+      splitSessionPanelChatIds: row.panelChatIds,
+      openTabs: ['agent:primary', 'agent:split-1', 'editor:split-1', 'agent:split-2'],
+      visibleLayout: [['agent:primary', 'editor:split-1']],
+    });
+    renderPage();
+    const mountedPanes = () => screen.queryAllByText(/^pane/).map((pane) => pane.textContent);
+    expect(mountedPanes()).toEqual(row.heldPanes.map((id) => `pane ${id}`));
+
+    act(() => useLaunchGateStore.getState().release());
+    expect(mountedPanes()).toEqual(['pane hosted', 'pane off-screen']);
   });
 });

@@ -8,13 +8,14 @@ import { useChatStore } from '@/store/chatStore';
 import { useCommandMenu } from '@/hooks/useCommandMenu';
 import { useActiveViews } from '@/hooks/useActiveViews';
 import type { TileId, ViewType } from '@/types/ui.types';
-import { agentTileFor, splitSlotOfTile, tileChatId } from '@/utils/tileHelpers';
+import { agentTileFor, panelHostTile, splitSlotOfTile, tileChatId } from '@/utils/tileHelpers';
 import { Chat as ChatComponent } from '@/components/chat/chat-window/Chat';
 import { ChatSessionOrchestrator } from '@/components/chat/chat-window/ChatSessionOrchestrator';
 import { AgentPane } from '@/components/chat/chat-window/AgentPane';
 import { useChatData } from '@/hooks/useChatData';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useLoadsPanelDataAtLaunch } from '@/hooks/useLoadsPanelDataAtLaunch';
+import { useOpenSessionPanelTiles } from '@/hooks/useSessionPanelOpen';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChatQuery, markChatViewed } from '@/hooks/queries/useChatQueries';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
@@ -43,7 +44,9 @@ export function ChatPage() {
   const splitChatIds = useUIStore((s) => s.splitChatIds);
   const isMobile = useIsMobile();
   const launchSettled = useLaunchSettled();
-  const loadsPanelData = useLoadsPanelDataAtLaunch() && launchSettled;
+  const loadsPanelDataAtLaunch = useLoadsPanelDataAtLaunch();
+  const visibleLayout = useUIStore((s) => s.visibleLayout);
+  const openPanelTiles = useOpenSessionPanelTiles();
   const isWorkspaceLoaded = useUIStore((s) => s.currentWorkspaceChatId === chatId);
 
   const { currentChat, chatError, fetchedMessages, hasFetchedMessages, messagesQuery } =
@@ -164,7 +167,7 @@ export function ChatPage() {
   const { fileStructure, refetchFilesMetadata } = useSandboxFiles(
     currentChat,
     chatId,
-    loadsPanelData,
+    loadsPanelDataAtLaunch && launchSettled,
   );
 
   const worktreeCwd = currentChat?.worktree_cwd ?? undefined;
@@ -199,7 +202,7 @@ export function ChatPage() {
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),
     currentChat?.workspace_id,
-    loadsPanelData || subThreadDialogOpen,
+    loadsPanelDataAtLaunch ? launchSettled : subThreadDialogOpen,
   );
 
   useEffect(() => {
@@ -245,6 +248,10 @@ export function ChatPage() {
     (tileId: TileId, isVisible: boolean): ReactNode => {
       const slot = splitSlotOfTile(tileId);
       const paneChatId = tileChatId(tileId, splitChatIds, chatId);
+      const agentTile = agentTileFor(tileId);
+      // The pane renders its session panel, which another of its tiles can host while it is hidden
+      const hostsPanel =
+        openPanelTiles.includes(agentTile) && !!panelHostTile(visibleLayout, agentTile);
       const paneChat = slot
         ? [splitQuery1.data, splitQuery2.data, splitQuery3.data][slot - 1]
         : currentChat;
@@ -265,8 +272,8 @@ export function ChatPage() {
               </>
             ) : (
               paneChatId &&
-              (launchSettled || isVisible) && (
-                <AgentPane key={paneChatId} chatId={paneChatId} agentTile={agentTileFor(tileId)} />
+              (launchSettled || isVisible || hostsPanel) && (
+                <AgentPane key={paneChatId} chatId={paneChatId} agentTile={agentTile} />
               )
             )
           }
@@ -278,6 +285,8 @@ export function ChatPage() {
       currentChat,
       splitChatIds,
       launchSettled,
+      visibleLayout,
+      openPanelTiles,
       splitQuery1.data,
       splitQuery2.data,
       splitQuery3.data,
