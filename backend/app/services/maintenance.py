@@ -18,6 +18,7 @@ from app.services.session_registry import (
 from app.services.push import SEND_INTERVAL_SECONDS, PushService
 from app.services.refresh_token import RefreshTokenService
 from app.services.user import UserService
+from app.services.video_upload import VideoUploadService
 
 settings = get_settings()
 
@@ -47,6 +48,7 @@ class MaintenanceService:
     async def start(self) -> None:
         self._tasks = [
             asyncio.create_task(self._run_job_loop(self._refresh_tokens_job())),
+            asyncio.create_task(self._run_job_loop(self._stale_uploads_job())),
             asyncio.create_task(self._run_job_loop(self._idle_session_cleanup_job())),
             asyncio.create_task(self._run_job_loop(self._automation_dispatch_job())),
             asyncio.create_task(self._run_job_loop(self._push_send_job())),
@@ -67,6 +69,14 @@ class MaintenanceService:
             name="refresh_token_cleanup",
             interval_seconds=86400.0,
             run=RefreshTokenService.cleanup_expired_tokens_job,
+        )
+
+    @staticmethod
+    def _stale_uploads_job() -> MaintenanceJob:
+        return MaintenanceJob(
+            name="stale_upload_cleanup",
+            interval_seconds=86400.0,
+            run=VideoUploadService.delete_stale_uploads,
         )
 
     def _automation_dispatch_job(self) -> MaintenanceJob:
