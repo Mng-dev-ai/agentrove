@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
-import { useEffect, useLayoutEffect, useState, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazyNamed } from '@/utils/lazyNamed';
@@ -260,6 +260,14 @@ export default function App() {
   const [shellReady, setShellReady] = useState(!isTauri());
   const [desktopError, setDesktopError] = useState<string | null>(null);
   const [authHydrated, setAuthHydrated] = useState(false);
+  const accountChanged = useSyncExternalStore(authStorage.subscribe, authStorage.hasAccountChanged);
+
+  // Stores, queues and in-flight requests still belong to the previous account; only a new page
+  // drops them all.
+  useEffect(() => {
+    if (!accountChanged) return;
+    void authStorage.whenPersisted().then(() => window.location.replace('/'));
+  }, [accountChanged]);
 
   useGlobalStream({ enabled: authHydrated && shellReady });
 
@@ -405,7 +413,7 @@ export default function App() {
     );
   }
 
-  if (!shellReady || !authHydrated) {
+  if (!shellReady || !authHydrated || accountChanged) {
     return <LoadingScreen />;
   }
 

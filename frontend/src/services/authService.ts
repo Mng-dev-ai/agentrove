@@ -118,6 +118,7 @@ async function logout(clearLocalState: () => void): Promise<void> {
   }
   try {
     clearLocalState();
+    authStorage.releaseAccount();
   } catch (error) {
     logger.error('Local state was not fully cleared', 'authService.logout', error);
   }

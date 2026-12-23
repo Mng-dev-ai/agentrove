@@ -1,3 +1,4 @@
+import { jwtSubject } from '@/utils/jwt';
 import { logger } from '@/utils/logger';
 import { isTauri } from '@tauri-apps/api/core';
 
@@ -102,6 +103,19 @@ let cachedToken: string | null = null;
 let cachedRefreshToken: string | null = null;
 let tokenCacheInitialized = false;
 
+// The account whose data this page holds in memory. It outlives the token when another tab
+// signs out or the session expires; only releaseAccount, after a full clear, ends it.
+let pageAccountId: string | null = null;
+const tokenListeners = new Set<() => void>();
+
+function cacheToken(token: string | null): void {
+  cachedToken = token;
+  pageAccountId ??= token && jwtSubject(token);
+  tokenListeners.forEach((listener) => listener());
+}
+
+let hydration: Promise<void> | null = null;
+
 let lastDesktopWrite: Promise<boolean> = Promise.resolve(true);
 
 async function writeDesktopAuthState(): Promise<boolean> {
@@ -142,44 +156,47 @@ async function persistDesktopAuthState(): Promise<void> {
 
 function initTokenCacheFromLocalStorage(): void {
   if (tokenCacheInitialized) return;
-  cachedToken = safeGetItem(AUTH_TOKEN_KEY);
+  tokenCacheInitialized = true;
   cachedRefreshToken = safeGetItem(REFRESH_TOKEN_KEY);
+  cacheToken(safeGetItem(AUTH_TOKEN_KEY));
+}
+
+async function hydrateTokenCache(): Promise<void> {
+  if (tokenCacheInitialized) {
+    return;
+  }
+
+  if (!isTauri()) {
+    initTokenCacheFromLocalStorage();
+    return;
+  }
+
+  if (safeGetItem(AUTH_REMOVAL_PENDING_KEY)) {
+    await authStorage.clearAuth();
+    return;
+  }
+
+  const store = await getDesktopAuthStore();
+  if (store) {
+    try {
+      const persistedToken = await store.get<string>(AUTH_TOKEN_KEY);
+      const persistedRefreshToken = await store.get<string>(REFRESH_TOKEN_KEY);
+
+      cachedRefreshToken = persistedRefreshToken ?? null;
+      cacheToken(persistedToken ?? null);
+    } catch (error) {
+      logger.error('Desktop auth store read failed', 'storage.authStorage.hydrate', error);
+    }
+  }
+
   tokenCacheInitialized = true;
 }
 
 // Tauri secure store on desktop, localStorage in browser. In-memory cache for
 // sync getToken() on the API hot path; writes go to the backing store async.
 export const authStorage = {
-  hydrate: async (): Promise<void> => {
-    if (tokenCacheInitialized) {
-      return;
-    }
-
-    if (!isTauri()) {
-      initTokenCacheFromLocalStorage();
-      return;
-    }
-
-    if (safeGetItem(AUTH_REMOVAL_PENDING_KEY)) {
-      await authStorage.clearAuth();
-      return;
-    }
-
-    const store = await getDesktopAuthStore();
-    if (store) {
-      try {
-        const persistedToken = await store.get<string>(AUTH_TOKEN_KEY);
-        const persistedRefreshToken = await store.get<string>(REFRESH_TOKEN_KEY);
-
-        cachedToken = persistedToken ?? null;
-        cachedRefreshToken = persistedRefreshToken ?? null;
-      } catch (error) {
-        logger.error('Desktop auth store read failed', 'storage.authStorage.hydrate', error);
-      }
-    }
-
-    tokenCacheInitialized = true;
-  },
+  // Shared by the app and the query-cache restore, so both see one store read.
+  hydrate: (): Promise<void> => (hydration ??= hydrateTokenCache()),
   getToken: (): string | null => {
     if (!tokenCacheInitialized && !isTauri()) {
       initTokenCacheFromLocalStorage();
@@ -192,6 +209,20 @@ export const authStorage = {
     }
     return cachedRefreshToken;
   },
+  getPageAccountId: (): string | null => pageAccountId,
+  // True once the token belongs to another account than the data this page holds.
+  hasAccountChanged: (): boolean => {
+    const tokenAccountId = cachedToken && jwtSubject(cachedToken);
+    return !!pageAccountId && !!tokenAccountId && tokenAccountId !== pageAccountId;
+  },
+  releaseAccount: (): void => {
+    pageAccountId = null;
+  },
+  subscribe: (listener: () => void): (() => void) => {
+    tokenListeners.add(listener);
+    return () => tokenListeners.delete(listener);
+  },
+  whenPersisted: (): Promise<unknown> => lastDesktopWrite,
   reload: (): void => {
     if (isTauri() || !getStorage()) {
       return;
@@ -200,9 +231,9 @@ export const authStorage = {
     initTokenCacheFromLocalStorage();
   },
   setTokens: async (token: string, refreshToken: string): Promise<void> => {
-    cachedToken = token;
     cachedRefreshToken = refreshToken;
     tokenCacheInitialized = true;
+    cacheToken(token);
 
     if (isTauri()) {
       // Await so refresh rotation can't finish before the new token hits disk.
@@ -240,7 +271,7 @@ export const authStorage = {
 if (typeof window !== 'undefined' && !isTauri()) {
   window.addEventListener('storage', (event) => {
     if (event.key === AUTH_TOKEN_KEY) {
-      cachedToken = event.newValue;
+      cacheToken(event.newValue);
     } else if (event.key === REFRESH_TOKEN_KEY) {
       cachedRefreshToken = event.newValue;
     }
