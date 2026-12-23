@@ -129,15 +129,15 @@ afterEach(() => {
 });
 
 describe('Chat without an answer from the server', () => {
-  it('says it is connecting after 2 s, fails at 20 s, and retries', async () => {
+  it('shows no notice while waiting, fails at 20 s, and retries', async () => {
     openChat();
-    await advance(1_900);
-    expect(screen.queryByText('Connecting…')).toBeNull();
-    await advance(200);
-    expect(screen.getByText('Connecting…')).toBeTruthy();
+    await advance(2_100);
+    expect(screen.queryByRole('status')).toBeNull();
+    await advance(17_800);
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText("Couldn't load this chat")).toBeNull();
 
-    await advance(18_000);
+    await advance(200);
     expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
     expect(messageRequests()).toHaveLength(1);
 
@@ -395,15 +395,14 @@ describe('Chat without an answer from the server', () => {
       isDetailHung && String(url).endsWith('/chats/c1') ? hang(url, init) : serve(url),
     );
     openChat();
-    await advance(1_900);
+    await advance(2_100);
     expect(screen.getByText('server text')).toBeTruthy();
-    expect(screen.queryByText('Connecting…')).toBeNull();
-    await advance(200);
-    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    await advance(17_800);
     expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
 
-    await advance(18_000);
-    expect(screen.queryByText('Connecting…')).toBeNull();
+    await advance(200);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await advance(10_000);
     expect(requests('/chats/c1')).toHaveLength(2);
@@ -422,7 +421,7 @@ describe('Chat without an answer from the server', () => {
   it.each([
     { slow: 'detail of an empty thread', path: '/chats/c1', skeleton: false },
     { slow: 'messages', path: '/chats/c1/messages', skeleton: true },
-  ])('says it is connecting while only the $slow is read', async ({ path, skeleton }) => {
+  ])('shows no notice while only the $slow is read', async ({ path, skeleton }) => {
     fetchMock.mockImplementation(async (url, init) => {
       const { pathname } = new URL(String(url), location.href);
       if (pathname.endsWith(path)) return hang(url, init);
@@ -431,7 +430,7 @@ describe('Chat without an answer from the server', () => {
     });
     openChat();
     await advance(2_200);
-    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText('skeleton') !== null).toBe(skeleton);
   });
 
