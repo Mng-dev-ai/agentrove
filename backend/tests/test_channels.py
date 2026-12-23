@@ -62,9 +62,12 @@ from tests.conftest import LoginClient, UserFactory
 from tests.test_chat_events import CHAT_EVENTS, event_of
 from tests.helpers import (
     RACE_WINDOW_SECONDS,
+    EndpointCache,
     FakeProviderFactory,
     create_authenticated_workspace,
     create_chat_row,
+    fill_chat_cache,
+    remaining_keys,
 )
 
 
@@ -1936,6 +1939,26 @@ async def test_owner_can_read_rename_and_delete_channel(
         await db_session.scalars(select(Chat).where(Chat.id.in_(chat_ids)))
     ).all() == []
     assert channel_id not in channel_engine.states
+
+
+async def test_deleting_a_channel_clears_the_cache_of_its_member_chats(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    endpoint_cache: EndpointCache,
+) -> None:
+    keys = [
+        key
+        for member in channel_state.channel.members
+        for key in await fill_chat_cache(endpoint_cache.store, member.chat_id)
+    ]
+
+    response = await client.delete(
+        f"/api/v1/channels/{channel_state.channel.id}", headers=owner[0]
+    )
+
+    assert response.status_code == 204, response.text
+    assert await remaining_keys(endpoint_cache.store, keys) == []
 
 
 async def test_first_post_with_generate_title_names_the_channel_and_announces_it(

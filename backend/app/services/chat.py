@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.catalog import MODELS
+from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, ChatCheckpoint, Message, MessageAttachment
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
@@ -62,6 +63,7 @@ from app.services.streaming.types import (
 )
 from app.services.subthread_wake import subthread_wake
 from app.services.user import UserService
+from app.utils.cache import CacheError, cache_connection
 
 logger = logging.getLogger(__name__)
 
@@ -724,6 +726,16 @@ class ChatService(BaseDbService[Chat]):
         # Call only after the delete has committed: nothing here rolls back.
         queue_ids = [str(chat_id) for chat_id in chat_ids]
         await QueueService.clear_queues(queue_ids)
+        try:
+            async with cache_connection() as cache:
+                for queue_id in queue_ids:
+                    await cache.delete(
+                        REDIS_KEY_CHAT_CONTEXT_USAGE.format(chat_id=queue_id)
+                    )
+        except CacheError as exc:
+            logger.error(
+                "Failed to clear context usage of chats %s: %s", queue_ids, exc
+            )
         for queue_id in queue_ids:
             asyncio.create_task(session_registry.terminate(queue_id))
 

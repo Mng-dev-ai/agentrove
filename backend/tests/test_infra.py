@@ -12,12 +12,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.main as main_module
 import app.services
+from app.constants import REDIS_KEY_CHANNEL_QUEUE
 from app.core.config import get_settings
 from app.core.security import get_password_hash, verify_password
+from app.models.db_models.channel import Channel
+from app.models.db_models.chat import Chat
 from app.models.db_models.user import User
+from app.models.schemas.queue import QueuedMessageEdit
+from app.services.queue import ChannelQueueService
 from app.services.sandbox_providers import SandboxProviderType
+from app.utils.cache import CacheError, MemoryStore
 
-from tests.conftest import UserFactory
+from tests.conftest import LoginClient, UserFactory
+from tests.helpers import (
+    EndpointCache,
+    create_authenticated_workspace,
+    create_chat_row,
+    fill_chat_cache,
+    remaining_keys,
+)
 
 
 pytestmark = pytest.mark.anyio
@@ -282,6 +295,94 @@ async def test_admin_edit_user_username_without_password(
     await db_session.refresh(target_user)
     assert target_user.username == "renamedtarget"
     assert target_user.hashed_password == original_hash
+
+
+async def test_admin_delete_user_clears_the_cache_of_every_chat_and_channel(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    channel = Channel(user_id=user.id, workspace_id=workspace.id, name="Channel")
+    db_session.add(channel)
+    await db_session.commit()
+    chat = await create_chat_row(db_session, user, workspace)
+    member_chat = await create_chat_row(db_session, user, workspace)
+    member_chat.channel_id = channel.id
+    await db_session.commit()
+    store = endpoint_cache.store
+    await ChannelQueueService(store).add_message(
+        str(channel.id), QueuedMessageEdit(content="queued", device_ids=frozenset())
+    )
+    keys = [
+        *await fill_chat_cache(store, chat.id),
+        *await fill_chat_cache(store, member_chat.id),
+        REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id),
+    ]
+    await create_superuser(db_session, "delete-admin@example.com")
+    await admin_login(client, "delete-admin@example.com")
+
+    response = await client.delete(f"/admin/user/delete?pks={user.id}")
+
+    assert response.status_code == 200, response.text
+    assert await db_session.scalar(select(User.id).where(User.id == user.id)) is None
+    assert (await db_session.scalars(select(Chat.id))).all() == []
+    assert await remaining_keys(store, keys) == []
+
+
+async def test_admin_delete_chat_clears_its_cache(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    keys = await fill_chat_cache(endpoint_cache.store, chat.id)
+    await create_superuser(db_session, "delete-admin@example.com")
+    await admin_login(client, "delete-admin@example.com")
+
+    response = await client.delete(f"/admin/chat/delete?pks={chat.id}")
+
+    assert response.status_code == 200, response.text
+    assert (await db_session.scalars(select(Chat.id))).all() == []
+    assert await remaining_keys(endpoint_cache.store, keys) == []
+
+
+class FailingDeleteStore(MemoryStore):
+    async def delete(self, *keys: str) -> int:
+        raise CacheError("cache unavailable")
+
+
+async def test_admin_delete_user_survives_a_cache_failure(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    await create_superuser(db_session, "delete-admin@example.com")
+    await admin_login(client, "delete-admin@example.com")
+    endpoint_cache.store = FailingDeleteStore()
+
+    response = await client.delete(f"/admin/user/delete?pks={user.id}")
+
+    assert response.status_code == 200, response.text
+    assert await db_session.scalar(select(User.id).where(User.id == user.id)) is None
+    assert f"Failed to clear queues ['{chat.id}']" in caplog.text
+    assert f"Failed to clear context usage of chats ['{chat.id}']" in caplog.text
 
 
 class AsyncCallRecorder:

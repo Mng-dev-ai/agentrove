@@ -1,11 +1,13 @@
 from enum import Enum
 from typing import Any, TypeVar
 from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 
 from sqlalchemy import Select, func, select
 
 from sqladmin import ModelView
 from sqladmin.helpers import get_object_identifier
+from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, Message, MessageAttachment
 from app.models.db_models.user import User, UserSettings
 from wtforms import Form, PasswordField, SelectField
@@ -17,7 +19,9 @@ from app.models.db_models.enums import (
 from markupsafe import Markup
 from app.core.security import get_password_hash
 from app.db.session import SessionLocal
+from app.services.chat import ChatService
 from app.services.device_revocation import DeviceRevocationService
+from app.services.queue import ChannelQueueService
 from starlette.requests import Request
 
 
@@ -103,6 +107,19 @@ class UserAdmin(ModelView, model=User):
                 await DeviceRevocationService.revoke_all(model.id, db)
         await super().after_model_change(data, model, is_created, request)
 
+    async def delete_model(self, request: Request, pk: str) -> None:
+        user_id = UUID(pk)
+        async with SessionLocal() as db:
+            chat_ids = list(
+                await db.scalars(select(Chat.id).where(Chat.user_id == user_id))
+            )
+            channel_ids = list(
+                await db.scalars(select(Channel.id).where(Channel.user_id == user_id))
+            )
+        await super().delete_model(request, pk)
+        await ChatService.release_deleted_chats(chat_ids)
+        await ChannelQueueService.clear_queues([str(id_) for id_ in channel_ids])
+
     name = "User"
     name_plural = "Users"
     icon = "fa-solid fa-user"
@@ -117,6 +134,10 @@ class ChatAdmin(ModelView, model=Chat):
 
     def form_edit_query(self, request: Request) -> Select[tuple[Chat]]:
         return super().form_edit_query(request).where(Chat.is_visible())
+
+    async def delete_model(self, request: Request, pk: str) -> None:
+        await super().delete_model(request, pk)
+        await ChatService.release_deleted_chats([UUID(pk)])
 
     column_list = [
         "id",
