@@ -1,5 +1,6 @@
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { CHANNELS_STALE_MS, markChannelViewed } from '@/hooks/queries/useChannelQueries';
+import { forgetSeenSeqs, markSeqSeen } from '@/hooks/stream/streamRegistry';
 import { queryClient } from '@/lib/queryClient';
 import { useStreamStore } from '@/store/streamStore';
 import { useElicitationStore } from '@/store/elicitationStore';
@@ -27,7 +28,7 @@ import { streamConnection } from '@/services/streamConnection';
 import { reconcileOrphan } from '@/utils/activeStreams';
 import { logger } from '@/utils/logger';
 import { mergeVideoAttachments } from '@/utils/message';
-import { chatStorage } from '@/utils/storage';
+import { authStorage, chatStorage } from '@/utils/storage';
 
 export interface StreamOptions {
   chatId: string;
@@ -66,8 +67,6 @@ export type ChannelNotice =
   | { kind: 'channel_completed' | 'channel_asked'; channelId: string; payload: ChannelCompletion };
 
 class StreamService {
-  private readonly maxRecentSeqPerChat = 4096;
-  private readonly recentSeqByChat = new Map<string, Set<number>>();
   private channelNoticeListener: ((notice: ChannelNotice) => void) | null = null;
 
   constructor() {
@@ -110,34 +109,6 @@ class StreamService {
     if (error && errorCallback) {
       errorCallback(error, streamMessageId, streamPublicId);
     }
-  }
-
-  private markSeqSeen(chatId: string, seq: number): boolean {
-    let seen = this.recentSeqByChat.get(chatId);
-    if (!seen) {
-      seen = new Set<number>();
-      this.recentSeqByChat.set(chatId, seen);
-    }
-
-    if (seen.has(seq)) {
-      return false;
-    }
-
-    seen.add(seq);
-
-    if (seen.size > this.maxRecentSeqPerChat) {
-      const overflow = seen.size - this.maxRecentSeqPerChat;
-      let removed = 0;
-      for (const value of seen) {
-        seen.delete(value);
-        removed += 1;
-        if (removed >= overflow) {
-          break;
-        }
-      }
-    }
-
-    return true;
   }
 
   private maybeHandleQueueEvent(envelope: StreamEnvelope, chatId: string): void {
@@ -259,7 +230,7 @@ class StreamService {
       return;
     }
 
-    if (!this.markSeqSeen(chatId, seq)) {
+    if (!markSeqSeen(chatId, seq)) {
       return;
     }
 
@@ -363,6 +334,8 @@ class StreamService {
     messageId: string,
     options: StreamOptions | StreamReconnectOptions,
   ): void {
+    // A start or status answer can arrive after sign-out dropped the session's streams.
+    if (!authStorage.getToken()) return;
     useStreamStore.getState().addStream({
       id: crypto.randomUUID(),
       chatId,
@@ -403,7 +376,7 @@ class StreamService {
   async replayStream(options: StreamReconnectOptions): Promise<string> {
     // From-zero replay must not have the dedup window swallow re-sent seqs.
     if (!options.afterSeq || options.afterSeq <= 0) {
-      this.recentSeqByChat.delete(options.chatId);
+      forgetSeenSeqs(options.chatId);
     }
     this.registerAndReplay(options.chatId, options.messageId, options);
     return options.messageId;

@@ -16,6 +16,7 @@ import { makeMessage, readMessagePages } from '@/test/fixtures';
 import type { AssistantStreamEvent, Chat as ChatRecord, Message } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { StreamEnvelope } from '@/types/stream.types';
+import { authStorage } from '@/utils/storage';
 import { Chat } from './Chat';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
 
@@ -161,6 +162,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async () => new Response('[]')),
   );
+  void authStorage.setTokens('access', 'refresh');
   queryClient = new QueryClient({ defaultOptions: productionClient.getDefaultOptions() });
   queryClient.setQueryData(queryKeys.chat('c1'), { id: 'c1' } as ChatRecord);
   vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c1' } as ChatRecord);

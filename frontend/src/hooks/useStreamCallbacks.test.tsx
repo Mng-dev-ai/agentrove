@@ -26,6 +26,7 @@ import { makeMessage, readMessagePages, seedMessagePages, wireEnvelope } from '@
 import channelEnvelopes from '@/test/channelEnvelopes.json';
 import streamEnvelopes from '@/test/streamEnvelopes.json';
 import { ChatProvider } from '@/contexts/ChatContext';
+import { authStorage } from '@/utils/storage';
 import { startVideoUpload, videoUploadState } from '@/utils/videoUpload';
 import { useChatStreaming } from './useChatStreaming';
 import { useInputState } from './useInputState';
@@ -175,6 +176,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   clearAllStreamState();
+  void authStorage.setTokens('access', 'refresh');
   queryClient = new QueryClient();
   queryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
     notifications_enabled: false,

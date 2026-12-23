@@ -23,6 +23,8 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 // Fresh module per test so the module-level dedup Set and badge count reset.
 async function load() {
   vi.resetModules();
+  const { authStorage } = await import('./storage');
+  vi.spyOn(authStorage, 'getToken').mockReturnValue('access');
   return import('./notifications');
 }
 

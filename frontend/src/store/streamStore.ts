@@ -10,6 +10,7 @@ interface StreamState {
   clearCompleted: (chatId: string) => void;
   addStream: (stream: ActiveStream) => void;
   removeStream: (streamId: string) => void;
+  removeAllStreams: () => void;
   getStream: (streamId: string) => ActiveStream | undefined;
   getStreamByChatAndMessage: (chatId: string, messageId: string) => ActiveStream | undefined;
   getStreamByChat: (chatId: string) => ActiveStream | undefined;
@@ -141,6 +142,16 @@ export const useStreamStore = create<StreamState>((set, get) => ({
               (item) => item.chatId !== stream.chatId || item.messageId !== stream.messageId,
             ),
       };
+    });
+  },
+
+  removeAllStreams: () => {
+    get().activeStreams.forEach(shutdownStream);
+    set({
+      activeStreams: new Map(),
+      streamIdByChatMessage: new Map(),
+      activeStreamMetadata: [],
+      completedChatIds: new Set(),
     });
   },
 

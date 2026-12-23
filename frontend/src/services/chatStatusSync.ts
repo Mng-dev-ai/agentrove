@@ -2,6 +2,7 @@ import { chatService } from '@/services/chatService';
 import { useElicitationStore } from '@/store/elicitationStore';
 import { usePermissionStore } from '@/store/permissionStore';
 import type { ChatStatusResponse } from '@/types/chat.types';
+import { authStorage } from '@/utils/storage';
 
 export async function syncChatStatus(
   chatId: string,
@@ -21,6 +22,7 @@ export async function syncChatStatus(
   );
   const status = await chatService.checkChatStatus(chatId);
   if (!isCurrent() || !status) return null;
+  if (!authStorage.getToken()) return status;
 
   if (status.pending_elicitations) {
     useElicitationStore

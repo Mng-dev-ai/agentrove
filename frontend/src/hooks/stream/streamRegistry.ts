@@ -9,7 +9,9 @@ const streamBuffers = new Map<string, StreamContentBuffer>();
 const streamSessions = new Map<string, StreamSessionState>();
 const pendingStopEnvelopesByMessage = new Map<string, StreamEnvelope[]>();
 const gitRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const recentSeqByChat = new Map<string, Set<number>>();
 const GIT_REFRESH_INTERVAL_MS = 3000;
+const MAX_RECENT_SEQ_PER_CHAT = 4096;
 
 export function getStreamSession(streamId: string | undefined): StreamSessionState | undefined {
   return streamId ? streamSessions.get(streamId) : undefined;
@@ -79,10 +81,43 @@ export function clearStreamSession(streamId: string | undefined): void {
   streamSessions.delete(streamId);
 }
 
+export function markSeqSeen(chatId: string, seq: number): boolean {
+  let seen = recentSeqByChat.get(chatId);
+  if (!seen) {
+    seen = new Set<number>();
+    recentSeqByChat.set(chatId, seen);
+  }
+
+  if (seen.has(seq)) {
+    return false;
+  }
+
+  seen.add(seq);
+
+  if (seen.size > MAX_RECENT_SEQ_PER_CHAT) {
+    const overflow = seen.size - MAX_RECENT_SEQ_PER_CHAT;
+    let removed = 0;
+    for (const value of seen) {
+      seen.delete(value);
+      removed += 1;
+      if (removed >= overflow) {
+        break;
+      }
+    }
+  }
+
+  return true;
+}
+
+export function forgetSeenSeqs(chatId: string): void {
+  recentSeqByChat.delete(chatId);
+}
+
 export function clearAllStreamState(): void {
   streamBuffers.clear();
   streamSessions.clear();
   pendingStopEnvelopesByMessage.clear();
+  recentSeqByChat.clear();
   gitRefreshTimers.forEach(clearTimeout);
   gitRefreshTimers.clear();
 }

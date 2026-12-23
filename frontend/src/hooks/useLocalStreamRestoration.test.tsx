@@ -9,6 +9,7 @@ vi.mock('@/services/chatService', () => ({ chatService: { getActiveStreams } }))
 
 import { useLocalStreamRestoration } from './useLocalStreamRestoration';
 import { useStreamStore } from '@/store/streamStore';
+import type { ActiveStreamSnapshot } from '@/types/stream.types';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const restoredChatIds = () => useStreamStore.getState().activeStreamMetadata.map((s) => s.chatId);
@@ -38,15 +39,22 @@ describe('useLocalStreamRestoration', () => {
     expect(useStreamStore.getState().activeStreamMetadata[0].messageId).toBe('m1');
   });
 
-  it('restores at most once even across re-renders', async () => {
+  it('restores again for the next session and drops an answer from the ended one', async () => {
+    let answerFirst: (streams: ActiveStreamSnapshot[]) => void = () => {};
+    getActiveStreams
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce([{ chat_id: 'c2', message_id: 'm2' }]);
     const { rerender } = renderHook(({ enabled }) => useLocalStreamRestoration({ enabled }), {
       initialProps: { enabled: true },
     });
-    await flush();
     rerender({ enabled: false });
+    answerFirst([{ chat_id: 'c1', message_id: 'm1', stream_id: 's1', last_seq: 0 }]);
+    await flush();
+    expect(restoredChatIds()).toEqual([]);
+
     rerender({ enabled: true });
     await flush();
-    expect(getActiveStreams).toHaveBeenCalledTimes(1);
+    expect(restoredChatIds()).toEqual(['c2']);
   });
 
   it('logs and swallows a restoration failure', async () => {
