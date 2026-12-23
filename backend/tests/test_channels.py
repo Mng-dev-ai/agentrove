@@ -2048,6 +2048,8 @@ async def test_send_now_overtaken_by_an_account_delete_does_not_requeue(
         channel_engine.send_queued_now(channel, queue, queued.id, frozenset())
     )
     await post.reached.wait()
+    channel_state.paused = False
+    channel_engine.schedule(channel_state, asyncio.get_running_loop().time() + 60)
 
     response = await admin_delete_user(client, db_session, owner[1].id)
     post.release.set()
@@ -2057,6 +2059,7 @@ async def test_send_now_overtaken_by_an_account_delete_does_not_requeue(
     assert response.status_code == 200, response.text
     key = REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id)
     assert await endpoint_cache.store.get(key) is None
+    assert channel_state.timer is None
 
 
 async def test_account_delete_ends_an_active_member_turn_without_retries(
