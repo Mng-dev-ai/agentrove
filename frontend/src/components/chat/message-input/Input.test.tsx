@@ -45,12 +45,14 @@ vi.mock('./InputControls', () => ({ ComposerFooter: () => null, ModelControls: (
 
 function Composer({
   isStreaming,
+  isLoading = false,
   selectedModelId = 'claude-x',
   attachedFiles = null,
   onSubmit,
   onStopStream,
 }: {
   isStreaming: boolean;
+  isLoading?: boolean;
   selectedModelId?: string;
   attachedFiles?: File[] | null;
   onSubmit: (e: FormEvent) => void;
@@ -65,7 +67,7 @@ function Composer({
           setMessage={setMessage}
           onSubmit={onSubmit}
           onStopStream={onStopStream}
-          isLoading={false}
+          isLoading={isLoading}
           isStreaming={isStreaming}
           selectedModelId={selectedModelId}
           onModelChange={vi.fn()}
@@ -80,6 +82,7 @@ function Composer({
 
 function renderComposer(props: {
   isStreaming: boolean;
+  isLoading?: boolean;
   selectedModelId?: string;
   attachedFiles?: File[];
 }) {
@@ -230,6 +233,30 @@ describe('Input send/queue path', () => {
     expect(onStopStream).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Stop generating'));
     expect(onStopStream).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the text and the turn on Enter while the turn is starting', () => {
+    const { onSubmit, onStopStream, textbox, send } = renderComposer({
+      isStreaming: false,
+      isLoading: true,
+    });
+    send('follow-up');
+    expect(onStopStream).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
+    expect(textbox.value).toBe('follow-up');
+  });
+
+  it('does not stop a starting turn on Enter with an empty composer', () => {
+    const { onStopStream, textbox } = renderComposer({ isStreaming: false, isLoading: true });
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+    expect(onStopStream).not.toHaveBeenCalled();
+  });
+
+  it('stops a starting turn on click', () => {
+    const { onStopStream } = renderComposer({ isStreaming: false, isLoading: true });
+    fireEvent.click(screen.getByLabelText('Stop generating'));
+    expect(onStopStream).toHaveBeenCalledTimes(1);
   });
 
   it('neither sends nor stops with a recording while a video is uploading', async () => {

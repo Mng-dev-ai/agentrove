@@ -306,14 +306,19 @@ describe('useInputSubmit — while recording', () => {
     expect(opts.onSubmit).not.toHaveBeenCalled();
   });
 
-  it.each([{ isStreaming: true, hasContent: false }, { isLoading: true }])(
-    'still stops the agent (%o)',
-    (state) => {
-      const { opts, result } = render({ isRecording: true, ...state });
-      act(() => result.current.handleKeyDown(keyDown('Enter')));
-      expect(opts.onStopStream).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('still stops a running turn on Enter', () => {
+    const { opts, result } = render({ isRecording: true, isStreaming: true, hasContent: false });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('still stops a starting turn on click', () => {
+    const { opts, result } = render({ isRecording: true, isLoading: true });
+    act(() =>
+      result.current.handleSendClick({ preventDefault: vi.fn() } as unknown as React.MouseEvent),
+    );
+    expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('useInputSubmit — while the microphone permission is pending', () => {

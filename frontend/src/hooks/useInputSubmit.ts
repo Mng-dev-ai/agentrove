@@ -282,6 +282,7 @@ export function useInputSubmit({
 
       if (isSubmitEnter(event)) {
         event.preventDefault();
+        if (isLoading && !isStreaming) return;
         // Enter pressed before the video is uploaded means send, not stop.
         if (!videosReady && !hasContent) return;
         submitOrStop();
@@ -291,6 +292,8 @@ export function useInputSubmit({
       handleMentionKeyDown,
       handleSlashCommandKeyDown,
       handleTokenDeleteKeyDown,
+      isLoading,
+      isStreaming,
       videosReady,
       hasContent,
       submitOrStop,
