@@ -62,7 +62,7 @@ export function ComposerFooter() {
 
   const { sandboxId, worktreeCwd } = useChatContext();
   const launchSettled = useLaunchSettled();
-  const { data: branchesData } = useGitBranchesQuery(
+  const { data: branchesData, isPending: branchesPending } = useGitBranchesQuery(
     sandboxId,
     !!sandboxId && launchSettled,
     worktreeCwd,
@@ -70,7 +70,7 @@ export function ComposerFooter() {
 
   const showBranch = !!sandboxId && !!branchesData?.is_git_repo && branchesData.branches.length > 0;
 
-  if (isMobile && !showBranch && !state.contextUsage) {
+  if (isMobile && !showBranch && !branchesPending && !state.contextUsage) {
     return null;
   }
 
