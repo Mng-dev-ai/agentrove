@@ -4,6 +4,7 @@ import type { ToolAggregate } from '@/types/tools.types';
 import type { MessageAttachment } from '@/types/chat.types';
 import { buildImageAttachment } from '@/utils/imageAttachment';
 import { AttachmentViewer } from '@/components/ui/attachment-viewer/AttachmentViewer';
+import { PendingToolOutputContext } from '../common/ToolCard/PendingToolOutputContext';
 import { ToolCard } from '../common/ToolCard/ToolCard';
 import { MCPTool } from '../claude/MCPTool';
 import styles from './OtherTool.module.scss';
@@ -110,7 +111,12 @@ export const OtherTool = memo(function OtherTool({ tool }: { tool: ToolAggregate
   }
   const input = tool.input as CollabAgentInput | undefined;
   if (input && (input.senderThreadId !== undefined || input.agentsStates !== undefined)) {
-    return <CollabAgentTool tool={tool} />;
+    return (
+      // The card shows only its input, so there is no output to offer.
+      <PendingToolOutputContext value={null}>
+        <CollabAgentTool tool={tool} />
+      </PendingToolOutputContext>
+    );
   }
   return <MCPTool tool={tool} />;
 });

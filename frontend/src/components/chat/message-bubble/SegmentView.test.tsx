@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
+import { useContext } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PendingToolOutputContext } from '@/components/chat/tools/common/ToolCard/PendingToolOutputContext';
 import { SegmentView } from './SegmentView';
 import type { AgentKind } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
@@ -11,7 +13,10 @@ vi.mock('@/components/chat/tools/registry', async (importOriginal) => {
   return {
     getToolComponent: (name: string, agentKind?: AgentKind) => {
       const { inputOnly, resultOnFailure } = registry.getToolComponent(name, agentKind);
-      return Object.assign(() => null, { inputOnly, resultOnFailure });
+      return Object.assign(
+        () => useContext(PendingToolOutputContext) && <button>Pending output</button>,
+        { inputOnly, resultOnFailure },
+      );
     },
   };
 });
@@ -40,7 +45,7 @@ function renderLiveTool(over: Partial<ToolAggregate>, agentKind: AgentKind = 'cl
       isLastBotMessage={false}
     />,
   );
-  return screen.queryByRole('button', { name: 'Load output' });
+  return screen.queryByRole('button', { name: 'Pending output' });
 }
 
 afterEach(() => {

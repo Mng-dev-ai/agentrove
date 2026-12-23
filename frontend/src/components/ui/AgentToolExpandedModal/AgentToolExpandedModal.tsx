@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState, Suspense } from 'react';
+import { useContext, useEffect, useMemo, useState, Suspense } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
@@ -9,7 +9,8 @@ import type { ToolAggregate } from '@/types/tools.types';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import { LiveToolSourceContext } from '@/contexts/LiveToolSourceContext';
 import { LiveToolOutput } from '@/components/chat/message-bubble/LiveToolOutput';
-import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
+import { PendingToolOutputContext } from '@/components/chat/tools/common/ToolCard/PendingToolOutputContext';
+import { PendingToolOutputStatus } from '@/components/chat/tools/common/ToolCard/PendingToolOutputStatus';
 import { statusIndicator } from '@/components/chat/tools/common/statusIndicator';
 import { getToolComponent } from '@/components/chat/tools/registry';
 import { extractResultText } from '@/utils/agentTool';
@@ -108,6 +109,11 @@ export function AgentToolExpandedModal({
 
 function AgentDetail({ tool }: { tool: ToolAggregate }) {
   const liveSource = useContext(LiveToolSourceContext);
+  const pendingOutput = useContext(PendingToolOutputContext);
+  // This view has no row to open: showing it is the user's request for the output.
+  useEffect(() => {
+    if (pendingOutput?.status === 'idle') pendingOutput.load();
+  }, [pendingOutput]);
   const childAgentTools = useMemo(
     () =>
       tool.children.filter((c) => c.name === 'Agent' || c.name === 'subagent' || c.name === 'task'),
@@ -130,7 +136,7 @@ function AgentDetail({ tool }: { tool: ToolAggregate }) {
         <div>
           <h4 className={styles['section-header']}>Tool activity ({tool.children.length})</h4>
           <AgentToolsContext value={childAgentTools}>
-            <ToolCardExpandedContext value={false}>
+            <PendingToolOutputContext value={null}>
               <div className={styles['tool-list']}>
                 {tool.children.map((child) => {
                   const Component = getToolComponent(child.name);
@@ -146,7 +152,7 @@ function AgentDetail({ tool }: { tool: ToolAggregate }) {
                   );
                 })}
               </div>
-            </ToolCardExpandedContext>
+            </PendingToolOutputContext>
           </AgentToolsContext>
         </div>
       )}
@@ -157,6 +163,8 @@ function AgentDetail({ tool }: { tool: ToolAggregate }) {
           <div className={styles['code-block']}>{result}</div>
         </div>
       )}
+
+      {pendingOutput && <PendingToolOutputStatus {...pendingOutput} />}
 
       {tool.status === 'failed' && tool.error && (
         <div>
