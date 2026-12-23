@@ -9,6 +9,7 @@ import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
   appendFiles,
   discardVideoUpload,
+  expireMissingVideos,
   retryVideoUpload,
   startVideoUpload,
   videoUploadState,
@@ -194,6 +195,19 @@ describe('a send with a video the server has deleted', () => {
     await settle();
     expect(videoUploadState(file)).toEqual({ status: 'complete', uploadId: 'up2.mp4' });
     await expect(send([file])).resolves.toBeTruthy();
+  });
+
+  it.each([
+    { status: 404, code: 'CHAT_NOT_FOUND' },
+    { status: 400, code: 'STORAGE_FILE_NOT_FOUND' },
+  ])('keeps the upload when the send fails with $status $code', async (response) => {
+    const file = video();
+    startVideoUpload(file, LOCAL_MACHINE_ID);
+    await settle();
+    const error = Object.assign(new Error('Send failed'), response);
+
+    await expect(expireMissingVideos([file], Promise.reject(error))).rejects.toBe(error);
+    expect(videoUploadState(file)).toEqual({ status: 'complete', uploadId: 'up1.mp4' });
   });
 });
 
