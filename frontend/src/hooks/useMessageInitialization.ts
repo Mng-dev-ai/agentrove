@@ -41,20 +41,24 @@ function normalizeMessage(msg: Message): Message {
 }
 
 function settleLocallyEndedTurns(local: Message[], fetched: Message[]): Message[] {
-  const settledRow = (message: Message) =>
-    message.unconfirmed_terminal
-      ? fetched.find(
-          (update) =>
-            update.id === message.id &&
-            update.stream_status !== 'in_progress' &&
-            !update.unconfirmed_terminal,
-        )
-      : undefined;
-  if (!local.some(settledRow)) return local;
-  return local.map((message) => {
-    const update = settledRow(message);
-    return update ? normalizeMessage(update) : message;
+  const settledById = new Map(
+    fetched
+      .filter((message) => message.stream_status !== 'in_progress' && !message.unconfirmed_terminal)
+      .map((message) => [message.id, message]),
+  );
+  let changed = false;
+  const settled = local.map((message) => {
+    const update = settledById.get(message.id);
+    if (
+      message.stream_status === 'in_progress' ||
+      !update ||
+      (!message.unconfirmed_terminal && message.stream_status === update.stream_status)
+    )
+      return message;
+    changed = true;
+    return normalizeMessage(update);
   });
+  return changed ? settled : local;
 }
 
 function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {

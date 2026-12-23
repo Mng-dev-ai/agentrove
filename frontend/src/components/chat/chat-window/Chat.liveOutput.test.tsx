@@ -261,6 +261,31 @@ describe('Chat with a live turn that has no tool output', () => {
     },
   );
 
+  it('shows a turn that Send now cut off as interrupted while the follow-up runs', async () => {
+    const events: AssistantStreamEvent[] = [
+      ...turnEvents('a1'),
+      {
+        type: 'tool_completed',
+        tool: { id: 't2', name: 'Bash', title: 't2', status: 'completed' },
+      },
+    ];
+    const cutOff = turn('a1', { content_render: { events } });
+    page = [user('u1'), cutOff];
+    setActiveTurn('a1');
+    openChat();
+    await awaitAttached();
+    const releasePage = holdNextPage();
+
+    act(() => deliverHandoff(1000));
+    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
+    page = [user('u1'), { ...cutOff, stream_status: 'interrupted' }, user('u2'), makeMessage('a2')];
+    await act(async () => releasePage());
+
+    await waitFor(() => expect(screen.queryByText('reply a1')).toBeNull());
+    expect(rollups()).toHaveLength(1);
+    expect(useStreamStore.getState().getStreamByChat('c1')?.messageId).toBe('a2');
+  });
+
   it('keeps the earlier turn settled when a handoff and the follow-up stream off screen', async () => {
     page = [user('u1'), turn('a1')];
     savedRender = turnEvents('a1', 'full output');
