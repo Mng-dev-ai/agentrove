@@ -247,7 +247,7 @@ describe('App signed-in web launch', () => {
       expect(await isSettled()).toBe(true);
     });
 
-    it('requests the active streams only once both reads settle', async () => {
+    it('requests the active streams at mount and not again once both reads settle', async () => {
       const { chatService } = await import('@/services/chatService');
       const getActiveStreams = vi.spyOn(chatService, 'getActiveStreams').mockResolvedValue([]);
       let answerChat!: (chat: Chat) => void;
@@ -260,11 +260,14 @@ describe('App signed-in web launch', () => {
       );
       await renderApp(heldLaunch);
 
+      expect(getActiveStreams).toHaveBeenCalledTimes(1);
+
       await act(async () => answerChat({ id: 'A' } as Chat));
-      expect(getActiveStreams).not.toHaveBeenCalled();
+      expect(await isSettled()).toBe(false);
 
       await act(async () => failMessages(new Error('offline')));
-      await vi.waitFor(() => expect(getActiveStreams).toHaveBeenCalledTimes(1));
+      await vi.waitFor(async () => expect(await isSettled()).toBe(true));
+      expect(getActiveStreams).toHaveBeenCalledTimes(1);
     });
   });
 });
