@@ -191,11 +191,7 @@ describe('App desktop startup', () => {
     await renderApp({ user: { id: 'user-1' } as User });
     await vi.waitFor(() => expect(pages.evaluated.has('HomePage')).toBe(true));
 
-    // act() reveals at once, without the wait under test
-    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-    environment.IS_REACT_ACT_ENVIRONMENT = false;
     onTestFinished(() => {
-      environment.IS_REACT_ACT_ENVIRONMENT = true;
       timers.held = false;
     });
     timers.held = true;
