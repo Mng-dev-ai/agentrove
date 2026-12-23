@@ -8,6 +8,7 @@ import { ExecuteTool } from '@/components/chat/tools/antigravity/ExecuteTool';
 import { BashTool } from '@/components/chat/tools/claude/BashTool';
 import { MCPTool } from '@/components/chat/tools/claude/MCPTool';
 import { EditTool } from '@/components/chat/tools/codex/EditTool';
+import { GuardianReviewTool } from '@/components/chat/tools/codex/GuardianReviewTool';
 import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import { chatService } from '@/services/chatService';
@@ -176,6 +177,35 @@ describe('LiveToolOutput', () => {
     expect(await screen.findByRole('button', { name: 'Failed to edit app.py' })).toBeTruthy();
     expect(screen.getByText('new line')).toBeTruthy();
     expect(screen.getByText('patch rejected')).toBeTruthy();
+  });
+
+  it('shows the verdict of a denied Codex review after loading', async () => {
+    const action = { type: 'command', command: 'rm -rf build' };
+    const review: ToolAggregate = {
+      ...live,
+      name: 'think',
+      title: 'Guardian Review',
+      status: 'failed',
+      input: { review: { status: 'inProgress' }, action },
+      error: "{'review': {'status': 'denied'}}",
+    };
+    const result = { review: { status: 'denied', rationale: 'Deletes files' }, action };
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_failed', tool: { ...review, result } }],
+    });
+    render(
+      <LiveToolOutput
+        tool={review}
+        source={{ chatId: 'c1', messageId: 'm1' }}
+        Card={GuardianReviewTool}
+        agentKind="codex"
+      />,
+    );
+    expect(screen.queryByText(/denied/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    expect(await screen.findByRole('button', { name: 'Guardian review: denied' })).toBeTruthy();
+    expect(screen.getByText('Deletes files')).toBeTruthy();
   });
 
   it('claims no outcome for an Antigravity command until its exit code is loaded', async () => {

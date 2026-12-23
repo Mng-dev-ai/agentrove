@@ -31,8 +31,9 @@ const codexShellLoader: ToolModuleLoader = () =>
 // table below: Guardian auto-approval reviews arrive as kind "think", and kind
 // "other" covers both image generation and collab-agent tool calls.
 const codexToolLoaders: Record<string, ToolModuleLoader> = {
-  think: () =>
+  think: resultOnFailure(() =>
     import('./codex/GuardianReviewTool').then((m) => ({ default: m.GuardianReviewTool })),
+  ),
   other: () => import('./codex/OtherTool').then((m) => ({ default: m.OtherTool })),
 };
 
