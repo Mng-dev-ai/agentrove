@@ -2,7 +2,7 @@ import { getMachineClient, resolveChannelClient } from '@/lib/api';
 import { ensureResponse, serviceCall } from '@/services/base/BaseService';
 import { useChannelStore } from '@/store/channelStore';
 import { assignChannelsToMachine, channelMachineId } from '@/store/machineOrigin';
-import { appendFiles } from '@/utils/videoUpload';
+import { appendFiles, expireMissingVideos } from '@/utils/videoUpload';
 import type {
   Channel,
   ChannelCreateRequest,
@@ -171,9 +171,12 @@ async function postMessage(
   return serviceCall(async () => {
     const formData = messageForm(content, files);
     if (generateTitle) formData.append('generate_title', 'true');
-    const response = await resolveChannelClient(channelId).postForm<ChannelMessage>(
-      `/channels/${channelId}/messages`,
-      formData,
+    const response = await expireMissingVideos(
+      files,
+      resolveChannelClient(channelId).postForm<ChannelMessage>(
+        `/channels/${channelId}/messages`,
+        formData,
+      ),
     );
     return ensureResponse(response, 'Failed to send message');
   });
@@ -188,9 +191,12 @@ async function queueMessage(
   return serviceCall(async () => {
     const formData = messageForm(content, files);
     if (sendNow) formData.append('send_now', 'true');
-    const response = await resolveChannelClient(channelId).postForm<QueueAddResponse>(
-      `/channels/${channelId}/queue`,
-      formData,
+    const response = await expireMissingVideos(
+      files,
+      resolveChannelClient(channelId).postForm<QueueAddResponse>(
+        `/channels/${channelId}/queue`,
+        formData,
+      ),
     );
     return ensureResponse(response, 'Failed to queue message');
   });

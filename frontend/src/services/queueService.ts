@@ -2,7 +2,7 @@ import { resolveChatClient } from '@/lib/api';
 import { ensureResponse, serviceCall } from '@/services/base/BaseService';
 import { DEFAULT_PERSONA, DEFAULT_PERMISSION_MODE } from '@/store/chatSettingsStore';
 import { validateId, validateRequired } from '@/utils/validation';
-import { appendFiles } from '@/utils/videoUpload';
+import { appendFiles, expireMissingVideos } from '@/utils/videoUpload';
 import type { QueuedMessage, QueueAddResponse, QueueMessageOptions } from '@/types/queue.types';
 
 async function queueMessage(
@@ -48,9 +48,9 @@ async function queueMessage(
 
     appendFiles(formData, files ?? []);
 
-    const response = await resolveChatClient(chatId).postForm<QueueAddResponse>(
-      `/chat/chats/${chatId}/queue`,
-      formData,
+    const response = await expireMissingVideos(
+      files ?? [],
+      resolveChatClient(chatId).postForm<QueueAddResponse>(`/chat/chats/${chatId}/queue`, formData),
     );
     return ensureResponse(response, 'Failed to queue message');
   });

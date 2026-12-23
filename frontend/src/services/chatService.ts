@@ -4,7 +4,7 @@ import { AuthEventSource } from '@/services/authEventSource';
 import { validateRequired, validateId } from '@/utils/validation';
 import { mergeVideoAttachments } from '@/utils/message';
 import { chatStorage } from '@/utils/storage';
-import { appendFiles } from '@/utils/videoUpload';
+import { appendFiles, expireMissingVideos } from '@/utils/videoUpload';
 import {
   assignChannelsToMachine,
   assignChatRecordsToMachine,
@@ -72,13 +72,16 @@ async function createCompletion(
     async () => {
       const formData = buildChatFormData(request);
 
-      const taskResponse = await resolveChatClient(request.chat_id).postForm<{
-        chat_id: string;
-        message_id: string;
-        last_seq?: number;
-        checkpoint_id: string | null;
-        worktree_cwd: string | null;
-      }>('/chat/chat', formData, signal);
+      const taskResponse = await expireMissingVideos(
+        request.attached_files ?? [],
+        resolveChatClient(request.chat_id).postForm<{
+          chat_id: string;
+          message_id: string;
+          last_seq?: number;
+          checkpoint_id: string | null;
+          worktree_cwd: string | null;
+        }>('/chat/chat', formData, signal),
+      );
 
       const payload = ensureResponse(taskResponse, 'Failed to start chat completion');
 
@@ -105,10 +108,13 @@ async function startCompletion(request: ChatRequest): Promise<{ messageId: strin
 
   return serviceCall(async () => {
     const formData = buildChatFormData(request);
-    const response = await resolveChatClient(request.chat_id).postForm<{
-      chat_id: string;
-      message_id: string;
-    }>('/chat/chat', formData);
+    const response = await expireMissingVideos(
+      request.attached_files ?? [],
+      resolveChatClient(request.chat_id).postForm<{
+        chat_id: string;
+        message_id: string;
+      }>('/chat/chat', formData),
+    );
     const payload = ensureResponse(response, 'Failed to start chat completion');
     return { messageId: payload.message_id };
   });

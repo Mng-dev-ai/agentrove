@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { channelService } from '@/services/channelService';
+import { chatService } from '@/services/chatService';
+import { queueService } from '@/services/queueService';
 import { useMachineStore } from '@/store/machineStore';
+import type { ChatRequest } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
   appendFiles,
@@ -22,6 +26,7 @@ interface SentRequest {
 let requests: SentRequest[];
 let putResponses: (() => Promise<Response>)[];
 let createdCount: number;
+let storedUploads: Set<string>;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const networkError = () => Promise.reject(new TypeError('Failed to fetch'));
@@ -41,11 +46,19 @@ beforeEach(() => {
   requests = [];
   putResponses = [];
   createdCount = 0;
+  storedUploads = new Set();
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     requests.push({ method, url, body: init.body });
+    if (method === 'POST' && init.body instanceof FormData) {
+      const [{ upload_id }] = JSON.parse(String(init.body.get('attached_uploads')));
+      if (storedUploads.has(upload_id)) return json({ message_id: 'm1' });
+      const message = 'Video upload not found. Attach the video again.';
+      return json({ message, error_code: 'STORAGE_FILE_NOT_FOUND' }, 404);
+    }
     if (method === 'POST') {
       createdCount += 1;
+      storedUploads.add(`up${createdCount}.mp4`);
       return json({ upload_id: `up${createdCount}.mp4`, chunk_size: CHUNK_SIZE }, 201);
     }
     if (method === 'PUT') {
@@ -154,6 +167,33 @@ describe('video upload', () => {
     expect(remotePuts).toHaveLength(3);
     expect(remotePuts[0].url).toContain('/uploads/up2.mp4?offset=0');
     expect(videoUploadState(file)).toEqual({ status: 'complete', uploadId: 'up2.mp4' });
+  });
+});
+
+describe('a send with a video the server has deleted', () => {
+  const CHAT_ID = '00000000-0000-4000-8000-000000000001';
+  const chatRequest = (files: File[]) =>
+    ({ prompt: 'hi', chat_id: CHAT_ID, model_id: 'm', attached_files: files }) as ChatRequest;
+
+  it.each<[string, (files: File[]) => Promise<unknown>]>([
+    ['chat message', (files) => chatService.createCompletion(chatRequest(files))],
+    ['background turn', (files) => chatService.startCompletion(chatRequest(files))],
+    ['queued chat message', (files) => queueService.queueMessage(CHAT_ID, 'hi', 'm', { files })],
+    ['channel message', (files) => channelService.postMessage(CHAT_ID, 'hi', files)],
+    ['queued channel message', (files) => channelService.queueMessage(CHAT_ID, 'hi', files)],
+  ])('marks the upload of a %s failed, and Retry makes it sendable', async (_name, send) => {
+    const file = video();
+    startVideoUpload(file, LOCAL_MACHINE_ID);
+    await settle();
+    storedUploads.clear();
+
+    await expect(send([file])).rejects.toThrow('Video upload not found');
+    expect(videoUploadState(file)).toEqual({ status: 'failed', error: 'Video upload expired' });
+
+    retryVideoUpload(file);
+    await settle();
+    expect(videoUploadState(file)).toEqual({ status: 'complete', uploadId: 'up2.mp4' });
+    await expect(send([file])).resolves.toBeTruthy();
   });
 });
 
