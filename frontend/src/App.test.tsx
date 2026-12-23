@@ -208,6 +208,7 @@ describe('App signed-in web launch', () => {
   const requests = vi.hoisted(() => ({ chats: [] as string[], messages: [] as string[] }));
 
   beforeEach(async () => {
+    await vi.dynamicImportSettled();
     vi.resetModules();
     mockPage('HomePage');
     mockPage('ChatPage');
