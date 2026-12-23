@@ -25,6 +25,7 @@ export interface CodeSidebarProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   isSandboxSyncing?: boolean;
+  onRetryFailedLoad?: () => Promise<unknown>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   sandboxId: string | undefined;
@@ -45,6 +46,7 @@ export const CodeSidebar = memo(function CodeSidebar({
   onDownload,
   isDownloading = false,
   isSandboxSyncing = false,
+  onRetryFailedLoad,
   onRefresh,
   isRefreshing = false,
   sandboxId,
@@ -106,6 +108,7 @@ export const CodeSidebar = memo(function CodeSidebar({
           selectedFile={selectedFile}
           onFileSelect={onFileSelect}
           isSandboxSyncing={isSandboxSyncing}
+          onRetryFailedLoad={onRetryFailedLoad}
           modifiedPaths={modifiedPaths}
           header={treeHeader}
         />

@@ -28,6 +28,7 @@ export interface CodeViewProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   isSandboxSyncing?: boolean;
+  onRetryFailedLoad?: () => Promise<unknown>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   chatId: string | undefined;
@@ -44,6 +45,7 @@ export const CodeView = memo(function CodeView({
   onDownload,
   isDownloading,
   isSandboxSyncing = false,
+  onRetryFailedLoad,
   onRefresh,
   isRefreshing = false,
   chatId,
@@ -68,9 +70,12 @@ export const CodeView = memo(function CodeView({
     setForeignFileScope({ chatId, selectedPath: selectedFile?.path });
     setReadOnlyFile(null);
   }
-  const { data: foreignFilesMetadata, isLoading: isForeignFilesLoading } = useFilesMetadataQuery(
-    foreignFile?.sandboxId,
-  );
+  const {
+    data: foreignFilesMetadata,
+    isLoading: isForeignFilesLoading,
+    isLoadingError: isForeignFilesError,
+    refetch: refetchForeignFiles,
+  } = useFilesMetadataQuery(foreignFile?.sandboxId);
   const foreignFiles = useMemo(
     () => buildFileStructureFromSandboxFiles(foreignFilesMetadata ?? []),
     [foreignFilesMetadata],
@@ -217,6 +222,7 @@ export const CodeView = memo(function CodeView({
         selectedFile: treeSelectedFile,
         onOpenResult: handleOpenResult,
         isSandboxSyncing: isForeignFilesLoading,
+        onRetryFailedLoad: isForeignFilesError ? refetchForeignFiles : undefined,
         sandboxId: foreignFile.sandboxId,
         treeRef,
         readOnlyWorkspace,
@@ -228,6 +234,7 @@ export const CodeView = memo(function CodeView({
         onDownload,
         isDownloading,
         isSandboxSyncing,
+        onRetryFailedLoad,
         onRefresh,
         isRefreshing,
         sandboxId,

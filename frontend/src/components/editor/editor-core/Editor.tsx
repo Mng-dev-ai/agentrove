@@ -15,6 +15,7 @@ export interface EditorProps {
   sandboxId?: string;
   worktreeCwd?: string;
   isSandboxSyncing?: boolean;
+  onRetryFailedLoad?: () => Promise<unknown>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   // Required so every editor instance consciously declares which chat's pending
@@ -31,6 +32,7 @@ export const Editor = memo(function Editor({
   sandboxId,
   worktreeCwd,
   isSandboxSyncing = false,
+  onRetryFailedLoad,
   onRefresh,
   isRefreshing = false,
   chatId,
@@ -67,6 +69,7 @@ export const Editor = memo(function Editor({
         onDownload={handleDownload}
         isDownloading={isDownloading}
         isSandboxSyncing={isSandboxSyncing}
+        onRetryFailedLoad={onRetryFailedLoad}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
         chatId={chatId}

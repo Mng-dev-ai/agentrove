@@ -8,6 +8,7 @@ interface UseSandboxFilesResult {
   fileStructure: FileStructure[];
   isFileMetadataLoading: boolean;
   refetchFilesMetadata: () => Promise<unknown>;
+  retryFailedLoad: (() => Promise<unknown>) | undefined;
 }
 
 export function useSandboxFiles(
@@ -20,6 +21,7 @@ export function useSandboxFiles(
   const {
     data: filesMetadata = [],
     isLoading,
+    isLoadingError,
     refetch,
   } = useFilesMetadataQuery(sandboxId, currentChat?.worktree_cwd ?? undefined, {
     enabled: enabled && !!sandboxId && !!chatId,
@@ -36,5 +38,6 @@ export function useSandboxFiles(
     fileStructure,
     isFileMetadataLoading: isLoading,
     refetchFilesMetadata: refetch,
+    retryFailedLoad: isLoadingError ? refetch : undefined,
   };
 }
