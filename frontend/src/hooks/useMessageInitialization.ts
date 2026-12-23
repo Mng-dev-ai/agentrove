@@ -52,7 +52,9 @@ function settleLocallyEndedTurns(local: Message[], fetched: Message[]): Message[
     if (
       message.stream_status === 'in_progress' ||
       !update ||
-      (!message.unconfirmed_terminal && message.stream_status === update.stream_status)
+      (!message.unconfirmed_terminal &&
+        message.stream_status === update.stream_status &&
+        message.last_seq >= update.last_seq)
     )
       return message;
     changed = true;

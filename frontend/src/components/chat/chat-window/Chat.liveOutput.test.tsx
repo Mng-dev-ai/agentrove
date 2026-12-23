@@ -286,6 +286,30 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(useStreamStore.getState().getStreamByChat('c1')?.messageId).toBe('a2');
   });
 
+  it('shows the last steps of a turn that ended while disconnected as the follow-up runs', async () => {
+    page = [user('u1'), turn('a1')];
+    setActiveTurn('a1');
+    openChat();
+    await awaitAttached();
+
+    page = [
+      user('u1'),
+      turn('a1', {
+        stream_status: 'completed',
+        last_seq: 1000,
+        content_render: {
+          events: [...turnEvents('a1'), ...turnEvents('missed')],
+        },
+      }),
+      user('u2'),
+      makeMessage('a2'),
+    ];
+    act(() => deliverHandoff(1000));
+
+    expect(await screen.findByText('reply missed')).toBeTruthy();
+    expect(useStreamStore.getState().getStreamByChat('c1')?.messageId).toBe('a2');
+  });
+
   it('keeps the earlier turn settled when a handoff and the follow-up stream off screen', async () => {
     page = [user('u1'), turn('a1')];
     savedRender = turnEvents('a1', 'full output');
