@@ -9,6 +9,7 @@ import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { apiClient } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { authService } from '@/services/authService';
 import { useChannelStore } from '@/store/channelStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Channel, ChannelEnvelope } from '@/types/channel.types';
@@ -95,6 +96,51 @@ it('has cleared the local state when a request during the token removal redirect
   finishSave();
   await loggedOut;
   expect(onSuccess).toHaveBeenCalled();
+});
+
+it('does not replay a delete sent during the token removal as the next account', async () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub, exp }))}.s`;
+  const accountB = jwt('user-B');
+  const deletes: ((response: Response) => void)[] = [];
+  const fetchMock = vi.fn((url: string) => {
+    if (url.endsWith('/auth/jwt/login')) {
+      const pair = { access_token: accountB, refresh_token: 'refresh-B' };
+      return Promise.resolve(new Response(JSON.stringify(pair)));
+    }
+    if (url.endsWith('/chat/chats/all')) {
+      if (deletes.length > 0) return Promise.resolve(new Response('{}'));
+      return new Promise<Response>((resolve) => deletes.push(resolve));
+    }
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  await authStorage.setTokens(jwt('user-A'), 'refresh-A');
+  let finishSave = () => {};
+  save.mockClear();
+  save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
+  const { result } = renderHook(() => useLogoutMutation(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  const loggedOut = result.current.mutateAsync();
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+
+  const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+  const ownerDuringRemoval = authStorage.getPageAccountId();
+  finishSave();
+  await loggedOut;
+  expect(authStorage.getPageAccountId()).toBeNull();
+  await authService.login({ username: 'b@example.com', password: 'password' });
+  deletes[0](new Response(null, { status: 401 }));
+
+  expect(await pending).toMatchObject({ status: 0 });
+  const sent = fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/chats/all'));
+  expect(sent).toHaveLength(1);
+  expect(authStorage.getToken()).toBe(accountB);
+  expect(authStorage.getRefreshToken()).toBe('refresh-B');
+  expect(ownerDuringRemoval).toBe('user-A');
 });
 
 it('shows no notification for a channel reply while the stored tokens are being removed', async () => {

@@ -531,6 +531,82 @@ describe('a 401 answered after another sign-in', () => {
     expectAccountBUntouched();
   });
 
+  it('does not replay a request first sent between a sign-out and a sign-in', async () => {
+    await signIn(accountA, 'refresh-A');
+    const answer = holdFirst('/chat/chats/all');
+    await authService.logout(() => {});
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    await authService.login({ username: 'b@example.com', password: 'password' });
+
+    answer(json({ detail: 'missing' }, 401));
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([undefined]);
+    expectAccountBUntouched();
+  });
+
+  describe('when another tab has stored only the first of its new tokens', () => {
+    const storeHalfOfAccountB = () => {
+      localStorage.setItem('auth_token', accountB);
+      localStorage.removeItem('refresh_token');
+    };
+
+    const expectHalfOfAccountBKept = () => {
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(accountB);
+    };
+
+    it('keeps them when the refresh of a request is answered', async () => {
+      const started = startRefresh();
+      await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+      storeHalfOfAccountB();
+
+      answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+      expect(await started).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it.each([
+      { name: 'getBlob', send: () => apiClient.getBlob('/file') },
+      {
+        name: 'openStream',
+        send: () => apiClient.openStream('/file', new AbortController().signal),
+      },
+    ])('keeps them and does not retry $name', async ({ send }) => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst('/file');
+      const pending = send().catch((error: unknown) => error);
+      storeHalfOfAccountB();
+
+      answer(json({ detail: 'expired' }, 401));
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentTo('/file')).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it('keeps them when getValidToken gets the refresh lock', async () => {
+      const expired = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
+      await signIn(expired, 'refresh-A');
+      let grantLock!: () => void;
+      const lock = new Promise<void>((resolve) => (grantLock = resolve));
+      vi.spyOn(navigator.locks, 'request').mockImplementation(((
+        _name: string,
+        callback: () => unknown,
+      ) => lock.then(callback)) as typeof navigator.locks.request);
+      const pending = apiClient.getValidToken().catch((error: unknown) => error);
+      storeHalfOfAccountB();
+
+      grantLock();
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expectHalfOfAccountBKept();
+    });
+  });
+
   it('keeps the new tokens when only the first of their storage events has arrived', async () => {
     await signIn(accountA, 'refresh-A');
     const answer = holdFirst('/chat/chats/all');
@@ -579,14 +655,7 @@ describe('a 401 answered after another sign-in', () => {
 
     it('sends nothing as the next account after a sign-out in this tab', async () => {
       await signIn(accountA, 'refresh-A');
-      const answers: ((response: Response) => void)[] = [];
       const answer = holdFirst(SEARCH);
-      const respond = fetchMock.getMockImplementation()!;
-      fetchMock.mockImplementation((url, init) =>
-        String(url).endsWith(SEARCH) && answers.length === 0 && sentTo(SEARCH).length === 2
-          ? new Promise((resolve) => answers.push(resolve))
-          : respond(url, init),
-      );
       const pending = apiClient.get(SEARCH).catch((error: unknown) => error);
       answer(json({ detail: 'down' }, 503));
       await vi.advanceTimersByTimeAsync(500);
@@ -594,10 +663,8 @@ describe('a 401 answered after another sign-in', () => {
       await vi.advanceTimersByTimeAsync(1000);
       await authService.login({ username: 'b@example.com', password: 'password' });
 
-      answers.forEach((resolve) => resolve(json({ detail: 'missing' }, 401)));
-
-      await pending;
-      expect(sentTo(SEARCH)).not.toContain(`Bearer ${accountB}`);
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentTo(SEARCH)).toEqual([`Bearer ${accountA}`]);
       expectAccountBUntouched();
     });
   });

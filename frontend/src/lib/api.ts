@@ -214,6 +214,9 @@ async function rotateLocalSession(
   observedRefreshToken: string | null,
 ): Promise<string> {
   authStorage.reload();
+  if (authStorage.hasAccountChanged()) {
+    throw new RefreshTokenError(0);
+  }
   const refreshToken = authStorage.getRefreshToken();
   if (!refreshToken) {
     throw new RefreshTokenError(401, 'No refresh token available');
@@ -249,6 +252,9 @@ async function rotateLocalSession(
   }
 
   authStorage.reload();
+  if (authStorage.hasAccountChanged()) {
+    throw new RefreshTokenError(0);
+  }
   const currentRefreshToken = authStorage.getRefreshToken();
   if (currentRefreshToken !== refreshToken) {
     if (!currentRefreshToken) {
@@ -346,7 +352,8 @@ class APIClient {
     ownerId: string | null,
   ): Promise<boolean> {
     this.auth.reload();
-    if (isOtherAccount(ownerId, this.auth.getToken())) {
+    const sentWithoutSession = !sentToken && !ownerId && this.auth.getPageAccountId() !== null;
+    if (sentWithoutSession || isOtherAccount(ownerId, this.auth.getToken())) {
       throw new RefreshTokenError(0);
     }
     if (!this.auth.canRefresh()) {
@@ -485,8 +492,8 @@ class APIClient {
     signal?: AbortSignal,
     headerTimeoutMs: number | null = HEADER_TIMEOUT_MS,
     isRetry = false,
-    ownerId = this.auth.getPageAccountId(),
   ): Promise<Blob> {
+    const ownerId = this.auth.getPageAccountId();
     const token = this.auth.getToken();
     const url = `${this.resolveBaseUrl()}${endpoint}`;
     const config: RequestInit = {
@@ -501,7 +508,7 @@ class APIClient {
 
     if (response.status === 401 && !isRetry) {
       if (await this.recoverFromUnauthorized(token, ownerId)) {
-        return this.getBlob(endpoint, signal, headerTimeoutMs, true, ownerId);
+        return this.getBlob(endpoint, signal, headerTimeoutMs, true);
       }
       throw new Error('Session expired');
     }
@@ -513,12 +520,8 @@ class APIClient {
     return response.blob();
   }
 
-  async openStream(
-    endpoint: string,
-    signal: AbortSignal,
-    isRetry = false,
-    ownerId = this.auth.getPageAccountId(),
-  ): Promise<Response> {
+  async openStream(endpoint: string, signal: AbortSignal, isRetry = false): Promise<Response> {
+    const ownerId = this.auth.getPageAccountId();
     const token = this.auth.getToken();
     const response = await fetch(`${this.resolveBaseUrl()}${endpoint}`, {
       method: 'GET',
@@ -533,7 +536,7 @@ class APIClient {
       !isRetry &&
       (await this.recoverFromUnauthorized(token, ownerId))
     ) {
-      return this.openStream(endpoint, signal, true, ownerId);
+      return this.openStream(endpoint, signal, true);
     }
 
     return response;
