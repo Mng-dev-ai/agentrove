@@ -195,6 +195,30 @@ describe('useInputSubmit — submitOrStop stop paths', () => {
   });
 });
 
+describe('useInputSubmit — Enter while a turn is starting', () => {
+  it('keeps the text without stopping, sending or queuing', () => {
+    const opts = makeOptions({ isLoading: true });
+    const { result } = renderWithDraft(opts, 'follow-up', []);
+    act(() => result.current.submit.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+    expect(queueMessage).not.toHaveBeenCalled();
+    expect(result.current.inputMessage).toBe('follow-up');
+  });
+
+  it.each([
+    { isRecording: true, isLoading: true },
+    { videosReady: false, isLoading: true },
+  ])('neither stops nor submits (%o)', (state) => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { opts, result } = render({ formRef, ...state });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
 describe('useInputSubmit — submitOrStop queue path', () => {
   it('threads the per-chat worktree and base branch into the queued options', async () => {
     useChatSettingsStore.getState().setWorktree('chat-1', true);
@@ -306,14 +330,19 @@ describe('useInputSubmit — while recording', () => {
     expect(opts.onSubmit).not.toHaveBeenCalled();
   });
 
-  it.each([{ isStreaming: true, hasContent: false }, { isLoading: true }])(
-    'still stops the agent (%o)',
-    (state) => {
-      const { opts, result } = render({ isRecording: true, ...state });
-      act(() => result.current.handleKeyDown(keyDown('Enter')));
-      expect(opts.onStopStream).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('still stops a running turn on Enter', () => {
+    const { opts, result } = render({ isRecording: true, isStreaming: true, hasContent: false });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('still stops a starting turn on click', () => {
+    const { opts, result } = render({ isRecording: true, isLoading: true });
+    act(() =>
+      result.current.handleSendClick({ preventDefault: vi.fn() } as unknown as React.MouseEvent),
+    );
+    expect(opts.onStopStream).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('useInputSubmit — while the microphone permission is pending', () => {
@@ -401,6 +430,16 @@ describe('useInputSubmit — keyboard handling', () => {
 });
 
 describe('useInputSubmit — /btw side question', () => {
+  it('asks on Enter while a turn is starting without stopping it', () => {
+    vi.mocked(startSideQuestion).mockResolvedValue(undefined);
+    const opts = makeOptions({ isLoading: true, chat: forkableChat, chatModel: forkableModel });
+    const { result } = renderWithDraft(opts, '/btw where is retry?', []);
+    act(() => result.current.submit.handleKeyDown(keyDown('Enter')));
+
+    expect(startSideQuestion).toHaveBeenCalledTimes(1);
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+  });
+
   it('keeps a file added to the composer while the side question was starting', async () => {
     let finishStart!: () => void;
     vi.mocked(startSideQuestion).mockReturnValue(
