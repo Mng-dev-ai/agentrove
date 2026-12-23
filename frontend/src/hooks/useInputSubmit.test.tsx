@@ -65,6 +65,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = 
     disabled: false,
     hasContent: true,
     onSubmit: vi.fn(),
+    isEnhancing: false,
     isRecording: false,
     videosReady: true,
     isStreaming: false,

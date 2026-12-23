@@ -10,6 +10,7 @@ import { isSendDisabled, type InputState } from './InputContext';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
+import { chatService } from '@/services/chatService';
 import { queueService } from '@/services/queueService';
 import { useAuthStore } from '@/store/authStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
@@ -29,7 +30,7 @@ vi.mock('@/services/settingsService', () => ({
   settingsService: { getSettings: () => Promise.resolve({ auto_steer_queued_messages: false }) },
 }));
 vi.mock('@/services/chatService', () => ({
-  chatService: { getChat: () => new Promise(() => {}) },
+  chatService: { getChat: () => new Promise(() => {}), enhancePrompt: vi.fn() },
 }));
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -167,6 +168,34 @@ describe('Input send/queue path', () => {
     expect(queueService.queueMessage).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it.each([{ isStreaming: false }, { isStreaming: true }])(
+    'keeps the draft on Enter until its enhancement arrives (%o)',
+    async ({ isStreaming }) => {
+      let finishEnhancing!: (text: string) => void;
+      vi.mocked(chatService.enhancePrompt).mockReturnValue(
+        new Promise((resolve) => (finishEnhancing = resolve)),
+      );
+      const { onSubmit, textbox, send } = renderComposer({ isStreaming });
+      fireEvent.change(textbox, { target: { value: 'old' } });
+      fireEvent.click(screen.getByLabelText('Enhance prompt'));
+      await screen.findByLabelText('Enhancing prompt…');
+
+      fireEvent.keyDown(textbox, { key: 'Enter' });
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(queueService.queueMessage).not.toHaveBeenCalled();
+      expect(textbox.value).toBe('old');
+
+      await act(async () => finishEnhancing('enhanced'));
+      expect(textbox.value).toBe('enhanced');
+      send('enhanced');
+      if (isStreaming) {
+        await waitFor(() => expect(queueService.queueMessage).toHaveBeenCalledTimes(1));
+      } else {
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
 
   it('keeps the audio chip when the submit does not send', () => {
     vi.stubGlobal(
