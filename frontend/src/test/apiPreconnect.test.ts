@@ -26,6 +26,7 @@ it.each([
   ['mobile', 'https://api.example.invalid:8443/api/v1', ['https://api.example.invalid:8443']],
   ['web', 'https://api.example.invalid:8443/api/v1', []],
   ['mobile', '/api/v1', []],
+  ['mobile', 'https://', []],
 ])('preconnects a %s build with API %s to %j', async (platform, apiUrl, origins) => {
   const html = await buildIndexHtml(platform, apiUrl);
 

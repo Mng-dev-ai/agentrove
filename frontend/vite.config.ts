@@ -40,6 +40,7 @@ function apiPreconnectPlugin(): Plugin {
   let env: Record<string, unknown> = {};
   return {
     name: 'agentrove:api-preconnect',
+    apply: 'build',
     configResolved: (config) => {
       env = config.env;
     },
@@ -47,6 +48,7 @@ function apiPreconnectPlugin(): Plugin {
       const apiUrl = env.VITE_API_BASE_URL;
       if (env.VITE_PLATFORM !== 'mobile') return;
       if (typeof apiUrl !== 'string' || !/^https?:\/\//i.test(apiUrl)) return;
+      if (!URL.canParse(apiUrl)) return;
       return [
         {
           tag: 'link',
