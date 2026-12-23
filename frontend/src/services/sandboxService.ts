@@ -22,13 +22,22 @@ import type {
 } from '@/types/sandbox.types';
 import { validateRequired } from '@/utils/validation';
 
+// Headers arrive only once the command ends; the backend allows each one 120 s
+const COMMAND_TIMEOUT_MS = 130_000;
+// A diff can take three commands in a row
+const DIFF_TIMEOUT_MS = 3 * COMMAND_TIMEOUT_MS;
+
 async function getSandboxFilesMetadata(sandboxId: string, cwd?: string): Promise<FileMetadata[]> {
   validateRequired(sandboxId, 'Sandbox ID');
 
   return serviceCall(async () => {
     const qs = buildQueryString({ cwd });
     const url = `/sandbox/${sandboxId}/files/metadata${qs}`;
-    const response = await resolveSandboxClient(sandboxId).get<{ files: FileMetadata[] }>(url);
+    const response = await resolveSandboxClient(sandboxId).get<{ files: FileMetadata[] }>(
+      url,
+      undefined,
+      COMMAND_TIMEOUT_MS,
+    );
 
     if (!response || !response.files) {
       return [];
@@ -44,7 +53,11 @@ async function getFileContent(sandboxId: string, filePath: string): Promise<File
 
   return serviceCall(async () => {
     const url = `/sandbox/${sandboxId}/files/content/${filePath}`;
-    const response = await resolveSandboxClient(sandboxId).get<FileContent>(url);
+    const response = await resolveSandboxClient(sandboxId).get<FileContent>(
+      url,
+      undefined,
+      COMMAND_TIMEOUT_MS,
+    );
 
     if (!response) {
       throw new NotFoundError('File not found');
@@ -105,6 +118,8 @@ async function getGitDiff(
     });
     const response = await resolveSandboxClient(sandboxId).get<GitDiffData>(
       `/sandbox/${sandboxId}/git/diff${qs}`,
+      undefined,
+      DIFF_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get git diff');
   });
@@ -117,6 +132,8 @@ async function getGitChangedPaths(sandboxId: string, cwd?: string): Promise<GitC
     const qs = buildQueryString({ cwd });
     const response = await resolveSandboxClient(sandboxId).get<GitChangedPathsData>(
       `/sandbox/${sandboxId}/git/changed-paths${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get changed paths');
   });
@@ -129,6 +146,8 @@ async function getGitDiffStats(sandboxId: string, cwd?: string): Promise<GitDiff
     const qs = buildQueryString({ cwd });
     const response = await resolveSandboxClient(sandboxId).get<GitDiffStatsData>(
       `/sandbox/${sandboxId}/git/diff-stats${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get diff stats');
   });
@@ -158,6 +177,8 @@ async function getGitFileBaseline(
     const qs = buildQueryString({ path, cwd });
     const response = await resolveSandboxClient(sandboxId).get<GitFileBaselineData>(
       `/sandbox/${sandboxId}/git/file-baseline${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get file baseline');
   });
@@ -170,6 +191,8 @@ async function getGitBranches(sandboxId: string, cwd?: string): Promise<GitBranc
     const qs = buildQueryString({ cwd });
     const response = await resolveSandboxClient(sandboxId).get<GitBranchesData>(
       `/sandbox/${sandboxId}/git/branches${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get git branches');
   });
@@ -298,6 +321,8 @@ async function getGitRemoteUrl(sandboxId: string, cwd?: string): Promise<GitRemo
     const qs = buildQueryString({ cwd });
     const response = await resolveSandboxClient(sandboxId).get<GitRemoteUrlData>(
       `/sandbox/${sandboxId}/git/remote-url${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to get remote URL');
   });
@@ -319,6 +344,8 @@ async function searchInFiles(sandboxId: string, params: SearchParams): Promise<S
     });
     const response = await resolveSandboxClient(sandboxId).get<SearchResponse>(
       `/sandbox/${sandboxId}/search${qs}`,
+      undefined,
+      COMMAND_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to search files');
   });

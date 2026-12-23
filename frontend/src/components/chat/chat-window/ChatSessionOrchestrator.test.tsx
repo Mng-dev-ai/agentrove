@@ -33,7 +33,8 @@ function Composer() {
 }
 
 function Pane() {
-  const { currentChat, fetchedMessages, hasFetchedMessages, messagesQuery } = useChatData('c1');
+  const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
+    useChatData('c1');
   return (
     <ChatProvider chatId="c1">
       <ChatSessionOrchestrator
@@ -41,6 +42,7 @@ function Pane() {
         currentChat={currentChat}
         fetchedMessages={fetchedMessages}
         hasFetchedMessages={hasFetchedMessages}
+        threadRead={threadRead}
         messagesQuery={messagesQuery}
       >
         <Composer />

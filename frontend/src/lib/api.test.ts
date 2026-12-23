@@ -5,6 +5,7 @@ const { onSessionExpired } = vi.hoisted(() => ({ onSessionExpired: vi.fn() }));
 
 vi.mock('@/utils/authSession', () => ({ invalidateSessionAndRedirect: onSessionExpired }));
 
+import { sandboxService } from '@/services/sandboxService';
 import { apiClient, getMachineClient } from './api';
 import { withAuth } from '@/services/base/BaseService';
 import { NetworkError } from '@/types/errors.types';
@@ -435,5 +436,79 @@ describe('getValidToken', () => {
 
     await expect(apiClient.getValidToken()).resolves.toBeNull();
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('APIClient GET header timeout', () => {
+  const hang = (_url: unknown, init?: RequestInit) =>
+    new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () =>
+        reject(new DOMException('The operation was aborted', 'AbortError')),
+      );
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fails a GET without headers after 20 s, but not a POST', async () => {
+    fetchMock.mockImplementation(hang);
+    const settled: string[] = [];
+    const get = apiClient
+      .get('/thing')
+      .catch((error: { code: string }) => settled.push(error.code));
+    void apiClient.post('/thing', {}).catch(() => settled.push('post'));
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await get;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toEqual(['HEADER_TIMEOUT']);
+  });
+
+  it('lets a sandbox read answer after 25 s, but not a default GET', async () => {
+    fetchMock.mockImplementation(
+      (url, init) =>
+        new Promise((resolve, reject) => {
+          void hang(url, init).catch(reject);
+          setTimeout(() => resolve(new Response('{"content":"text"}')), 25_000);
+        }),
+    );
+    const read = sandboxService.getFileContent('s', 'a.txt');
+    const settled: string[] = [];
+    void apiClient.get('/thing').catch((error: { code: string }) => settled.push(error.code));
+
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(settled).toEqual(['HEADER_TIMEOUT']);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(read).resolves.toEqual({ content: 'text' });
+  });
+
+  it('leaves a slow body alone, and still lets the caller abort it', async () => {
+    let sent!: AbortSignal;
+    let finishBody!: (chunk: string) => void;
+    fetchMock.mockImplementation(async (_url, init) => {
+      sent = init!.signal!;
+      return {
+        ok: true,
+        status: 200,
+        text: () => new Promise<string>((resolve) => (finishBody = resolve)),
+      } as Response;
+    });
+    const caller = new AbortController();
+    const result = apiClient.get('/thing', caller.signal);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.aborted).toBe(false);
+    caller.abort();
+    expect(sent.aborted).toBe(true);
+
+    finishBody('{"id":7}');
+    await expect(result).resolves.toEqual({ id: 7 });
   });
 });

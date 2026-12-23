@@ -6,9 +6,13 @@ import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useUIStore } from '@/store/uiStore';
 import type { Chat } from '@/types/chat.types';
+import { HEADER_TIMEOUT, NotFoundError, ServiceError } from '@/types/errors.types';
 import { ChatPage } from './ChatPage';
 
-const chatData = vi.hoisted(() => ({ currentChat: undefined as Chat | undefined }));
+const chatData = vi.hoisted(() => ({
+  currentChat: undefined as Chat | undefined,
+  splitErrors: {} as Record<string, Error>,
+}));
 const viewport = vi.hoisted(() => ({ isMobile: false }));
 const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn() }));
 
@@ -26,7 +30,10 @@ vi.mock('@/hooks/useChatData', () => ({
   }),
 }));
 vi.mock('@/hooks/queries/useChatQueries', () => ({
-  useChatQuery: () => ({ data: undefined, isError: false }),
+  useChatQuery: (id: string | undefined) => ({
+    data: undefined,
+    error: id ? (chatData.splitErrors[id] ?? null) : null,
+  }),
   markChatViewed: () => Promise.resolve(),
 }));
 vi.mock('@/hooks/useSandboxFiles', () => ({
@@ -78,6 +85,7 @@ describe('ChatPage split panes', () => {
   });
 
   afterEach(() => {
+    chatData.splitErrors = {};
     useUIStore.getState().resetWorkspace();
   });
 
@@ -114,6 +122,27 @@ describe('ChatPage split panes', () => {
     ]);
     expect(ui.focusedTile).toBe('agent:split-2');
     expect(ui.activeAgentTile).toBe('agent:split-2');
+  });
+
+  it('closes a split whose chat is gone and keeps one whose read failed', () => {
+    chatData.splitErrors = {
+      'split-a': new ServiceError('timed out', HEADER_TIMEOUT),
+      'split-b': new NotFoundError('Chat not found'),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/chat/primary-chat']}>
+          <Routes>
+            <Route path="/chat/:chatId" element={<ChatPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    act(() => {
+      useUIStore.getState().openChatInSplit('split-a');
+      useUIStore.getState().openChatInSplit('split-b');
+    });
+    expect(useUIStore.getState().splitChatIds).toEqual(['split-a']);
   });
 
   it('keeps the promoted chat jumps through the route change', () => {

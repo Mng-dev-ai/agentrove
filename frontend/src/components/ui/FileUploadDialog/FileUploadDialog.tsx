@@ -69,7 +69,12 @@ export const FileUploadDialog = memo(function FileUploadDialog({
         >
           {files.length > 0 ? (
             <div className={styles.files}>
-              <FilePreviewList files={files} previewUrls={previewUrls} onRemoveFile={removeFile} />
+              <FilePreviewList
+                machineId={machineId}
+                files={files}
+                previewUrls={previewUrls}
+                onRemoveFile={removeFile}
+              />
               <Button
                 type="button"
                 variant="ghost"

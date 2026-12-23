@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ServiceError } from '@/services/base/ServiceError';
-import { isTransientStatus } from '@/types/errors.types';
+import { isHeaderTimeout, isTransientStatus } from '@/types/errors.types';
 
 export interface ListLoadState {
   loadFailed: boolean;
@@ -9,9 +9,10 @@ export interface ListLoadState {
 }
 
 // APIClient already retries a GET once on 500/503/504, so list loads retry once more only
-// for failures it skipped that can be transient (network, 502) and never for 4xx.
+// for failures it skipped that can be transient (network, 502) and never for 4xx
+// or a header timeout, which the user already waited out.
 export function retryTransientOnce(failureCount: number, error: Error): boolean {
-  if (failureCount > 0) return false;
+  if (failureCount > 0 || isHeaderTimeout(error)) return false;
   if (!(error instanceof ServiceError) || error.status === undefined) return true;
   return error.status >= 500 && !isTransientStatus(error.status);
 }

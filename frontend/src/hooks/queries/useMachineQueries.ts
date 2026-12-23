@@ -96,13 +96,13 @@ const instanceQuery = (machineId: string) => ({
   staleTime: 30_000,
 });
 
-export const useUploadLimitsQuery = (machineId: string) => {
+export const useUploadLimitsQuery = (machineId: string, options?: { enabled: boolean }) => {
   const online = useMachineOnline(machineId);
   const launchSettled = useLaunchSettled();
   return useQuery({
     ...instanceQuery(machineId),
     select: uploadLimitsFromInstance,
-    enabled: online && launchSettled,
+    enabled: (options?.enabled ?? true) && online && launchSettled,
   });
 };
 

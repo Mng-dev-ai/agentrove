@@ -3,6 +3,7 @@ import { FilePreviewList } from '@/components/ui/FilePreviewList/FilePreviewList
 import styles from './InputAttachments.module.scss';
 
 interface InputAttachmentsProps {
+  machineId: string;
   files: File[];
   previewUrls: string[];
   onRemoveFile: (index: number) => void;
@@ -10,6 +11,7 @@ interface InputAttachmentsProps {
 }
 
 export const InputAttachments = memo(function InputAttachments({
+  machineId,
   files,
   previewUrls,
   onRemoveFile,
@@ -20,6 +22,7 @@ export const InputAttachments = memo(function InputAttachments({
   return (
     <div className={styles['input-attachments']}>
       <FilePreviewList
+        machineId={machineId}
         files={files}
         previewUrls={previewUrls}
         onRemoveFile={onRemoveFile}

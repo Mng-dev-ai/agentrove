@@ -43,12 +43,17 @@ export class NotFoundError extends ServiceError {
   }
 }
 
+export const HEADER_TIMEOUT = 'HEADER_TIMEOUT';
+
 export class NetworkError extends ServiceError {
-  constructor(message = 'Network request failed') {
-    super(message, 'NETWORK_ERROR');
+  constructor(message = 'Network request failed', code = 'NETWORK_ERROR') {
+    super(message, code);
     this.name = 'NetworkError';
   }
 }
+
+export const isHeaderTimeout = (error: unknown): boolean =>
+  error instanceof ServiceError && error.code === HEADER_TIMEOUT;
 
 export function isTransientStatus(status: number): boolean {
   return status === 500 || status === 503 || status === 504;

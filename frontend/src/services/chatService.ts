@@ -28,6 +28,9 @@ import type { FileContent, GitCommitResult } from '@/types/sandbox.types';
 import type { CursorPaginationParams, PaginatedChats, PaginatedMessages } from '@/types/api.types';
 import type { ComposerSelection } from '@/store/uiStore';
 
+// The backend allows the read in a Docker sandbox 30 s
+const OUTSIDE_FILE_TIMEOUT_MS = 40_000;
+
 function buildChatFormData(request: ChatRequest): FormData {
   const formData = new FormData();
   formData.append('prompt', request.prompt);
@@ -334,6 +337,8 @@ async function getOutsideFile(chatId: string, path: string): Promise<FileContent
   return serviceCall(async () => {
     const response = await resolveChatClient(chatId).get<FileContent>(
       `/chat/chats/${chatId}/outside-file?path=${encodeURIComponent(path)}`,
+      undefined,
+      OUTSIDE_FILE_TIMEOUT_MS,
     );
     return ensureResponse(response, 'Failed to fetch file');
   });

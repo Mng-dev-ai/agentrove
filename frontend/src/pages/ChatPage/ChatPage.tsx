@@ -44,7 +44,7 @@ export function ChatPage() {
   const launchSettled = useLaunchSettled();
   const isWorkspaceLoaded = useUIStore((s) => s.currentWorkspaceChatId === chatId);
 
-  const { currentChat, chatError, fetchedMessages, hasFetchedMessages, messagesQuery } =
+  const { currentChat, chatError, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
     useChatData(chatId);
 
   // Evicted from the lists before /, so / can't offer it again while they are stale
@@ -65,7 +65,7 @@ export function ChatPage() {
     if (isRestored && currentChat.archived_at) navigate('/', { replace: true });
   }, [currentChat, isRestored, navigate]);
 
-  // Share AgentPane's chat-query cache; also drive split close-on-error.
+  // Share AgentPane's chat-query cache; also close a split whose chat is gone.
   const splitQuery1 = useChatQuery(splitChatIds[0], {
     enabled: !!splitChatIds[0] && launchSettled,
   });
@@ -75,15 +75,18 @@ export function ChatPage() {
   const splitQuery3 = useChatQuery(splitChatIds[2], {
     enabled: !!splitChatIds[2] && launchSettled,
   });
+  const isSplit1Gone = isNotFoundError(splitQuery1.error);
+  const isSplit2Gone = isNotFoundError(splitQuery2.error);
+  const isSplit3Gone = isNotFoundError(splitQuery3.error);
   useEffect(() => {
-    if (splitChatIds[0] && splitQuery1.isError) {
+    if (splitChatIds[0] && isSplit1Gone) {
       useUIStore.getState().closeSplitChat(splitChatIds[0]);
-    } else if (splitChatIds[1] && splitQuery2.isError) {
+    } else if (splitChatIds[1] && isSplit2Gone) {
       useUIStore.getState().closeSplitChat(splitChatIds[1]);
-    } else if (splitChatIds[2] && splitQuery3.isError) {
+    } else if (splitChatIds[2] && isSplit3Gone) {
       useUIStore.getState().closeSplitChat(splitChatIds[2]);
     }
-  }, [splitChatIds, splitQuery1.isError, splitQuery2.isError, splitQuery3.isError]);
+  }, [splitChatIds, isSplit1Gone, isSplit2Gone, isSplit3Gone]);
 
   // Restore/stash per chat. Must run before split-rebuild below (else restore wipes it).
   const prevChatIdForResetRef = useRef(chatId);
@@ -301,6 +304,7 @@ export function ChatPage() {
         currentChat={currentChat}
         fetchedMessages={fetchedMessages}
         hasFetchedMessages={hasFetchedMessages}
+        threadRead={threadRead}
         messagesQuery={messagesQuery}
       >
         {isWorkspaceLoaded && (

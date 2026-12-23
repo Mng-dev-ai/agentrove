@@ -1,14 +1,24 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { useServerReachability } from '@/hooks/queries/useAuthQueries';
 import { queryClient } from '@/lib/queryClient';
 import { logger } from '@/utils/logger';
 import { syncChatStatus } from '@/services/chatStatusSync';
 import { chatStorage } from '@/utils/storage';
 import { useStreamStore } from '@/store/streamStore';
 import { pruneIfStillOrphan } from '@/utils/activeStreams';
+import { useChatMachineId } from '@/store/machineOrigin';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { Message } from '@/types/chat.types';
 import type { StreamState } from '@/types/stream.types';
+
+interface UseStreamReconnectResult {
+  // Whether a turn is running is unknown until a check answers
+  checkFailed: boolean;
+  // Sends a failed or unanswered check again
+  retryCheck: () => void;
+}
 
 interface UseStreamReconnectParams {
   chatId: string | undefined;
@@ -45,7 +55,12 @@ export function useStreamReconnect({
   setMessages,
   addMessageToCache,
   replayStream,
-}: UseStreamReconnectParams): void {
+}: UseStreamReconnectParams): UseStreamReconnectResult {
+  const [check, setCheck] = useState<'none' | 'pending' | 'failed'>('none');
+  const [attempt, setAttempt] = useState(0);
+  const retryCheck = useCallback(() => {
+    if (check !== 'none') setAttempt((current) => current + 1);
+  }, [check]);
   const announcedMessageId = useStreamStore(
     (state) => state.activeStreamMetadata.find((stream) => stream.chatId === chatId)?.messageId,
   );
@@ -56,6 +71,7 @@ export function useStreamReconnect({
   selectedModelIdRef.current = selectedModelId;
 
   useEffect(() => {
+    setCheck('none');
     if (!chatId || isInitialLoading || !hasFetchedMessages) return;
     if (streamState !== 'idle' || currentMessageId || wasAborted) return;
 
@@ -65,8 +81,10 @@ export function useStreamReconnect({
       try {
         if (useStreamStore.getState().getStreamByChat(chatId)) return;
 
+        setCheck('pending');
         const status = await syncChatStatus(chatId, () => !cancelled);
         if (cancelled) return;
+        setCheck('none');
 
         if (!status?.has_active_task) {
           if (pruneIfStillOrphan(chatId, false) || !status) return;
@@ -129,6 +147,7 @@ export function useStreamReconnect({
         await replayStream(targetMessageId, replayAfterSeq);
       } catch (checkError) {
         logger.error('Active task check failed', 'useStreamReconnect', checkError);
+        if (!cancelled) setCheck('failed');
       }
     };
 
@@ -139,6 +158,7 @@ export function useStreamReconnect({
     };
   }, [
     chatId,
+    attempt,
     announcedMessageId,
     currentMessageId,
     hasFetchedMessages,
@@ -151,4 +171,15 @@ export function useStreamReconnect({
     setCurrentMessageId,
     setMessages,
   ]);
+
+  const { isUnreachable } = useServerReachability();
+  const isLocal = useChatMachineId(chatId) === LOCAL_MACHINE_ID;
+  const wasUnreachableRef = useRef(isUnreachable);
+  useEffect(() => {
+    const isBack = wasUnreachableRef.current && !isUnreachable;
+    wasUnreachableRef.current = isUnreachable;
+    if (isBack && isLocal) retryCheck();
+  }, [isLocal, isUnreachable, retryCheck]);
+
+  return { checkFailed: check === 'failed', retryCheck };
 }

@@ -43,6 +43,7 @@ export function ComposerAttachmentSlots({
     <>
       <DropIndicator visible={isDragging} fileType="any" message="Drop your files here" />
       <InputAttachments
+        machineId={machineId}
         files={files}
         previewUrls={previewUrls}
         onRemoveFile={onRemoveFile}
