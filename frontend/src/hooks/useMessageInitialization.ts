@@ -103,7 +103,11 @@ export function useMessageInitialization({
     if (!fetchedMessages || !chatId) return;
 
     if (wasAborted) {
-      setMessages((prev) => addFetchedAttachments(prev, fetchedMessages));
+      setMessages((prev) =>
+        prev.length === 0
+          ? fetchedMessages.map(normalizeMessage)
+          : addFetchedAttachments(prev, fetchedMessages),
+      );
       return;
     }
 

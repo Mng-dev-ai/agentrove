@@ -243,6 +243,23 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(screen.queryByText('partial output')).toBeNull();
   });
 
+  it('shows the messages when Stop comes before the first page', async () => {
+    page = [user('u1'), turn('a1')];
+    setActiveTurn('a1');
+    const { unmount } = openChat();
+    await awaitAttached();
+    unmount();
+    queryClient.removeQueries({ queryKey: queryKeys.messages('c1') });
+    const releasePage = holdNextPage();
+    openChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(useStreamStore.getState().getStreamByChat('c1')).toBeUndefined());
+    await act(async () => releasePage());
+    expect(await screen.findByText('reply a1')).toBeTruthy();
+    expect(rollups()).toHaveLength(1);
+  });
+
   it.each([1000, null])(
     'settles the earlier turn at a queue handoff with a prior duration of %s, before any page',
     async (priorDurationMs) => {
