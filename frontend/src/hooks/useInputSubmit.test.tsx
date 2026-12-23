@@ -406,6 +406,16 @@ describe('useInputSubmit — keyboard handling', () => {
 });
 
 describe('useInputSubmit — /btw side question', () => {
+  it('asks on Enter while a turn is starting without stopping it', () => {
+    vi.mocked(startSideQuestion).mockResolvedValue(undefined);
+    const opts = makeOptions({ isLoading: true, chat: forkableChat, chatModel: forkableModel });
+    const { result } = renderWithDraft(opts, '/btw where is retry?', []);
+    act(() => result.current.submit.handleKeyDown(keyDown('Enter')));
+
+    expect(startSideQuestion).toHaveBeenCalledTimes(1);
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+  });
+
   it('keeps a file added to the composer while the side question was starting', async () => {
     let finishStart!: () => void;
     vi.mocked(startSideQuestion).mockReturnValue(

@@ -97,167 +97,174 @@ export function useInputSubmit({
     [disabled, hasContent, isRecording, videosReady, onSubmit],
   );
 
-  const submitOrStop = useCallback(() => {
-    if (isStreaming && !hasContent) {
-      onStopStream?.();
-      return;
-    }
-
-    if (disabled) return;
-
-    if (isRecording || !videosReady) {
-      if (isLoading && !isStreaming) onStopStream?.();
-      return;
-    }
-
-    const { getDraft, openReturn, closeReturn } = useDraftStore.getState();
-    const sideQuestion = sideQuestionIntent(messageRef.current, chat, chatModel);
-    if (sideQuestion) {
-      if (sideQuestion.kind === 'refuse') toast.error(sideQuestion.message);
-      if (sideQuestion.kind !== 'ask' || sideQuestionPendingRef.current) return;
-      const text = messageRef.current;
-      const parentChatId = sideQuestion.chat.id;
-      const sideAgentKind = sideQuestion.model.agent_kind;
-      const sentFiles = attachedFiles ?? [];
-      const sentSelections = attachedSelections;
-      const ticket = openReturn(parentChatId);
-      sideQuestionPendingRef.current = true;
-      onAttach?.([]);
-      void startSideQuestion(
-        sideQuestion,
-        {
-          prompt: formatComposerSelections(sentSelections, sideQuestion.question),
-          attachedFiles,
-        },
-        {
-          permissionMode: coercePermissionModeForAgent(permissionMode, sideAgentKind),
-          thinkingMode: coerceThinkingModeForAgent(thinkingMode, sideAgentKind, sideQuestion.model),
-          personaName: resolvePersona(persona, personas),
-        },
-      )
-        .then(() => {
-          closeReturn(ticket);
-          if (getDraft(parentChatId).text === text) setMessage('');
-          const uiStore = useUIStore.getState();
-          const current = uiStore.composerSelectionsByChat[parentChatId] ?? [];
-          for (let index = current.length - 1; index >= 0; index -= 1) {
-            if (sentSelections.includes(current[index])) {
-              uiStore.removeComposerSelection(parentChatId, index);
-            }
-          }
-        })
-        .catch((error: unknown) => {
-          if (closeReturn(ticket)) {
-            returnDraft(parentChatId, { text: '', files: sentFiles, selections: [] });
-          }
-          toast.error(sideQuestionErrorMessage(error));
-        })
-        .finally(() => {
-          sideQuestionPendingRef.current = false;
-        });
-      return;
-    }
-
-    if (isStreaming && hasContent && chatId) {
-      // Fire-and-forget queue + clear draft — guard model or the message is lost.
-      if (!selectedModelId) {
-        toast.error('Please select an AI model');
+  const submitOrStop = useCallback(
+    (stopStarting = true) => {
+      if (isStreaming && !hasContent) {
+        onStopStream?.();
         return;
       }
-      const settings = useChatSettingsStore.getState();
-      const effectivePermissionMode = coercePermissionModeForAgent(permissionMode, agentKind);
-      const effectiveThinkingMode = coerceThinkingModeForAgent(
-        thinkingMode,
-        agentKind,
-        selectedModel,
-      );
-      const worktree = settings.worktreeByChat[chatId] ?? DEFAULT_WORKTREE;
-      const baseBranch = settings.worktreeBaseBranchByChat[chatId];
-      const fastMode = settings.fastModeByChat[chatId] ?? DEFAULT_FAST_MODE;
-      const validPersona = resolvePersona(persona, personas);
-      const text = messageRef.current;
-      const sentFiles = attachedFiles ?? [];
-      const fullMessage = buildComposerPrompt(attachedSelections, text.trim(), sentFiles);
-      const ticket = openReturn(chatId);
-      void fetchAutoSteerQueuedMessages(queryClient, chatMachineId(chatId))
-        .then(async (autoSteer) => {
-          const sendNow = autoSteer && !sentFiles.some(isUploadedVideoFile);
-          const result = await useMessageQueueStore
-            .getState()
-            .queueMessage(chatId, fullMessage, selectedModelId, {
-              permissionMode: effectivePermissionMode,
-              thinkingMode: effectiveThinkingMode,
-              worktree,
-              baseBranch,
-              fastMode,
-              selectedPersonaName: validPersona,
-              files: attachedFiles ?? undefined,
-              sendNow,
-            });
-          closeReturn(ticket);
-          if (result.send_now_failed) {
-            void useMessageQueueStore.getState().fetchQueue(chatId);
-          }
-          if (sendNow && !useStreamStore.getState().getStreamByChat(chatId)) {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
-          }
-        })
-        .catch((error: unknown) => {
-          if (closeReturn(ticket)) {
-            returnDraft(chatId, { text, files: sentFiles, selections: attachedSelections });
-          }
-          toast.error(error instanceof Error ? error.message : 'Failed to send message');
-        });
-      setMessage('');
-      onAttach?.([]);
-      if (attachedSelections.length > 0) useUIStore.getState().clearComposerSelections(chatId);
-      return;
-    }
 
-    if (isLoading) {
-      onStopStream?.();
-      return;
-    }
+      if (disabled) return;
 
-    if (!hasContent) return;
+      if (isRecording || !videosReady) {
+        if (stopStarting && isLoading && !isStreaming) onStopStream?.();
+        return;
+      }
 
-    const formElement = formRef.current;
-    if (formElement && typeof formElement.requestSubmit === 'function') {
-      formElement.requestSubmit();
-      return;
-    }
+      const { getDraft, openReturn, closeReturn } = useDraftStore.getState();
+      const sideQuestion = sideQuestionIntent(messageRef.current, chat, chatModel);
+      if (sideQuestion) {
+        if (sideQuestion.kind === 'refuse') toast.error(sideQuestion.message);
+        if (sideQuestion.kind !== 'ask' || sideQuestionPendingRef.current) return;
+        const text = messageRef.current;
+        const parentChatId = sideQuestion.chat.id;
+        const sideAgentKind = sideQuestion.model.agent_kind;
+        const sentFiles = attachedFiles ?? [];
+        const sentSelections = attachedSelections;
+        const ticket = openReturn(parentChatId);
+        sideQuestionPendingRef.current = true;
+        onAttach?.([]);
+        void startSideQuestion(
+          sideQuestion,
+          {
+            prompt: formatComposerSelections(sentSelections, sideQuestion.question),
+            attachedFiles,
+          },
+          {
+            permissionMode: coercePermissionModeForAgent(permissionMode, sideAgentKind),
+            thinkingMode: coerceThinkingModeForAgent(
+              thinkingMode,
+              sideAgentKind,
+              sideQuestion.model,
+            ),
+            personaName: resolvePersona(persona, personas),
+          },
+        )
+          .then(() => {
+            closeReturn(ticket);
+            if (getDraft(parentChatId).text === text) setMessage('');
+            const uiStore = useUIStore.getState();
+            const current = uiStore.composerSelectionsByChat[parentChatId] ?? [];
+            for (let index = current.length - 1; index >= 0; index -= 1) {
+              if (sentSelections.includes(current[index])) {
+                uiStore.removeComposerSelection(parentChatId, index);
+              }
+            }
+          })
+          .catch((error: unknown) => {
+            if (closeReturn(ticket)) {
+              returnDraft(parentChatId, { text: '', files: sentFiles, selections: [] });
+            }
+            toast.error(sideQuestionErrorMessage(error));
+          })
+          .finally(() => {
+            sideQuestionPendingRef.current = false;
+          });
+        return;
+      }
 
-    const formEvent = new Event('submit', {
-      bubbles: true,
-      cancelable: true,
-    }) as unknown as React.FormEvent;
-    onSubmit(formEvent);
-  }, [
-    disabled,
-    hasContent,
-    isRecording,
-    videosReady,
-    isLoading,
-    isStreaming,
-    onStopStream,
-    onSubmit,
-    chatId,
-    chat,
-    chatModel,
-    attachedFiles,
-    attachedSelections,
-    setMessage,
-    onAttach,
-    agentKind,
-    selectedModelId,
-    selectedModel,
-    personas,
-    permissionMode,
-    thinkingMode,
-    persona,
-    formRef,
-    messageRef,
-  ]);
+      if (isStreaming && hasContent && chatId) {
+        // Fire-and-forget queue + clear draft — guard model or the message is lost.
+        if (!selectedModelId) {
+          toast.error('Please select an AI model');
+          return;
+        }
+        const settings = useChatSettingsStore.getState();
+        const effectivePermissionMode = coercePermissionModeForAgent(permissionMode, agentKind);
+        const effectiveThinkingMode = coerceThinkingModeForAgent(
+          thinkingMode,
+          agentKind,
+          selectedModel,
+        );
+        const worktree = settings.worktreeByChat[chatId] ?? DEFAULT_WORKTREE;
+        const baseBranch = settings.worktreeBaseBranchByChat[chatId];
+        const fastMode = settings.fastModeByChat[chatId] ?? DEFAULT_FAST_MODE;
+        const validPersona = resolvePersona(persona, personas);
+        const text = messageRef.current;
+        const sentFiles = attachedFiles ?? [];
+        const fullMessage = buildComposerPrompt(attachedSelections, text.trim(), sentFiles);
+        const ticket = openReturn(chatId);
+        void fetchAutoSteerQueuedMessages(queryClient, chatMachineId(chatId))
+          .then(async (autoSteer) => {
+            const sendNow = autoSteer && !sentFiles.some(isUploadedVideoFile);
+            const result = await useMessageQueueStore
+              .getState()
+              .queueMessage(chatId, fullMessage, selectedModelId, {
+                permissionMode: effectivePermissionMode,
+                thinkingMode: effectiveThinkingMode,
+                worktree,
+                baseBranch,
+                fastMode,
+                selectedPersonaName: validPersona,
+                files: attachedFiles ?? undefined,
+                sendNow,
+              });
+            closeReturn(ticket);
+            if (result.send_now_failed) {
+              void useMessageQueueStore.getState().fetchQueue(chatId);
+            }
+            if (sendNow && !useStreamStore.getState().getStreamByChat(chatId)) {
+              void queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
+            }
+          })
+          .catch((error: unknown) => {
+            if (closeReturn(ticket)) {
+              returnDraft(chatId, { text, files: sentFiles, selections: attachedSelections });
+            }
+            toast.error(error instanceof Error ? error.message : 'Failed to send message');
+          });
+        setMessage('');
+        onAttach?.([]);
+        if (attachedSelections.length > 0) useUIStore.getState().clearComposerSelections(chatId);
+        return;
+      }
+
+      if (isLoading) {
+        if (stopStarting) onStopStream?.();
+        return;
+      }
+
+      if (!hasContent) return;
+
+      const formElement = formRef.current;
+      if (formElement && typeof formElement.requestSubmit === 'function') {
+        formElement.requestSubmit();
+        return;
+      }
+
+      const formEvent = new Event('submit', {
+        bubbles: true,
+        cancelable: true,
+      }) as unknown as React.FormEvent;
+      onSubmit(formEvent);
+    },
+    [
+      disabled,
+      hasContent,
+      isRecording,
+      videosReady,
+      isLoading,
+      isStreaming,
+      onStopStream,
+      onSubmit,
+      chatId,
+      chat,
+      chatModel,
+      attachedFiles,
+      attachedSelections,
+      setMessage,
+      onAttach,
+      agentKind,
+      selectedModelId,
+      selectedModel,
+      personas,
+      permissionMode,
+      thinkingMode,
+      persona,
+      formRef,
+      messageRef,
+    ],
+  );
 
   const handleRemoveSelection = useCallback(
     (index: number) => {
@@ -282,18 +289,15 @@ export function useInputSubmit({
 
       if (isSubmitEnter(event)) {
         event.preventDefault();
-        if (isLoading && !isStreaming) return;
         // Enter pressed before the video is uploaded means send, not stop.
         if (!videosReady && !hasContent) return;
-        submitOrStop();
+        submitOrStop(false);
       }
     },
     [
       handleMentionKeyDown,
       handleSlashCommandKeyDown,
       handleTokenDeleteKeyDown,
-      isLoading,
-      isStreaming,
       videosReady,
       hasContent,
       submitOrStop,
