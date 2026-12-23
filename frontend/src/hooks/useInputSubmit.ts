@@ -33,6 +33,7 @@ interface UseInputSubmitOptions {
   disabled: boolean;
   hasContent: boolean;
   onSubmit: (e: React.FormEvent) => void;
+  isEnhancing: boolean;
   isRecording: boolean;
   videosReady: boolean;
   isStreaming: boolean;
@@ -62,6 +63,7 @@ export function useInputSubmit({
   disabled,
   hasContent,
   onSubmit,
+  isEnhancing,
   isRecording,
   videosReady,
   isStreaming,
@@ -89,12 +91,12 @@ export function useInputSubmit({
   const handleSubmit = useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
-      if (disabled) return;
+      if (disabled || isEnhancing) return;
       if (!hasContent || isRecording || !videosReady) return;
 
       onSubmit(event);
     },
-    [disabled, hasContent, isRecording, videosReady, onSubmit],
+    [disabled, isEnhancing, hasContent, isRecording, videosReady, onSubmit],
   );
 
   const submitOrStop = useCallback(
@@ -104,7 +106,7 @@ export function useInputSubmit({
         return;
       }
 
-      if (disabled) return;
+      if (disabled || isEnhancing) return;
 
       if (isRecording || !videosReady) {
         if (stopStarting && isLoading && !isStreaming) onStopStream?.();
@@ -240,6 +242,7 @@ export function useInputSubmit({
     },
     [
       disabled,
+      isEnhancing,
       hasContent,
       isRecording,
       videosReady,

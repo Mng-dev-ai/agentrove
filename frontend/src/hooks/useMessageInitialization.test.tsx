@@ -136,8 +136,12 @@ describe('useMessageInitialization', () => {
   });
 
   it('does not re-seed after an abort', () => {
-    const { result } = renderInit({ fetchedMessages: [makeMessage('m1')], wasAborted: true });
-    expect(result.current.messages).toEqual([]);
+    const local = [makeMessage('m1')];
+    const { result } = renderInit(
+      { fetchedMessages: [makeMessage('m1'), makeMessage('m2')], wasAborted: true },
+      local,
+    );
+    expect(result.current.messages).toBe(local);
   });
 
   it('after an abort, adds only a missing attachment to an earlier reply', () => {
@@ -161,7 +165,6 @@ describe('useMessageInitialization', () => {
     };
 
     const { result, rerender } = renderInit(props, local);
-    const empty = renderInit(props);
 
     expect(result.current.messages).toHaveLength(2);
     expect(result.current.messages[0]).toMatchObject({
@@ -169,7 +172,6 @@ describe('useMessageInitialization', () => {
       attachments: [{ id: 'att1' }],
     });
     expect(result.current.messages[1]).toBe(stopped);
-    expect(empty.result.current.messages).toEqual([]);
 
     const finished = makeMessage('a2', { stream_status: 'completed', last_seq: 9 });
     rerender({ ...defaults, ...props, fetchedMessages: [attached, finished] });

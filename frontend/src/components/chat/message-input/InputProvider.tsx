@@ -181,6 +181,7 @@ export function InputProvider({
       disabled,
       hasContent,
       onSubmit,
+      isEnhancing,
       isRecording: recorder.state.status !== 'idle',
       videosReady,
       isStreaming,

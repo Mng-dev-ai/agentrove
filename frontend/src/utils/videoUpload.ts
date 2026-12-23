@@ -6,6 +6,7 @@ import { isUploadedVideoFile } from '@/utils/fileTypes';
 const CHUNK_ATTEMPTS = 3;
 const CHUNK_RETRY_DELAY_MS = 1000;
 const DISK_FULL_STATUS = 507;
+const MISSING_UPLOAD_CODE = 'STORAGE_FILE_NOT_FOUND';
 
 export type VideoUploadState =
   | { status: 'uploading'; progress: number }
@@ -152,6 +153,24 @@ export function videoUploadStateOn(file: File, machineId: string): VideoUploadSt
 
 export function isVideoUploaded(file: File, machineId: string): boolean {
   return videoUploadStateOn(file, machineId)?.status === 'complete';
+}
+
+function expireVideoUpload(file: File): void {
+  const upload = uploads.get(file);
+  if (upload?.state.status !== 'complete') return;
+  upload.target = null;
+  upload.offset = 0;
+  setState(upload, { status: 'failed', error: 'Video upload expired' });
+}
+
+export async function expireMissingVideos<T>(files: readonly File[], send: Promise<T>): Promise<T> {
+  try {
+    return await send;
+  } catch (error) {
+    const { status, code } = error as Partial<ApiResponseError>;
+    if (status === 404 && code === MISSING_UPLOAD_CODE) files.forEach(expireVideoUpload);
+    throw error;
+  }
 }
 
 export function appendFiles(formData: FormData, files: readonly File[]): void {
