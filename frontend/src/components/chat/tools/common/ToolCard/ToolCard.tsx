@@ -1,4 +1,4 @@
-import React, { memo, useContext, useState } from 'react';
+import React, { memo, useContext, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
@@ -40,13 +40,18 @@ export const ToolCard = memo(function ToolCard({
   const pendingOutput = useContext(PendingToolOutputContext);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const expanded = toggled ?? defaultExpanded;
+  // The output can turn out to be missing after the user opened the row.
+  useEffect(() => {
+    if (toggled && pendingOutput?.status === 'idle') pendingOutput.load();
+  }, [toggled, pendingOutput]);
   const resolvedTitle = typeof title === 'function' ? title(status) : title;
 
   const hasDetailsError = status === 'failed' && error;
   const hasExpandableContent =
     Boolean(children) || Boolean(hasDetailsError) || pendingOutput !== null;
   const showChildren = !hasExpandableContent || expanded;
-  const showsPendingOutput = pendingOutput !== null && pendingOutput.status !== 'idle';
+  const showsPendingOutput =
+    pendingOutput !== null && pendingOutput.status !== 'idle' && pendingOutput.status !== 'loaded';
   const details =
     children || hasDetailsError || showsPendingOutput ? (
       <div className={styles.details}>

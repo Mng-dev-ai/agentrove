@@ -17,8 +17,6 @@ interface LiveToolOutputProps {
   source: LiveToolSource;
   Card: ToolComponent;
   agentKind?: AgentKind;
-  // For a Card without a row to open: showing it is the user's request for its output.
-  loadOnMount?: boolean;
 }
 
 // A step that finished after `saved` was taken still lacks its output.
@@ -71,13 +69,7 @@ const withOutput = (tool: ToolAggregate, saved: ToolAggregate): ToolAggregate =>
   }),
 });
 
-export function LiveToolOutput({
-  tool,
-  source,
-  Card,
-  agentKind,
-  loadOnMount = false,
-}: LiveToolOutputProps) {
+export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutputProps) {
   const [status, setStatus] = useState<PendingToolOutput['status']>('idle');
   const [saved, setSaved] = useState<ToolAggregate | null>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -98,7 +90,7 @@ export function LiveToolOutput({
       const loaded = findTool(events, tool.id);
       if (loaded && hasOutput(loaded)) {
         setSaved(loaded);
-        setStatus('idle');
+        setStatus('loaded');
       } else {
         setStatus('empty');
       }
@@ -107,10 +99,7 @@ export function LiveToolOutput({
     }
   };
 
-  useMountEffect(() => {
-    if (loadOnMount) void load();
-    return () => requestRef.current?.abort();
-  });
+  useMountEffect(() => () => requestRef.current?.abort());
 
   const pendingOutput = lacksOutput(tool, agentKind) ? { status, load: () => void load() } : null;
 

@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState, Suspense } from 'react';
+import { useContext, useEffect, useMemo, useState, Suspense } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { BaseModal } from '@/components/ui/shared/BaseModal/BaseModal';
@@ -97,7 +97,6 @@ export function AgentToolExpandedModal({
               tool={selectedAgent}
               source={liveSource}
               Card={AgentDetail}
-              loadOnMount
             />
           ) : (
             <AgentDetail tool={selectedAgent} />
@@ -111,6 +110,10 @@ export function AgentToolExpandedModal({
 function AgentDetail({ tool }: { tool: ToolAggregate }) {
   const liveSource = useContext(LiveToolSourceContext);
   const pendingOutput = useContext(PendingToolOutputContext);
+  // This view has no row to open: showing it is the user's request for the output.
+  useEffect(() => {
+    if (pendingOutput?.status === 'idle') pendingOutput.load();
+  }, [pendingOutput]);
   const childAgentTools = useMemo(
     () =>
       tool.children.filter((c) => c.name === 'Agent' || c.name === 'subagent' || c.name === 'task'),

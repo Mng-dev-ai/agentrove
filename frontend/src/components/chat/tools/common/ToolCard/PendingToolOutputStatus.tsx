@@ -4,7 +4,7 @@ import type { PendingToolOutput } from './PendingToolOutputContext';
 import styles from './PendingToolOutputStatus.module.scss';
 
 export function PendingToolOutputStatus({ status, load }: PendingToolOutput) {
-  if (status === 'idle') return null;
+  if (status === 'idle' || status === 'loaded') return null;
   return (
     <div role="status" className={styles.status}>
       {status === 'loading' ? (

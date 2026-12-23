@@ -8,6 +8,7 @@ import { BashTool } from '@/components/chat/tools/claude/BashTool';
 import { GlobTool } from '@/components/chat/tools/claude/GlobTool';
 import { MCPTool } from '@/components/chat/tools/claude/MCPTool';
 import { EditTool } from '@/components/chat/tools/codex/EditTool';
+import { OtherTool } from '@/components/chat/tools/codex/OtherTool';
 import { GuardianReviewTool } from '@/components/chat/tools/codex/GuardianReviewTool';
 import { ToolCard } from '@/components/chat/tools/common/ToolCard/ToolCard';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
@@ -97,6 +98,12 @@ const details = (row: HTMLElement) => {
   return within(area as HTMLElement);
 };
 
+const OpenCard: ToolComponent = ({ tool }) => (
+  <ToolCard icon={null} status={tool.status} title="Open card" defaultExpanded>
+    {String(tool.result ?? 'input only')}
+  </ToolCard>
+);
+
 const openModal = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Expand agent view' }));
   return within(await screen.findByRole('dialog', { name: 'Subagent detail view' }));
@@ -184,23 +191,83 @@ describe('LiveToolOutput', () => {
   });
 
   it('says inside the opened row that a step has no saved output', async () => {
-    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({ events: [] });
+    const getMessageRender = vi
+      .spyOn(chatService, 'getMessageRender')
+      .mockResolvedValue({ events: [] });
     render(card(live));
     const row = trigger();
+    await act(async () => fireEvent.click(row));
+    expect(details(row).getByText('No saved output for this step.')).toBeTruthy();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
+
+    await act(async () => fireEvent.click(details(row).getByRole('button', { name: 'Retry' })));
+    expect(getMessageRender).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(row);
+    await act(async () => fireEvent.click(row));
+    expect(getMessageRender).toHaveBeenCalledTimes(3);
+    expect(details(row).getByText('No saved output for this step.')).toBeTruthy();
+  });
+
+  it('offers no output on a Codex collaboration card, which shows only its input', () => {
+    const getMessageRender = vi
+      .spyOn(chatService, 'getMessageRender')
+      .mockResolvedValue({ events: [] });
+    const collab: ToolAggregate = {
+      ...live,
+      name: 'other',
+      title: 'spawn_agent',
+      input: { prompt: 'Review the diff', senderThreadId: 's1' },
+    };
+    render(card(collab, OtherTool));
+    const row = trigger('spawn_agent');
     fireEvent.click(row);
 
-    await screen.findByText('No saved output for this step.');
-    expect(details(row).getByText('No saved output for this step.')).toBeTruthy();
-    expect(details(row).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(row.closest('.tool-card')!.children[1].textContent).toBe('Review the diff');
+    expect(getMessageRender).not.toHaveBeenCalled();
+  });
+
+  it('loads once when a row the user opened turns out to lack its output', async () => {
+    const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedLive);
+    const { rerender } = render(card({ ...live, status: 'started' }));
+    fireEvent.click(trigger('Running: ls'));
+    expect(getMessageRender).not.toHaveBeenCalled();
+
+    rerender(card(live));
+    expect(details(trigger()).getByRole('status').textContent).toBe('Loading…');
+    expect(await screen.findByText('a.txt')).toBeTruthy();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests nothing when a card that opened by itself turns out to lack its output', () => {
+    const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedLive);
+    const { rerender } = render(card({ ...live, status: 'started' }, OpenCard));
+    rerender(card(live, OpenCard));
+
+    expect(trigger('Open card').getAttribute('aria-expanded')).toBe('true');
+    expect(getMessageRender).not.toHaveBeenCalled();
+  });
+
+  it('loads once when an open expanded view turns out to lack its output', async () => {
+    const getMessageRender = vi
+      .spyOn(chatService, 'getMessageRender')
+      .mockResolvedValue(savedAgents);
+    const running: ToolAggregate = {
+      ...agent,
+      children: [{ ...live, parentId: 'a1', status: 'started' }],
+    };
+    const { rerender } = render(agentCard(running));
+    const modal = await openModal();
+    expect(getMessageRender).not.toHaveBeenCalled();
+
+    await act(async () => rerender(agentCard(agent)));
+    fireEvent.click(modal.getByRole('button', { name: 'Ran: ls' }));
+    expect(modal.getByText('a.txt')).toBeTruthy();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
   });
 
   it('requests nothing for a card that starts open until it is re-opened', async () => {
     const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedLive);
-    const OpenCard: ToolComponent = ({ tool }) => (
-      <ToolCard icon={null} status={tool.status} title="Open card" defaultExpanded>
-        {String(tool.result ?? 'input only')}
-      </ToolCard>
-    );
     render(card(live, OpenCard));
     const row = trigger('Open card');
     expect(row.getAttribute('aria-expanded')).toBe('true');
@@ -406,15 +473,17 @@ describe('LiveToolOutput', () => {
 
   it('keeps a child card open in the expanded view across the load', async () => {
     let finishLoad: (render: typeof savedAgents) => void = () => {};
-    vi.spyOn(chatService, 'getMessageRender').mockReturnValue(
-      new Promise((resolve) => (finishLoad = resolve)),
-    );
+    const getMessageRender = vi
+      .spyOn(chatService, 'getMessageRender')
+      .mockReturnValue(new Promise((resolve) => (finishLoad = resolve)));
     render(agentCard(agent));
     const modal = await openModal();
     const child = await modal.findByRole('button', { name: 'Ran: ls' });
     expect(child.getAttribute('aria-expanded')).toBe('false');
     expect(modal.getByRole('status').textContent).toBe('Loading…');
     fireEvent.click(child);
+    expect(modal.getAllByRole('status')).toHaveLength(1);
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
 
     await act(async () => finishLoad(savedAgents));
     expect(modal.getByText('a.txt')).toBeTruthy();

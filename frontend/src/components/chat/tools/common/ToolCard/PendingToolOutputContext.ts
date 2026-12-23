@@ -1,7 +1,7 @@
 import { createContext } from 'react';
 
 export interface PendingToolOutput {
-  status: 'idle' | 'loading' | 'failed' | 'empty';
+  status: 'idle' | 'loading' | 'loaded' | 'failed' | 'empty';
   load: () => void;
 }
 
