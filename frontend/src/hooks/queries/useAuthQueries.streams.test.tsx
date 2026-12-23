@@ -135,6 +135,44 @@ it('shows no notification when a turn running at sign-out completes', async () =
   expect(showNotification.mock.calls).toEqual([]);
 });
 
+it('shows no notification for a turn that completes just before sign-out while settings load', async () => {
+  const session = renderSession();
+  await act(() => session.current.callbacks.replayStream('a1'));
+  await settle();
+  queryClient.removeQueries({ queryKey: queryKeys.machine.settings(LOCAL_MACHINE_ID) });
+  vi.mocked(fetch).mockImplementation((url) =>
+    String(url).endsWith('/logout')
+      ? Promise.resolve(new Response(null, { status: 204 }))
+      : new Promise(() => {}),
+  );
+
+  FakeEventSource.instances[0].dispatchEvent(
+    new MessageEvent('stream', { data: JSON.stringify(complete) }),
+  );
+  expect(queryClient.isFetching({ queryKey: queryKeys.machine.settings(LOCAL_MACHINE_ID) })).toBe(
+    1,
+  );
+  await act(() => session.current.logout.mutateAsync());
+  await settle();
+
+  expect(showNotification.mock.calls).toEqual([]);
+});
+
+it('still notifies a signed-in user whose settings fail to load', async () => {
+  const session = renderSession();
+  await act(() => session.current.callbacks.replayStream('a1'));
+  await settle();
+  queryClient.removeQueries({ queryKey: queryKeys.machine.settings(LOCAL_MACHINE_ID) });
+  vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+
+  FakeEventSource.instances[0].dispatchEvent(
+    new MessageEvent('stream', { data: JSON.stringify(complete) }),
+  );
+  await settle();
+
+  expect(showNotification.mock.calls).toEqual([['Task completed', 'The secret reply.']]);
+});
+
 it('closes the feed and forgets every stream and Done badge on sign-out', async () => {
   const onComplete = vi.fn();
   await streamService.replayStream({ chatId: 'c1', messageId: 'a1', onComplete });

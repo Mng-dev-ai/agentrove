@@ -11,6 +11,7 @@ import type {
   ToolPermissionRequest,
 } from '@/types/chat.types';
 import { logger } from '@/utils/logger';
+import { authStorage } from '@/utils/storage';
 
 // Dedup OS notifications when SSE envelopes replay on reconnect.
 const NOTIFIED_PERMISSION_REQUESTS = new Set<string>();
@@ -60,7 +61,7 @@ async function sendWebNotification(
   }
 
   // Prompting here would be ignored outside a user gesture — useNotificationPermissionPrompt asks.
-  if (Notification.permission !== 'granted') {
+  if (Notification.permission !== 'granted' || !authStorage.getToken()) {
     return false;
   }
 
@@ -79,7 +80,7 @@ async function sendTauriNotification(title: string, body: string): Promise<boole
     permissionGranted = (await requestPermission()) === 'granted';
   }
 
-  if (!permissionGranted) {
+  if (!permissionGranted || !authStorage.getToken()) {
     return false;
   }
   sendNotification({ title, body });

@@ -1,25 +1,48 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useSidebarChannelActions } from '@/components/layout/Sidebar/useSidebarChannelActions';
 import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { apiClient } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { useUIStore } from '@/store/uiStore';
+import type { Channel, ChannelEnvelope } from '@/types/channel.types';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { authStorage } from '@/utils/storage';
 
-const save = vi.hoisted(() => vi.fn(async () => {}));
+const { save, sendNotification, feeds, FakeEventSource } = vi.hoisted(() => {
+  const feeds: EventTarget[] = [];
+  class FakeEventSource extends EventTarget {
+    constructor() {
+      super();
+      feeds.push(this);
+    }
+
+    close() {}
+  }
+  return { save: vi.fn(async () => {}), sendNotification: vi.fn(), feeds, FakeEventSource };
+});
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-store', () => ({
   load: async () => ({ set: async () => {}, delete: async () => true, save }),
 }));
 
+vi.mock('@tauri-apps/plugin-notification', () => ({
+  isPermissionGranted: async () => true,
+  requestPermission: vi.fn(),
+  sendNotification,
+}));
+vi.mock('@/services/authEventSource', () => ({ AuthEventSource: FakeEventSource }));
+
 const PERSISTED_QUERIES_KEY = 'agentrove-query-cache';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -71,4 +94,60 @@ it('has cleared the local state when a request during the token removal redirect
   finishSave();
   await loggedOut;
   expect(onSuccess).toHaveBeenCalled();
+});
+
+it('shows no notification for a channel reply while the stored tokens are being removed', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(apiClient, 'getValidToken').mockResolvedValue('access');
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  await authStorage.setTokens('access', 'refresh');
+  const onSuccess = vi.fn();
+  const { result } = renderHook(
+    () => {
+      useSidebarChannelActions({
+        machineChannels: [{ machineId: LOCAL_MACHINE_ID, channel: { id: 'ch1' } as Channel }],
+        selectedChannelId: null,
+        isMobile: false,
+        navigate: vi.fn(),
+        scrollContainerRef: { current: null },
+      });
+      return useLogoutMutation({ onSuccess });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>{children}</MemoryRouter>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  let finishSave = () => {};
+  save.mockClear();
+  save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
+  const loggedOut = result.current.mutateAsync();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(save).toHaveBeenCalled();
+
+  const reply: ChannelEnvelope = {
+    channelId: 'ch1',
+    kind: 'channel_member_activity',
+    payload: {
+      epoch: 'e1',
+      version: 1,
+      member_ids: [],
+      waiting_member_ids: [],
+      retrying_member_ids: [],
+      completed: { title: '#Review', body: 'The secret reply.' },
+    },
+  };
+  feeds[0].dispatchEvent(new MessageEvent('stream', { data: JSON.stringify(reply) }));
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+  expect(onSuccess).not.toHaveBeenCalled();
+  expect(sendNotification.mock.calls).toEqual([]);
+  finishSave();
+  await act(() => loggedOut);
 });
