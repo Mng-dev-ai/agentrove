@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(apiClient, 'getValidToken').mockResolvedValue('tok');
   FakeEventSource.instances = [];
-  localStorage.clear();
+  chatStorage.removeEventId('c1');
 });
 
 afterEach(() => {
@@ -155,6 +155,20 @@ describe('streamConnection', () => {
     expect(handlers.onConnectionFailure).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
     expect(sources()).toHaveLength(7);
+  });
+
+  it('resumes after the last event of this tab when another tab is ahead', async () => {
+    chatStorage.setEventId('c1', '5');
+    startStream('c1');
+    await settle();
+    vi.resetModules();
+    const otherTab = await import('@/utils/storage');
+    otherTab.chatStorage.setEventId('c1', '9');
+
+    latest().onerror?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sources()).toHaveLength(2);
+    expect(latest().cursors).toEqual({ c1: 5 });
   });
 
   it('fails the chats without opening a feed when no token can be minted', async () => {

@@ -6,9 +6,6 @@ const REFRESH_TOKEN_KEY = 'refresh_token';
 const AUTH_STORE_PATH = 'auth.store.json';
 const AUTH_REMOVAL_PENDING_KEY = 'auth_removal_pending';
 const AUTH_REMOVAL_TIMEOUT_MS = 5_000;
-const CHAT_EVENT_ID_PREFIX = 'chat:';
-const CHAT_EVENT_ID_SUFFIX = ':lastEventId';
-const MAX_CHAT_EVENT_ID_ENTRIES = 500;
 
 interface AuthStoreBackend {
   get<T>(key: string): Promise<T | undefined>;
@@ -250,32 +247,14 @@ if (typeof window !== 'undefined' && !isTauri()) {
   });
 }
 
-// Per-chat SSE last-seq for resume after refresh; pruned to bound storage.
+const chatEventIds = new Map<string, string>();
+
 export const chatStorage = {
-  getEventId: (chatId: string): string | null =>
-    safeGetItem(`${CHAT_EVENT_ID_PREFIX}${chatId}${CHAT_EVENT_ID_SUFFIX}`),
-  setEventId: (chatId: string, eventId: string): void =>
-    safeSetItem(`${CHAT_EVENT_ID_PREFIX}${chatId}${CHAT_EVENT_ID_SUFFIX}`, eventId),
-  removeEventId: (chatId: string): void =>
-    safeRemoveItem(`${CHAT_EVENT_ID_PREFIX}${chatId}${CHAT_EVENT_ID_SUFFIX}`),
-  pruneStaleEntries: (): void => {
-    const storage = getStorage();
-    if (!storage) return;
-
-    const entries: { key: string; seq: number }[] = [];
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
-      if (key?.startsWith(CHAT_EVENT_ID_PREFIX) && key.endsWith(CHAT_EVENT_ID_SUFFIX)) {
-        const val = storage.getItem(key);
-        entries.push({ key, seq: Number(val) || 0 });
-      }
-    }
-
-    if (entries.length <= MAX_CHAT_EVENT_ID_ENTRIES) return;
-
-    entries.sort((a, b) => b.seq - a.seq);
-    for (let i = MAX_CHAT_EVENT_ID_ENTRIES; i < entries.length; i++) {
-      storage.removeItem(entries[i].key);
-    }
+  getEventId: (chatId: string): string | null => chatEventIds.get(chatId) ?? null,
+  setEventId: (chatId: string, eventId: string): void => {
+    chatEventIds.set(chatId, eventId);
+  },
+  removeEventId: (chatId: string): void => {
+    chatEventIds.delete(chatId);
   },
 };

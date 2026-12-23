@@ -37,7 +37,7 @@ function renderInit(overrides: Partial<Props> = {}, seed: Message[] = []) {
 }
 
 beforeEach(() => {
-  localStorage.clear();
+  chatStorage.removeEventId('c1');
 });
 
 describe('useMessageInitialization', () => {

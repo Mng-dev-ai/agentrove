@@ -14,6 +14,7 @@ const chatData = vi.hoisted(() => ({
   splitErrors: {} as Record<string, Error>,
 }));
 const viewport = vi.hoisted(() => ({ isMobile: false }));
+const markChatViewed = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const fetches = vi.hoisted(() => ({ files: vi.fn(), resources: vi.fn() }));
 
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
@@ -34,7 +35,7 @@ vi.mock('@/hooks/queries/useChatQueries', () => ({
     data: undefined,
     error: id ? (chatData.splitErrors[id] ?? null) : null,
   }),
-  markChatViewed: () => Promise.resolve(),
+  markChatViewed,
 }));
 vi.mock('@/hooks/useSandboxFiles', () => ({
   useSandboxFiles: (_chat: unknown, _chatId: unknown, enabled: boolean) => {
@@ -234,11 +235,25 @@ describe('ChatPage opening an archived chat', () => {
     expect(screen.getByText('root')).toBeTruthy();
   });
 
+  it.each([
+    { answer: 'active', chat: activeChat, marked: true },
+    { answer: 'archived', chat: archivedChat, marked: false },
+  ])('marks a restored chat read when it answers $answer: $marked', ({ chat, marked }) => {
+    markChatViewed.mockClear();
+    const { rerender } = renderChat({ restored: true });
+    chatData.currentChat = chat;
+    rerender(page());
+
+    expect(markChatViewed.mock.calls.length > 0).toBe(marked);
+  });
+
   it('stays on an archived chat opened directly', () => {
+    markChatViewed.mockClear();
     chatData.currentChat = archivedChat;
     renderChat(null);
 
     expect(screen.queryByText('root')).toBeNull();
+    expect(markChatViewed).toHaveBeenCalled();
   });
 
   it('stays on a restored chat archived after its first answer', () => {

@@ -16,12 +16,14 @@ import { authService } from '@/services/authService';
 import { chatService } from '@/services/chatService';
 import { modelService } from '@/services/modelService';
 import { makeMessage } from '@/test/fixtures';
+import type { PaginatedMessages } from '@/types/api.types';
 import type { Chat, Message, MessageAttachment, Model } from '@/types/chat.types';
 import { HEADER_TIMEOUT, ServiceError } from '@/types/errors.types';
 import type { User } from '@/types/user.types';
 import { useChatData } from './useChatData';
 
 const page = { items: [makeMessage('m')], next_cursor: null, has_more: false };
+const pageWithOlder = { ...page, next_cursor: 'older', has_more: true };
 const timedOut = () => new ServiceError('timed out', HEADER_TIMEOUT);
 
 // Every call stays open until the test settles it
@@ -112,14 +114,17 @@ describe('thread retry', () => {
 describe('the status of a thread', () => {
   const answered = async () => {
     vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
-    const reads = held<typeof page>();
+    const reads = held<PaginatedMessages>();
     vi.spyOn(chatService, 'getMessages')
-      .mockResolvedValueOnce({ ...page, next_cursor: 'older', has_more: true })
+      .mockResolvedValueOnce(pageWithOlder)
       .mockImplementation(reads.request);
-    const { result } = renderHook(() => useChatData('c'), { wrapper });
+    const { result, rerender } = renderHook(({ chatId }) => useChatData(chatId), {
+      wrapper,
+      initialProps: { chatId: 'c' },
+    });
     await waitFor(() => expect(result.current.threadRead.status).toBe('answered'));
     await settle(() => {});
-    return { result, calls: reads.calls };
+    return { result, rerender, calls: reads.calls };
   };
   const refetch = () =>
     settle(() => void client.invalidateQueries({ queryKey: queryKeys.messages('c') }));
@@ -151,15 +156,46 @@ describe('the status of a thread', () => {
     expect(result.current.threadRead.status).toBe('answered');
   });
 
-  it('stays answered in a refetch after an older page failed', async () => {
-    const { result, calls } = await answered();
-    await settle(() => void result.current.messagesQuery.fetchNextPage());
-    await settle(() => calls[0].reject(timedOut()));
-    expect(result.current.messagesQuery.isFetchNextPageError).toBe(true);
-    expect(result.current.threadRead.status).toBe('answered');
+  const olderPageFailed = async () => {
+    const pane = await answered();
+    await settle(() => void pane.result.current.messagesQuery.fetchNextPage());
+    await settle(() => pane.calls[0].reject(timedOut()));
+    expect(pane.result.current.messagesQuery.isFetchNextPageError).toBe(true);
+    expect(pane.result.current.threadRead.status).toBe('truncated');
+    return pane;
+  };
 
+  it('stays truncated through a refetch after an older page failed', async () => {
+    const { result, calls } = await olderPageFailed();
     await refetch();
     expect(calls).toHaveLength(2);
+    expect(result.current.threadRead.status).toBe('truncated');
+    await settle(() => calls[1].resolve(pageWithOlder));
+    expect(result.current.messagesQuery.isSuccess).toBe(true);
+    expect(result.current.threadRead).toMatchObject({ status: 'truncated', isRetrying: false });
+  });
+
+  it('stays truncated when a refetch cancels the retry, until a retry loads the page', async () => {
+    const { result, calls } = await olderPageFailed();
+    await settle(() => void result.current.threadRead.retry());
+    expect(result.current.threadRead).toMatchObject({ status: 'truncated', isRetrying: true });
+    await refetch();
+    await settle(() => calls[2].resolve(pageWithOlder));
+    await settle(() => calls[1].resolve(page));
+    expect(result.current.messagesQuery.data?.pages).toHaveLength(1);
+    expect(result.current.threadRead).toMatchObject({ status: 'truncated', isRetrying: false });
+
+    await settle(() => void result.current.threadRead.retry());
+    await settle(() => calls[3].resolve(pageWithOlder));
+    expect(result.current.messagesQuery.data?.pages).toHaveLength(2);
+    expect(result.current.threadRead.status).toBe('answered');
+  });
+
+  it('is not truncated by an older page that failed in another chat', async () => {
+    const { result, rerender, calls } = await olderPageFailed();
+    rerender({ chatId: 'other' });
+    await settle(() => calls[1].resolve(pageWithOlder));
+    expect(result.current.messagesQuery.hasNextPage).toBe(true);
     expect(result.current.threadRead.status).toBe('answered');
   });
 });
