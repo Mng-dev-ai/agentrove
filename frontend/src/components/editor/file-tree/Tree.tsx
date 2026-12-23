@@ -15,6 +15,7 @@ import type { FileTree, FileTreeDirectoryHandle } from '@pierre/trees';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
 import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
 import { useMountEffect } from '@/hooks/useMountEffect';
+import type { ListLoadState } from '@/hooks/queries/listLoad';
 import type { FileStructure } from '@/types/file-system.types';
 import {
   findFileInStructure,
@@ -116,7 +117,7 @@ export interface TreeProps {
   selectedFile: FileStructure | null;
   onFileSelect: (file: FileStructure) => void;
   isSandboxSyncing?: boolean;
-  onRetryFailedLoad?: () => Promise<unknown>;
+  failedLoad?: ListLoadState;
   modifiedPaths?: Set<string>;
   header?: ReactNode;
   ref?: Ref<TreeHandle>;
@@ -127,7 +128,7 @@ export const Tree = memo(function Tree({
   selectedFile,
   onFileSelect,
   isSandboxSyncing = false,
-  onRetryFailedLoad,
+  failedLoad,
   modifiedPaths,
   header,
   ref,
@@ -275,12 +276,8 @@ export const Tree = memo(function Tree({
       <div className={styles['tree-empty-wrap']}>
         {header}
         <div className={styles['tree-empty']}>
-          {onRetryFailedLoad ? (
-            <LoadErrorState
-              variant="inline"
-              message="Couldn't load files"
-              load={{ loadFailed: true, isRetrying: false, retry: onRetryFailedLoad }}
-            />
+          {failedLoad ? (
+            <LoadErrorState variant="inline" message="Couldn't load files" load={failedLoad} />
           ) : (
             <>
               {isSandboxSyncing ? (

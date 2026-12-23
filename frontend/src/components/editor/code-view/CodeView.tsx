@@ -11,6 +11,7 @@ import {
   findFileByToolPath,
   findFileInStructure,
 } from '@/utils/file';
+import { listLoadState, type ListLoadState } from '@/hooks/queries/listLoad';
 import { useFilesMetadataQuery } from '@/hooks/queries/useSandboxQueries';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
@@ -28,7 +29,7 @@ export interface CodeViewProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   isSandboxSyncing?: boolean;
-  onRetryFailedLoad?: () => Promise<unknown>;
+  failedLoad?: ListLoadState;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   chatId: string | undefined;
@@ -45,7 +46,7 @@ export const CodeView = memo(function CodeView({
   onDownload,
   isDownloading,
   isSandboxSyncing = false,
-  onRetryFailedLoad,
+  failedLoad,
   onRefresh,
   isRefreshing = false,
   chatId,
@@ -70,12 +71,9 @@ export const CodeView = memo(function CodeView({
     setForeignFileScope({ chatId, selectedPath: selectedFile?.path });
     setReadOnlyFile(null);
   }
-  const {
-    data: foreignFilesMetadata,
-    isLoading: isForeignFilesLoading,
-    isLoadingError: isForeignFilesError,
-    refetch: refetchForeignFiles,
-  } = useFilesMetadataQuery(foreignFile?.sandboxId);
+  const foreignFilesQuery = useFilesMetadataQuery(foreignFile?.sandboxId);
+  const { data: foreignFilesMetadata, isLoading: isForeignFilesLoading } = foreignFilesQuery;
+  const foreignFilesLoad = listLoadState([foreignFilesQuery]);
   const foreignFiles = useMemo(
     () => buildFileStructureFromSandboxFiles(foreignFilesMetadata ?? []),
     [foreignFilesMetadata],
@@ -222,7 +220,7 @@ export const CodeView = memo(function CodeView({
         selectedFile: treeSelectedFile,
         onOpenResult: handleOpenResult,
         isSandboxSyncing: isForeignFilesLoading,
-        onRetryFailedLoad: isForeignFilesError ? refetchForeignFiles : undefined,
+        failedLoad: foreignFilesLoad.loadFailed ? foreignFilesLoad : undefined,
         sandboxId: foreignFile.sandboxId,
         treeRef,
         readOnlyWorkspace,
@@ -234,7 +232,7 @@ export const CodeView = memo(function CodeView({
         onDownload,
         isDownloading,
         isSandboxSyncing,
-        onRetryFailedLoad,
+        failedLoad,
         onRefresh,
         isRefreshing,
         sandboxId,

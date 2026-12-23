@@ -14,6 +14,7 @@ import { useDropdown } from '@/hooks/useDropdown';
 import { Tree, type TreeHandle } from '../file-tree/Tree';
 import { SearchPanel } from '../file-search/SearchPanel';
 import { useGitChangedPathsQuery } from '@/hooks/queries/useSandboxQueries';
+import type { ListLoadState } from '@/hooks/queries/listLoad';
 import type { FileStructure } from '@/types/file-system.types';
 import styles from './CodeSidebar.module.scss';
 
@@ -25,7 +26,7 @@ export interface CodeSidebarProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   isSandboxSyncing?: boolean;
-  onRetryFailedLoad?: () => Promise<unknown>;
+  failedLoad?: ListLoadState;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   sandboxId: string | undefined;
@@ -46,7 +47,7 @@ export const CodeSidebar = memo(function CodeSidebar({
   onDownload,
   isDownloading = false,
   isSandboxSyncing = false,
-  onRetryFailedLoad,
+  failedLoad,
   onRefresh,
   isRefreshing = false,
   sandboxId,
@@ -108,7 +109,7 @@ export const CodeSidebar = memo(function CodeSidebar({
           selectedFile={selectedFile}
           onFileSelect={onFileSelect}
           isSandboxSyncing={isSandboxSyncing}
-          onRetryFailedLoad={onRetryFailedLoad}
+          failedLoad={failedLoad}
           modifiedPaths={modifiedPaths}
           header={treeHeader}
         />

@@ -1,6 +1,7 @@
 import { memo, useState, useCallback } from 'react';
 import { logger } from '@/utils/logger';
 import { CodeView } from '../code-view/CodeView';
+import type { ListLoadState } from '@/hooks/queries/listLoad';
 import type { FileStructure } from '@/types/file-system.types';
 import { sandboxService } from '@/services/sandboxService';
 import { saveBlob } from '@/utils/file';
@@ -15,7 +16,7 @@ export interface EditorProps {
   sandboxId?: string;
   worktreeCwd?: string;
   isSandboxSyncing?: boolean;
-  onRetryFailedLoad?: () => Promise<unknown>;
+  failedLoad?: ListLoadState;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   // Required so every editor instance consciously declares which chat's pending
@@ -32,7 +33,7 @@ export const Editor = memo(function Editor({
   sandboxId,
   worktreeCwd,
   isSandboxSyncing = false,
-  onRetryFailedLoad,
+  failedLoad,
   onRefresh,
   isRefreshing = false,
   chatId,
@@ -69,7 +70,7 @@ export const Editor = memo(function Editor({
         onDownload={handleDownload}
         isDownloading={isDownloading}
         isSandboxSyncing={isSandboxSyncing}
-        onRetryFailedLoad={onRetryFailedLoad}
+        failedLoad={failedLoad}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
         chatId={chatId}

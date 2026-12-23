@@ -13,7 +13,7 @@ export const EditorPane = memo(function EditorPane({ chatId }: { chatId: string 
   const hasPainted = useFirstPaint();
 
   const { data: currentChat } = useChatQuery(chatId);
-  const { fileStructure, isFileMetadataLoading, refetchFilesMetadata, retryFailedLoad } =
+  const { fileStructure, isFileMetadataLoading, refetchFilesMetadata, failedLoad } =
     useSandboxFiles(currentChat, chatId);
   const { selectedFile, setSelectedFile, openFiles, closeFile, isRefreshing, handleRefresh } =
     useEditorState(refetchFilesMetadata, chatId, fileStructure);
@@ -31,7 +31,7 @@ export const EditorPane = memo(function EditorPane({ chatId }: { chatId: string 
         sandboxId={currentChat?.sandbox_id ?? undefined}
         worktreeCwd={currentChat?.worktree_cwd ?? undefined}
         isSandboxSyncing={isFileMetadataLoading}
-        onRetryFailedLoad={retryFailedLoad}
+        failedLoad={failedLoad}
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
         chatId={chatId}
