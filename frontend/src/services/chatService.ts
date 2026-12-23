@@ -171,13 +171,14 @@ async function getMessages(
 async function getMessageRender(
   chatId: string,
   messageId: string,
+  toolId?: string,
   signal?: AbortSignal,
 ): Promise<Message['content_render']> {
   validateId(messageId, 'Message ID');
 
   return serviceCall(async () => {
     const response = await resolveChatClient(chatId).get<Message['content_render']>(
-      `/chat/messages/${messageId}/render`,
+      `/chat/messages/${messageId}/render${buildQueryString({ tool_id: toolId })}`,
       signal,
     );
     return ensureResponse(response, 'Failed to fetch message');

@@ -2740,6 +2740,63 @@ async def test_history_omits_tool_results_only_when_requested(
     assert denied.status_code == 404
 
 
+def completed_tool_event(tool_id: str, parent_id: str | None = None) -> dict[str, Any]:
+    return {
+        "type": "tool_completed",
+        "tool": {"id": tool_id, "parent_id": parent_id, "result": tool_id * 9},
+    }
+
+
+async def test_render_returns_one_tool_with_its_descendants(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+
+    grandchild = completed_tool_event("grandchild", "child")
+    child = completed_tool_event("child", "agent")
+    agent = completed_tool_event("agent")
+    events = [
+        {"type": "assistant_text", "text": "working"},
+        grandchild,
+        child,
+        completed_tool_event("other"),
+        agent,
+    ]
+    message = Message(
+        chat_id=chat.id,
+        content_text="working",
+        content_render={"events": events},
+        role=MessageRole.ASSISTANT,
+        model_id=TEST_MODEL_ID,
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(message)
+    await db_session.commit()
+    url = f"/api/v1/chat/messages/{message.id}/render"
+
+    for tool_id, expected in (
+        ("child", [grandchild, child]),
+        ("agent", [grandchild, child, agent]),
+        ("missing", []),
+    ):
+        response = await client.get(url, params={"tool_id": tool_id}, headers=headers)
+        assert response.json() == {"events": expected}
+    whole = await client.get(url, headers=headers)
+    assert whole.json() == {"events": events}
+
+    other_headers, _, _ = await create_authenticated_workspace(
+        db_session, create_user, login, email="other@example.com", username="other"
+    )
+    denied = await client.get(url, params={"tool_id": "child"}, headers=other_headers)
+    assert denied.status_code == 404
+
+
 async def test_history_omits_live_tool_results_only_when_requested(
     client: AsyncClient,
     db_session: AsyncSession,
