@@ -26,6 +26,8 @@ const timers = vi.hoisted(() => {
   return state;
 });
 
+vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
+
 const pages = vi.hoisted(() => ({ evaluated: new Set<string>(), rendered: new Set<string>() }));
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
