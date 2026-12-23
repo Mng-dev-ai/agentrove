@@ -6,7 +6,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { useInputEnhance } from '@/hooks/useInputEnhance';
 import { useInputState } from '@/hooks/useInputState';
-import { authService } from '@/services/authService';
 import { chatService } from '@/services/chatService';
 import { useDraftStore } from '@/store/draftStore';
 
@@ -58,7 +57,6 @@ it('keeps text typed after a remount when the enhancement arrives late', async (
 });
 
 it('does not bring a draft back when the enhancement arrives after logout', async () => {
-  vi.spyOn(authService, 'logout').mockResolvedValue();
   const { unmount, finishEnhancing } = await startEnhancing();
   const { result: logout } = renderHook(() => useLogoutMutation(), { wrapper });
   await act(() => logout.current.mutateAsync());

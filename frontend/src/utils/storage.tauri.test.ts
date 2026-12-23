@@ -8,12 +8,13 @@ const store = vi.hoisted(() => {
   const flush = async (memory: Entries) => {
     state.disk = new Map(memory);
   };
-  return Object.assign(state, { flush, save: vi.fn(flush) });
+  return Object.assign(state, { flush, save: vi.fn(flush), open: vi.fn(async () => {}) });
 });
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-store', () => ({
   load: async () => {
+    await store.open();
     const { memory } = store;
     return {
       get: async (key: string) => memory.get(key),
@@ -42,6 +43,7 @@ beforeEach(() => {
   localStorage.clear();
   store.disk = new Map(Object.entries(OLD_TOKENS));
   store.save.mockReset().mockImplementation(store.flush);
+  store.open.mockReset().mockResolvedValue();
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -166,4 +168,30 @@ it('stays signed out when the removal and the next sign-in both fail to save', a
   const relaunched = await launch();
   expect(relaunched.authStorage.getToken()).toBeNull();
   expect(localStorage.getItem(REMOVAL_PENDING_KEY)).not.toBeNull();
+});
+
+it('stays signed out at the next launch when the store fails to load during sign-out', async () => {
+  store.open.mockRejectedValue(new Error('store unavailable'));
+  const { authService } = await launch();
+  await authService.logout(vi.fn());
+  expect(Object.fromEntries(store.disk)).toEqual(OLD_TOKENS);
+  const markerAfterLogout = localStorage.getItem(REMOVAL_PENDING_KEY);
+
+  store.open.mockResolvedValue();
+  const relaunched = await launch();
+  expect(relaunched.authStorage.getToken()).toBeNull();
+  expect(markerAfterLogout).not.toBeNull();
+});
+
+it('signs out when clearing the local state throws', async () => {
+  const { authService, authStorage } = await launch();
+
+  await expect(
+    authService.logout(() => {
+      throw new Error('quota exceeded');
+    }),
+  ).resolves.toBeUndefined();
+
+  expect(authStorage.getToken()).toBeNull();
+  expect(store.disk.size).toBe(0);
 });
