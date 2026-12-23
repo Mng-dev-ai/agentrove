@@ -4,7 +4,7 @@ import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard
 import { getToolComponent } from '@/components/chat/tools/registry';
 import { LiveToolSourceContext, type LiveToolSource } from '@/contexts/LiveToolSourceContext';
 import { chatService } from '@/services/chatService';
-import type { AgentKind } from '@/types/chat.types';
+import type { AgentKind, AssistantStreamEvent } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
 import type { ToolComponent } from '@/types/ui.types';
 import { buildSegments } from './segmentBuilder';
@@ -36,13 +36,16 @@ const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean => {
 const hasOutput = (tool: ToolAggregate): boolean =>
   tool.result != null || !!tool.images?.length || !!tool.error || tool.children.some(hasOutput);
 
-const findTool = (tools: ToolAggregate[], id: string): ToolAggregate | undefined => {
-  for (const tool of tools) {
-    const found = tool.id === id ? tool : findTool(tool.children, id);
-    if (found) return found;
-  }
-  return undefined;
-};
+const findTool = (events: AssistantStreamEvent[], id: string): ToolAggregate | undefined =>
+  buildSegments(
+    events.map((event) =>
+      'tool' in event && event.tool.id === id
+        ? { ...event, tool: { ...event.tool, parent_id: undefined } }
+        : event,
+    ),
+  )
+    .flatMap((segment) => (segment.kind === 'tool' ? segment.tool : []))
+    .find((tool) => tool.id === id);
 
 // The live tool keeps its own status and children: the stream moves past the saved copy.
 const withOutput = (tool: ToolAggregate, saved: ToolAggregate): ToolAggregate => ({
@@ -70,13 +73,11 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
       const { events } = await chatService.getMessageRender(
         source.chatId,
         source.messageId,
+        tool.id,
         request.signal,
       );
       if (request.signal.aborted) return;
-      const saved = findTool(
-        buildSegments(events).flatMap((segment) => (segment.kind === 'tool' ? segment.tool : [])),
-        tool.id,
-      );
+      const saved = findTool(events, tool.id);
       setOutput(
         saved && hasOutput(saved) ? { status: 'loaded', tool: saved } : { status: 'empty' },
       );

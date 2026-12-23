@@ -624,6 +624,7 @@ async def get_stream_status(
 async def get_message_render(
     message_id: UUID,
     request: Request,
+    tool_id: str | None = None,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> Response:
@@ -640,6 +641,8 @@ async def get_message_render(
     render = await chat_service.message_service.get_message_render_json(message_id)
     if render is None:
         raise HTTPException(status_code=404, detail="Message not found")
+    if tool_id is not None:
+        render = chat_service.message_service.select_tool_events(render, tool_id)
     if len(render) < GZIP_THREAD_MINIMUM_SIZE or not accepts_gzip(request.headers):
         return Response(render, media_type="application/json")
     return Response(

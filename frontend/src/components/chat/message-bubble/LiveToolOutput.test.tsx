@@ -12,6 +12,7 @@ import { GuardianReviewTool } from '@/components/chat/tools/codex/GuardianReview
 import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
 import { AgentToolsContext } from '@/contexts/AgentToolsContext';
 import { chatService } from '@/services/chatService';
+import type { AssistantStreamEvent } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
 import { LiveToolOutput } from './LiveToolOutput';
 
@@ -63,6 +64,12 @@ const savedAgents = {
   ],
 };
 
+const stubRenderResponse = (events: AssistantStreamEvent[]) => {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ events })));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
 const agentCard = (tool: ToolAggregate) => (
   <AgentToolsContext value={[tool, sibling]}>
     <LiveToolOutput tool={tool} source={{ chatId: 'c1', messageId: 'm1' }} Card={AgentTool} />
@@ -76,6 +83,7 @@ const openModal = async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('LiveToolOutput', () => {
@@ -102,6 +110,38 @@ describe('LiveToolOutput', () => {
     expect(await screen.findByText('a.txt')).toBeTruthy();
     expect(getMessageRender).toHaveBeenCalledTimes(2);
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it('requests only the output of its own tool, without the parent events', async () => {
+    const fetchMock = stubRenderResponse([savedAgents.events[1]]);
+    render(
+      <LiveToolOutput
+        tool={{ ...live, parentId: 'a1' }}
+        source={{ chatId: 'c1', messageId: 'm1' }}
+        Card={BashTool}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    expect(await screen.findByText('a.txt')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const { pathname, searchParams } = new URL(String(fetchMock.mock.lastCall![0]));
+    expect(pathname).toMatch(/\/chat\/messages\/m1\/render$/);
+    expect(searchParams.get('tool_id')).toBe('t1');
+  });
+
+  it('picks its own output from the whole render an older backend returns', async () => {
+    stubRenderResponse(savedAgents.events);
+    render(
+      <LiveToolOutput
+        tool={{ ...live, parentId: 'a1' }}
+        source={{ chatId: 'c1', messageId: 'm1' }}
+        Card={BashTool}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load output' }));
+    expect(await screen.findByText('a.txt')).toBeTruthy();
   });
 
   it('loads the output of the sub-agent selected in the expanded view', async () => {

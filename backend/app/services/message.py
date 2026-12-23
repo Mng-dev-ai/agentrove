@@ -1,4 +1,6 @@
+import json
 import logging
+from collections import defaultdict
 from datetime import datetime, timezone
 from collections.abc import Sequence
 from typing import Any, cast
@@ -179,6 +181,25 @@ class MessageService(BaseDbService[Message]):
                 )
             )
             return cast(bytes | None, render)
+
+    @staticmethod
+    def select_tool_events(render: bytes, tool_id: str) -> bytes:
+        tool_events = [
+            event for event in json.loads(render).get("events", []) if event.get("tool")
+        ]
+        child_ids: defaultdict[str, set[str]] = defaultdict(set)
+        for event in tool_events:
+            if parent_id := event["tool"].get("parent_id"):
+                child_ids[parent_id].add(event["tool"]["id"])
+        selected: set[str] = set()
+        pending = {tool_id}
+        while pending:
+            selected |= pending
+            pending = {
+                child_id for parent_id in pending for child_id in child_ids[parent_id]
+            } - selected
+        events = [event for event in tool_events if event["tool"]["id"] in selected]
+        return json.dumps({"events": events}).encode()
 
     async def get_in_progress_assistant_message(self, chat_id: UUID) -> Message | None:
         message = await self.get_latest_assistant_message(chat_id)
