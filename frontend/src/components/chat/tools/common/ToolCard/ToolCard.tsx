@@ -5,7 +5,8 @@ import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip
 import { ChevronRight } from 'lucide-react';
 import type { ToolEventStatus } from '@/types/tools.types';
 import { statusIndicator } from '../statusIndicator';
-import { ToolCardExpandedContext } from './ToolCardExpandedContext';
+import { PendingToolOutputContext } from './PendingToolOutputContext';
+import { PendingToolOutputStatus } from './PendingToolOutputStatus';
 import toolText from '../toolText.module.scss';
 import styles from './ToolCard.module.scss';
 
@@ -36,18 +37,21 @@ export const ToolCard = memo(function ToolCard({
   className = '',
   defaultExpanded = false,
 }: ToolCardProps) {
-  const expandedByContext = useContext(ToolCardExpandedContext);
+  const pendingOutput = useContext(PendingToolOutputContext);
   const [toggled, setToggled] = useState<boolean | null>(null);
-  const expanded = toggled ?? (defaultExpanded || expandedByContext);
+  const expanded = toggled ?? defaultExpanded;
   const resolvedTitle = typeof title === 'function' ? title(status) : title;
 
   const hasDetailsError = status === 'failed' && error;
-  const hasExpandableContent = Boolean(children) || Boolean(hasDetailsError);
+  const hasExpandableContent =
+    Boolean(children) || Boolean(hasDetailsError) || pendingOutput !== null;
   const showChildren = !hasExpandableContent || expanded;
+  const showsPendingOutput = pendingOutput !== null && pendingOutput.status !== 'idle';
   const details =
-    children || hasDetailsError ? (
+    children || hasDetailsError || showsPendingOutput ? (
       <div className={styles.details}>
-        <ToolCardExpandedContext value={false}>{children}</ToolCardExpandedContext>
+        <PendingToolOutputContext value={null}>{children}</PendingToolOutputContext>
+        {pendingOutput && <PendingToolOutputStatus {...pendingOutput} />}
         {hasDetailsError &&
           (React.isValidElement(error) ? (
             error
@@ -87,7 +91,10 @@ export const ToolCard = memo(function ToolCard({
           <Button
             variant="unstyled"
             type="button"
-            onClick={() => setToggled(!expanded)}
+            onClick={() => {
+              if (!expanded) pendingOutput?.load();
+              setToggled(!expanded);
+            }}
             className={styles.trigger}
             aria-expanded={expanded}
           >

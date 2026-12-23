@@ -1,35 +1,47 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/primitives/Button/Button';
-import { ToolCardExpandedContext } from '@/components/chat/tools/common/ToolCard/ToolCardExpandedContext';
+import { useRef, useState } from 'react';
+import {
+  PendingToolOutputContext,
+  type PendingToolOutput,
+} from '@/components/chat/tools/common/ToolCard/PendingToolOutputContext';
 import { getToolComponent } from '@/components/chat/tools/registry';
 import { LiveToolSourceContext, type LiveToolSource } from '@/contexts/LiveToolSourceContext';
+import { useMountEffect } from '@/hooks/useMountEffect';
 import { chatService } from '@/services/chatService';
 import type { AgentKind, AssistantStreamEvent } from '@/types/chat.types';
 import type { ToolAggregate } from '@/types/tools.types';
 import type { ToolComponent } from '@/types/ui.types';
 import { buildSegments } from './segmentBuilder';
-import styles from './LiveToolOutput.module.scss';
-
-type LoadState =
-  | { status: 'idle' | 'loading' | 'failed' | 'empty' }
-  | { status: 'loaded'; tool: ToolAggregate };
 
 interface LiveToolOutputProps {
   tool: ToolAggregate;
   source: LiveToolSource;
   Card: ToolComponent;
   agentKind?: AgentKind;
+  // For a Card without a row to open: showing it is the user's request for its output.
+  loadOnMount?: boolean;
 }
 
-const lacksOutput = (tool: ToolAggregate, agentKind?: AgentKind): boolean => {
+// A step that finished after `saved` was taken still lacks its output.
+const lacksOutput = (
+  tool: ToolAggregate,
+  agentKind?: AgentKind,
+  saved?: ToolAggregate | null,
+): boolean => {
   const { inputOnly, resultOnFailure } = getToolComponent(tool.name, agentKind);
   return (
     (!inputOnly &&
+      (!saved || saved.status === 'started') &&
       (tool.status === 'completed' ||
         (tool.status === 'failed' && (!tool.error || resultOnFailure === true))) &&
       tool.result === undefined &&
       !tool.images?.length) ||
-    tool.children.some((child) => lacksOutput(child, agentKind))
+    tool.children.some((child) =>
+      lacksOutput(
+        child,
+        agentKind,
+        saved?.children.find(({ id }) => id === child.id),
+      ),
+    )
   );
 };
 
@@ -59,16 +71,22 @@ const withOutput = (tool: ToolAggregate, saved: ToolAggregate): ToolAggregate =>
   }),
 });
 
-export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutputProps) {
-  const [output, setOutput] = useState<LoadState>({ status: 'idle' });
+export function LiveToolOutput({
+  tool,
+  source,
+  Card,
+  agentKind,
+  loadOnMount = false,
+}: LiveToolOutputProps) {
+  const [status, setStatus] = useState<PendingToolOutput['status']>('idle');
+  const [saved, setSaved] = useState<ToolAggregate | null>(null);
   const requestRef = useRef<AbortController | null>(null);
 
-  useEffect(() => () => requestRef.current?.abort(), []);
-
   const load = async () => {
+    if (status === 'loading' || !lacksOutput(tool, agentKind, saved)) return;
     const request = new AbortController();
     requestRef.current = request;
-    setOutput({ status: 'loading' });
+    setStatus('loading');
     try {
       const { events } = await chatService.getMessageRender(
         source.chatId,
@@ -77,58 +95,33 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
         request.signal,
       );
       if (request.signal.aborted) return;
-      const saved = findTool(events, tool.id);
-      setOutput(
-        saved && hasOutput(saved) ? { status: 'loaded', tool: saved } : { status: 'empty' },
-      );
+      const loaded = findTool(events, tool.id);
+      if (loaded && hasOutput(loaded)) {
+        setSaved(loaded);
+        setStatus('idle');
+      } else {
+        setStatus('empty');
+      }
     } catch {
-      if (!request.signal.aborted) setOutput({ status: 'failed' });
+      if (!request.signal.aborted) setStatus('failed');
     }
   };
 
-  const discard = () => {
-    requestRef.current?.abort();
-    setOutput({ status: 'idle' });
-  };
+  useMountEffect(() => {
+    if (loadOnMount) void load();
+    return () => requestRef.current?.abort();
+  });
 
-  const offersLoad = lacksOutput(tool, agentKind);
-  const saved = offersLoad && output.status === 'loaded' ? output.tool : null;
+  const pendingOutput = lacksOutput(tool, agentKind) ? { status, load: () => void load() } : null;
 
   return (
     <LiveToolSourceContext value={source}>
-      <ToolCardExpandedContext value={saved !== null}>
-        <Card tool={saved ? withOutput(tool, saved) : tool} chatId={source.chatId} />
-      </ToolCardExpandedContext>
-      {offersLoad && (
-        <p className={styles.status}>
-          {output.status === 'idle' && <Action label="Load output" onClick={() => void load()} />}
-          {output.status === 'loading' && (
-            <>
-              Loading… <Action label="Cancel" onClick={discard} />
-            </>
-          )}
-          {output.status === 'failed' && (
-            <>
-              Couldn&apos;t load this step&apos;s output.{' '}
-              <Action label="Retry" onClick={() => void load()} />
-            </>
-          )}
-          {output.status === 'empty' && (
-            <>
-              No saved output for this step. <Action label="Retry" onClick={() => void load()} />
-            </>
-          )}
-          {output.status === 'loaded' && <Action label="Hide" onClick={discard} />}
-        </p>
-      )}
+      <PendingToolOutputContext value={pendingOutput}>
+        <Card
+          tool={pendingOutput && saved ? withOutput(tool, saved) : tool}
+          chatId={source.chatId}
+        />
+      </PendingToolOutputContext>
     </LiveToolSourceContext>
-  );
-}
-
-function Action({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <Button type="button" variant="unstyled" onClick={onClick} className={styles.action}>
-      {label}
-    </Button>
   );
 }

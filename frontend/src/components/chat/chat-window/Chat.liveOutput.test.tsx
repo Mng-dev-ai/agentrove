@@ -188,7 +188,7 @@ describe('Chat with a live turn that has no tool output', () => {
     openChat();
 
     expect(await screen.findByText('reply a1')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: 'Load output' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Ran: a1' })).toBeTruthy();
     expect(rollups()).toHaveLength(0);
   });
 
@@ -231,7 +231,7 @@ describe('Chat with a live turn that has no tool output', () => {
     await waitFor(() => expect(rollups()).toHaveLength(1));
     act(() => deliver('cancelled', { duration_ms: 1000 }));
     fireEvent.click(rollups()[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load output' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
     expect(await screen.findByText('partial output')).toBeTruthy();
     expect(queryClient.getQueryData(queryKeys.messageRender('a1'))).toBeUndefined();
     await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(2));
