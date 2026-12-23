@@ -220,14 +220,15 @@ async function rotateLocalSession(
     throw new RefreshTokenError(0);
   }
   const refreshToken = authStorage.getRefreshToken();
-  if (!refreshToken) {
-    throw new RefreshTokenError(401, 'No refresh token available');
-  }
+  // Another tab signing in stores its access token first, so a fresh one can lack a refresh token.
   if (refreshToken !== observedRefreshToken) {
     const currentToken = authStorage.getToken();
     if (currentToken && !accessTokenExpiresSoon(currentToken)) {
       return currentToken;
     }
+  }
+  if (!refreshToken) {
+    throw new RefreshTokenError(401, 'No refresh token available');
   }
 
   const controller = new AbortController();
@@ -259,14 +260,11 @@ async function rotateLocalSession(
   }
   const currentRefreshToken = authStorage.getRefreshToken();
   if (currentRefreshToken !== refreshToken) {
-    if (!currentRefreshToken) {
-      throw new RefreshTokenError(401, 'No refresh token available');
-    }
     const currentToken = authStorage.getToken();
-    if (!currentToken || accessTokenExpiresSoon(currentToken)) {
-      throw new RefreshTokenError(0);
+    if (currentToken && !accessTokenExpiresSoon(currentToken)) {
+      return currentToken;
     }
-    return currentToken;
+    throw new RefreshTokenError(currentRefreshToken ? 0 : 401);
   }
 
   if (!data) {
@@ -332,6 +330,9 @@ class APIClient {
     if (current && current !== staleToken && !accessTokenExpiresSoon(current)) {
       return current;
     }
+    if (!this.auth.canRefresh()) {
+      throw new RefreshTokenError(401, 'No refresh token available');
+    }
 
     this.refreshingPromise = this.auth.refresh(this.resolveBaseUrl());
 
@@ -358,10 +359,6 @@ class APIClient {
     const pageLeftOwner = ownerId !== null && ownerId !== this.auth.getPageAccountId();
     if (sentWithoutSession || pageLeftOwner || isOtherAccount(ownerId, this.auth.getToken())) {
       throw new RefreshTokenError(0);
-    }
-    if (!this.auth.canRefresh()) {
-      this.auth.onSessionExpired();
-      return false;
     }
     try {
       await this.refreshTokenIfNeeded(sentToken);

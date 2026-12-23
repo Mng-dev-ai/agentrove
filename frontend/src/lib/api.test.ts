@@ -509,6 +509,7 @@ describe('a 401 answered after another sign-in', () => {
     { renewedAs: 'user-A', resends: true },
     { renewedAs: 'user-B', resends: false },
   ])('re-sends a machine request renewed as $renewedAs: $resends', async (row) => {
+    await signIn(accountB, 'refresh-B');
     const renewed = jwtFor(row.renewedAs, 'renewed');
     const grant = { expires_at: Math.floor(Date.now() / 1000) + 3600 };
     useMachineStore.setState({
@@ -576,6 +577,43 @@ describe('a 401 answered after another sign-in', () => {
     expectAccountBUntouched();
   });
 
+  it('ends the session on a tokenless 401 after another tab signed out', async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockResolvedValue(json({ detail: 'missing' }, 401));
+    localStorage.clear();
+    storageEvent('auth_token', null);
+    storageEvent('refresh_token', null);
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toThrow('Session expired');
+
+    expect(sentMutations()).toEqual([undefined]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the session when another tab signs out during a refresh', async () => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    localStorage.clear();
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ message: 'Session expired' });
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('auth_token')).toBeNull();
+  });
+
+  it('ends the session at once when a revoked token has no refresh token', async () => {
+    await signIn(accountA);
+    fetchMock.mockResolvedValue(json({ detail: 'revoked' }, 401));
+    const lock = vi.spyOn(navigator.locks, 'request');
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toThrow('Session expired');
+
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(lock).not.toHaveBeenCalled();
+  });
+
   it('does not replay a request first sent between a sign-out and a sign-in', async () => {
     await signIn(accountA, 'refresh-A');
     const answer = holdFirst('/chat/chats/all');
@@ -592,14 +630,17 @@ describe('a 401 answered after another sign-in', () => {
   });
 
   describe('when another tab has stored only the first of its new tokens', () => {
+    // A fast device clock reads the new token as expired; a fresh one would hide a missing guard.
+    const halfOfAccountB = `h.${btoa(JSON.stringify({ sub: 'user-B', exp: 1 }))}.s`;
+
     const storeHalfOfAccountB = () => {
-      localStorage.setItem('auth_token', accountB);
+      localStorage.setItem('auth_token', halfOfAccountB);
       localStorage.removeItem('refresh_token');
     };
 
     const expectHalfOfAccountBKept = () => {
       expect(onSessionExpired).not.toHaveBeenCalled();
-      expect(localStorage.getItem('auth_token')).toBe(accountB);
+      expect(localStorage.getItem('auth_token')).toBe(halfOfAccountB);
     };
 
     const holdRefreshLock = () => {
@@ -685,6 +726,47 @@ describe('a 401 answered after another sign-in', () => {
       expect(await pending).toMatchObject({ status: 0 });
       expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
       expectHalfOfAccountBKept();
+    });
+
+    it.each([
+      { moment: 'the 401 arrives' },
+      { moment: 'the refresh is answered' },
+      { moment: 'the refresh gets the lock' },
+    ])('retries with a new sign-in as the same account when $moment', async ({ moment }) => {
+      const signedInAgain = jwtFor('user-A', 'signed-in-again');
+      const storeHalf = () => {
+        localStorage.setItem('auth_token', signedInAgain);
+        localStorage.removeItem('refresh_token');
+      };
+      let pending: Promise<unknown>;
+      if (moment === 'the 401 arrives') {
+        await signIn(accountA, 'refresh-A');
+        const answer = holdFirst('/chat/chats/all');
+        const { grantLock } = holdRefreshLock();
+        pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+        storeHalf();
+        answer(json({ detail: 'expired' }, 401));
+        await new Promise((resolve) => setTimeout(resolve));
+        localStorage.setItem('refresh_token', 'refresh-again');
+        grantLock();
+      } else if (moment === 'the refresh is answered') {
+        pending = startRefresh();
+        await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+        storeHalf();
+        answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+      } else {
+        const { request, grantLock } = holdRefreshLock();
+        pending = startRefresh();
+        await vi.waitFor(() => expect(request).toHaveBeenCalled());
+        storeHalf();
+        grantLock();
+      }
+
+      expect(await pending).toEqual({});
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`, `Bearer ${signedInAgain}`]);
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(signedInAgain);
+      expect(localStorage.getItem('refresh_token')).not.toBe('late-refresh-A');
     });
 
     it('keeps them when a GET repeated after a 503 gets an old 401', async () => {

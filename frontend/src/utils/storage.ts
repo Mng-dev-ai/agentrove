@@ -252,8 +252,7 @@ export const authStorage = {
     safeSetItem(AUTH_TOKEN_KEY, token);
     safeSetItem(REFRESH_TOKEN_KEY, refreshToken);
   },
-  // False when the store write outlasted the wait and is still pending.
-  clearAuth: async (): Promise<boolean> => {
+  clearAuth: async (): Promise<void> => {
     cachedToken = null;
     cachedRefreshToken = null;
     tokenCacheInitialized = true;
@@ -261,14 +260,14 @@ export const authStorage = {
     safeRemoveItem(REFRESH_TOKEN_KEY);
 
     if (!isTauri()) {
-      return true;
+      return;
     }
 
     // Outlives a failed or interrupted store write; hydrate then retries the removal.
     safeSetItem(AUTH_REMOVAL_PENDING_KEY, 'true');
-    return Promise.race([
-      persistDesktopAuthState().then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(resolve, AUTH_REMOVAL_TIMEOUT_MS, false)),
+    await Promise.race([
+      persistDesktopAuthState(),
+      new Promise((resolve) => setTimeout(resolve, AUTH_REMOVAL_TIMEOUT_MS)),
     ]);
   },
 };
