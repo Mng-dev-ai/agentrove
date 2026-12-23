@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
-import { authService } from '@/services/authService';
 import { useChatStore } from '@/store/chatStore';
 import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { useUIStore } from '@/store/uiStore';
@@ -42,7 +41,6 @@ afterEach(() => {
 });
 
 it('clears every unsent text, file and selection chip on logout', async () => {
-  vi.spyOn(authService, 'logout').mockResolvedValue();
   returnDraft('chat-1', {
     text: 'secret',
     files: [new File([], 'photo.png')],
@@ -80,7 +78,6 @@ it('clears drafts, tickets, chips and uploads when the logout request fails', as
 });
 
 it("stops the New thread draft's video upload on logout", async () => {
-  vi.spyOn(authService, 'logout').mockResolvedValue();
   const video = uploadingVideo();
   useChatStore.getState().setAttachedFilesForChat(PENDING_NEW_CHAT_KEY, [video]);
 

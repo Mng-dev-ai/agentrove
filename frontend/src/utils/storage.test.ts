@@ -52,11 +52,10 @@ describe('authStorage (browser backend)', () => {
     const { authStorage } = await load();
     await authStorage.setTokens('a', 'r');
 
-    authStorage.clearAuth();
+    void authStorage.clearAuth();
     expect(authStorage.getToken()).toBeNull();
     expect(authStorage.getRefreshToken()).toBeNull();
-    expect(localStorage.getItem('auth_token')).toBeNull();
-    expect(localStorage.getItem('refresh_token')).toBeNull();
+    expect(localStorage).toHaveLength(0);
   });
 
   it('applies token changes from other tabs via the storage event', async () => {

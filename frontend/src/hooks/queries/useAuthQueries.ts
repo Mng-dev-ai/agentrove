@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { UseMutationOptions, UseQueryOptions } from '@tanstack/react-query';
+import type { QueryClient, UseMutationOptions, UseQueryOptions } from '@tanstack/react-query';
 import { authService } from '@/services/authService';
 import type { AuthResponse, User } from '@/types/user.types';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
+import { persistOptions } from '@/lib/queryClient';
 import { useChatStore } from '@/store/chatStore';
 import { useDraftStore } from '@/store/draftStore';
 import { useNewThreadStore } from '@/store/newThreadStore';
@@ -110,20 +111,26 @@ export const useResetPasswordMutation = (
   });
 };
 
-export const useLogoutMutation = createMutation<void, Error, void>(
-  () => authService.logout(),
-  async (queryClient) => {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    // SPA logout doesn't reload — the next session must not inherit buffers, drafts
-    // or the last thread.
-    clearAllStreamState();
-    useNewThreadStore.getState().close();
-    useNewThreadStore.getState().clearDraft();
-    const { attachedFilesByChat, setAttachedFilesForChat } = useChatStore.getState();
-    attachedFilesByChat[PENDING_NEW_CHAT_KEY]?.forEach(discardVideoUpload);
-    setAttachedFilesForChat(PENDING_NEW_CHAT_KEY, []);
-    useDraftStore.getState().cleanupChats(() => true);
-    useUIStore.setState({ lastThread: null, composerSelectionsByChat: {} });
-  },
-);
+// SPA logout doesn't reload — the next session must not inherit buffers, drafts
+// or the last thread.
+function clearLocalState(queryClient: QueryClient): void {
+  void queryClient.cancelQueries();
+  queryClient.clear();
+  // The persister writes the emptied cache up to a second later; a redirect can unload the page first.
+  void persistOptions.persister.removeClient();
+  clearAllStreamState();
+  useNewThreadStore.getState().close();
+  useNewThreadStore.getState().clearDraft();
+  const { attachedFilesByChat, setAttachedFilesForChat } = useChatStore.getState();
+  attachedFilesByChat[PENDING_NEW_CHAT_KEY]?.forEach(discardVideoUpload);
+  setAttachedFilesForChat(PENDING_NEW_CHAT_KEY, []);
+  useDraftStore.getState().cleanupChats(() => true);
+  useUIStore.setState({ lastThread: null, composerSelectionsByChat: {} });
+}
+
+export const useLogoutMutation = (options?: UseMutationOptions<void, Error, void>) => {
+  return useMutation({
+    mutationFn: (_, { client }) => authService.logout(() => clearLocalState(client)),
+    ...options,
+  });
+};

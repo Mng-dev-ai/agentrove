@@ -9,7 +9,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
-import { authService } from '@/services/authService';
 import { chatService } from '@/services/chatService';
 import { streamConnection } from '@/services/streamConnection';
 import { streamService, type ChannelNotice } from '@/services/streamService';
@@ -826,7 +825,6 @@ describe('useChatStreaming drafts while a turn is starting', () => {
   });
 
   it('does not restore a send that fails after logout', async () => {
-    vi.spyOn(authService, 'logout').mockResolvedValue();
     const { failStart } = sendDraft();
     const { result: logout } = renderHook(() => useLogoutMutation(), {
       wrapper: ({ children }) => (

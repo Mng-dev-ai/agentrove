@@ -3,7 +3,7 @@ import { authStorage } from '@/utils/storage';
 let redirectInProgress = false;
 
 export function invalidateSessionAndRedirect(): void {
-  authStorage.clearAuth();
+  void authStorage.clearAuth();
 
   if (typeof window === 'undefined') {
     return;
