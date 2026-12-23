@@ -130,6 +130,8 @@ const resolveWsBaseUrl = (rawUrl: string): string => {
 
 interface ClientAuth {
   getToken: () => string | null;
+  getPageAccountId: () => string | null;
+  reload: () => void;
   canRefresh: () => boolean;
   refresh: (baseUrl: string) => Promise<string>;
   onSessionExpired: () => void;
@@ -146,10 +148,9 @@ function accessTokenExpiresSoon(token: string): boolean {
   return expiresAt === null || expiresAt - Date.now() < ACCESS_TOKEN_EXPIRY_BUFFER_MS;
 }
 
-function belongToDifferentAccounts(sentToken: string | null, token: string | null): boolean {
-  const sentAccountId = sentToken && jwtSubject(sentToken);
+function isOtherAccount(ownerId: string | null, token: string | null): boolean {
   const accountId = token && jwtSubject(token);
-  return !!sentAccountId && !!accountId && sentAccountId !== accountId;
+  return !!ownerId && !!accountId && ownerId !== accountId;
 }
 
 const stringField = (value: unknown, key: string): string | undefined => {
@@ -333,14 +334,29 @@ class APIClient {
     }
   }
 
-  private async recoverFromUnauthorized(sentToken: string | null): Promise<boolean> {
+  private assertCanResend(ownerId: string | null): void {
+    const token = this.auth.getToken();
+    if (ownerId && (!token || isOtherAccount(ownerId, token))) {
+      throw new RefreshTokenError(0);
+    }
+  }
+
+  private async recoverFromUnauthorized(
+    sentToken: string | null,
+    ownerId: string | null,
+  ): Promise<boolean> {
+    this.auth.reload();
+    if (isOtherAccount(ownerId, this.auth.getToken())) {
+      throw new RefreshTokenError(0);
+    }
     if (!this.auth.canRefresh()) {
       this.auth.onSessionExpired();
       return false;
     }
     try {
       await this.refreshTokenIfNeeded(sentToken);
-      if (belongToDifferentAccounts(sentToken, this.auth.getToken())) {
+      this.assertCanResend(ownerId);
+      if (isOtherAccount(sentToken && jwtSubject(sentToken), this.auth.getToken())) {
         throw new RefreshTokenError(0);
       }
       return true;
@@ -367,6 +383,7 @@ class APIClient {
     additionalHeaders: Record<string, string> = {},
     isRetry = false,
     isTransientRetry = false,
+    ownerId = this.auth.getPageAccountId(),
   ): Promise<T | null> {
     const { data, formData, signal, headerTimeoutMs, ...customConfig } = options;
 
@@ -405,7 +422,7 @@ class APIClient {
     }
 
     if (response.status === 401 && !isRetry && !endpoint.includes('/auth/jwt/')) {
-      if (await this.recoverFromUnauthorized(token)) {
+      if (await this.recoverFromUnauthorized(token, ownerId)) {
         return this.request<T>(
           endpoint,
           method,
@@ -413,6 +430,7 @@ class APIClient {
           additionalHeaders,
           true,
           isTransientRetry,
+          ownerId,
         );
       }
       throw new Error('Session expired');
@@ -422,7 +440,8 @@ class APIClient {
     if (method === 'GET' && !isTransientRetry && isTransientStatus(response.status)) {
       void response.body?.cancel();
       await transientRetryBackoff(signal);
-      return this.request<T>(endpoint, method, options, additionalHeaders, isRetry, true);
+      this.assertCanResend(ownerId);
+      return this.request<T>(endpoint, method, options, additionalHeaders, isRetry, true, ownerId);
     }
 
     return this.handleResponse(response, method === 'GET' ? HEADER_TIMEOUT_MS : undefined);
@@ -466,6 +485,7 @@ class APIClient {
     signal?: AbortSignal,
     headerTimeoutMs: number | null = HEADER_TIMEOUT_MS,
     isRetry = false,
+    ownerId = this.auth.getPageAccountId(),
   ): Promise<Blob> {
     const token = this.auth.getToken();
     const url = `${this.resolveBaseUrl()}${endpoint}`;
@@ -480,8 +500,8 @@ class APIClient {
       : fetchWithHeaderTimeout(url, config, headerTimeoutMs));
 
     if (response.status === 401 && !isRetry) {
-      if (await this.recoverFromUnauthorized(token)) {
-        return this.getBlob(endpoint, signal, headerTimeoutMs, true);
+      if (await this.recoverFromUnauthorized(token, ownerId)) {
+        return this.getBlob(endpoint, signal, headerTimeoutMs, true, ownerId);
       }
       throw new Error('Session expired');
     }
@@ -493,7 +513,12 @@ class APIClient {
     return response.blob();
   }
 
-  async openStream(endpoint: string, signal: AbortSignal, isRetry = false): Promise<Response> {
+  async openStream(
+    endpoint: string,
+    signal: AbortSignal,
+    isRetry = false,
+    ownerId = this.auth.getPageAccountId(),
+  ): Promise<Response> {
     const token = this.auth.getToken();
     const response = await fetch(`${this.resolveBaseUrl()}${endpoint}`, {
       method: 'GET',
@@ -503,8 +528,12 @@ class APIClient {
       signal,
     });
 
-    if (response.status === 401 && !isRetry && (await this.recoverFromUnauthorized(token))) {
-      return this.openStream(endpoint, signal, true);
+    if (
+      response.status === 401 &&
+      !isRetry &&
+      (await this.recoverFromUnauthorized(token, ownerId))
+    ) {
+      return this.openStream(endpoint, signal, true, ownerId);
     }
 
     return response;
@@ -521,6 +550,8 @@ export let WS_BASE_URL: string = resolveWsBaseUrl(
 
 const localAuth: ClientAuth = {
   getToken: () => authStorage.getToken(),
+  getPageAccountId: () => authStorage.getPageAccountId(),
+  reload: () => authStorage.reload(),
   canRefresh: () => !!authStorage.getRefreshToken(),
   refresh: refreshLocalSession,
   onSessionExpired: invalidateSessionAndRedirect,
@@ -531,6 +562,8 @@ export const apiClient = new APIClient(() => API_BASE_URL, localAuth, 'follow');
 function machineAuth(machineId: string): ClientAuth {
   return {
     getToken: () => getMachineAccessToken(machineId),
+    getPageAccountId: () => null,
+    reload: () => {},
     canRefresh: () => true,
     refresh: async () => {
       try {

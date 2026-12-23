@@ -45,6 +45,7 @@ const storagePersister = createSyncStoragePersister({
     removeItem: (key) => window.localStorage.removeItem(key),
     // Checked at the throttled write: another tab may have signed out or switched accounts since.
     setItem: (key, value) => {
+      authStorage.reload();
       if (!authStorage.getToken() || authStorage.hasAccountChanged()) return;
       window.localStorage.setItem(key, value);
     },
