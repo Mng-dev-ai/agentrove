@@ -12,15 +12,13 @@ interface CanvasCoordinates {
 }
 
 interface DrawingModalProps {
-  imageUrl: string;
-  isOpen: boolean;
+  image: File;
   onClose: () => void;
   onSave: (dataUrl: string) => void;
 }
 
 export const DrawingModal = memo(function DrawingModal({
-  imageUrl,
-  isOpen,
+  image,
   onClose,
   onSave,
 }: DrawingModalProps) {
@@ -64,24 +62,15 @@ export const DrawingModal = memo(function DrawingModal({
     };
 
     // WKWebView (Tauri desktop) taints the canvas when an image loads from a
-    // blob: URL, making toDataURL throw on save — convert to a data URL first.
-    fetch(imageUrl)
-      .then((res) => res.blob())
-      .then(
-        (blob) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(blob);
-          }),
-      )
-      .then((dataUrl) => {
-        if (!cancelled) img.src = dataUrl;
-      })
-      .catch(() => {
-        if (!cancelled) setCanvasReady(false);
-      });
+    // blob: URL, making toDataURL throw on save — read a data URL instead.
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled) img.src = reader.result as string;
+    };
+    reader.onerror = () => {
+      if (!cancelled) setCanvasReady(false);
+    };
+    reader.readAsDataURL(image);
 
     return () => {
       cancelled = true;
@@ -91,7 +80,7 @@ export const DrawingModal = memo(function DrawingModal({
       }
       contextRef.current = null;
     };
-  }, [imageUrl]);
+  }, [image]);
 
   const getCanvasCoordinates = useCallback(
     (e: React.MouseEvent | React.TouchEvent): CanvasCoordinates => {
@@ -187,8 +176,6 @@ export const DrawingModal = memo(function DrawingModal({
     }
   };
 
-  if (!isOpen) return null;
-
   const colors = [
     '#FF0000',
     '#00FF00',
@@ -201,7 +188,7 @@ export const DrawingModal = memo(function DrawingModal({
   ];
 
   return (
-    <BaseModal isOpen={isOpen} onClose={onClose} size="4xl">
+    <BaseModal isOpen onClose={onClose} size="4xl">
       <ModalHeader title="Edit Image" onClose={onClose} />
 
       <div className={styles.body}>

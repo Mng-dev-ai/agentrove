@@ -13,8 +13,7 @@ interface ComposerAttachmentSlotsProps {
   showFileUpload: boolean;
   onCloseFileUpload: () => void;
   onFileSelect: (files: File[]) => void;
-  editingImageIndex: number | null;
-  showDrawingModal: boolean;
+  editingImage: File | null;
   onCloseDrawing: () => void;
   onSaveDrawing: (dataUrl: string) => Promise<void>;
 }
@@ -29,16 +28,10 @@ export function ComposerAttachmentSlots({
   showFileUpload,
   onCloseFileUpload,
   onFileSelect,
-  editingImageIndex,
-  showDrawingModal,
+  editingImage,
   onCloseDrawing,
   onSaveDrawing,
 }: ComposerAttachmentSlotsProps) {
-  const editingUrl =
-    editingImageIndex !== null && editingImageIndex < previewUrls.length
-      ? previewUrls[editingImageIndex]
-      : undefined;
-
   return (
     <>
       <DropIndicator visible={isDragging} fileType="any" message="Drop your files here" />
@@ -55,13 +48,8 @@ export function ComposerAttachmentSlots({
         onClose={onCloseFileUpload}
         onFileSelect={onFileSelect}
       />
-      {editingUrl && (
-        <DrawingModal
-          imageUrl={editingUrl}
-          isOpen={showDrawingModal}
-          onClose={onCloseDrawing}
-          onSave={onSaveDrawing}
-        />
+      {editingImage && (
+        <DrawingModal image={editingImage} onClose={onCloseDrawing} onSave={onSaveDrawing} />
       )}
     </>
   );

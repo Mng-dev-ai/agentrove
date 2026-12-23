@@ -66,8 +66,7 @@ function InputLayout() {
             showFileUpload={state.showFileUpload}
             onCloseFileUpload={() => actions.setShowFileUpload(false)}
             onFileSelect={actions.handleFileSelect}
-            editingImageIndex={state.editingImageIndex}
-            showDrawingModal={state.showDrawingModal}
+            editingImage={state.editingImage}
             onCloseDrawing={actions.closeDrawingModal}
             onSaveDrawing={actions.handleDrawingSave}
           />

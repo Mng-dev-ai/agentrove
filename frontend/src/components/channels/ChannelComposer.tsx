@@ -188,8 +188,7 @@ export function ChannelComposer({
             showFileUpload={attachments.showFileUpload}
             onCloseFileUpload={() => attachments.setShowFileUpload(false)}
             onFileSelect={attachments.handleFileSelect}
-            editingImageIndex={attachments.editingImageIndex}
-            showDrawingModal={attachments.showDrawingModal}
+            editingImage={attachments.editingImage}
             onCloseDrawing={attachments.closeDrawingModal}
             onSaveDrawing={attachments.handleDrawingSave}
           />
