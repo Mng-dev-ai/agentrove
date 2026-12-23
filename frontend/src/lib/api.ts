@@ -68,6 +68,9 @@ function transientRetryBackoff(signal?: AbortSignal): Promise<void> {
   });
 }
 
+const serverTimeoutError = () =>
+  new NetworkError('The server took too long to answer', HEADER_TIMEOUT);
+
 // Chained by hand: supported iOS versions can lack AbortSignal.any.
 async function fetchWithHeaderTimeout(
   url: string,
@@ -87,10 +90,30 @@ async function fetchWithHeaderTimeout(
   try {
     return await fetch(url, { ...config, signal: controller.signal });
   } catch (error) {
-    if (timedOut) throw new NetworkError('The server took too long to answer', HEADER_TIMEOUT);
+    if (timedOut) throw serverTimeoutError();
     throw error;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// Limits the silence between chunks, not the whole read: a slow body that keeps arriving is fine.
+async function readText(response: Response, idleTimeoutMs?: number): Promise<string> {
+  if (idleTimeoutMs === undefined || !response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let timedOut = false;
+  const expire = () => {
+    timedOut = true;
+    void reader.cancel();
+  };
+  while (true) {
+    const timer = setTimeout(expire, idleTimeoutMs);
+    const { done, value } = await reader.read().finally(() => clearTimeout(timer));
+    if (timedOut) throw serverTimeoutError();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
   }
 }
 
@@ -147,10 +170,13 @@ const readableDetail = (detail: unknown): string | undefined => {
   );
 };
 
-const responseError = async (response: Response): Promise<ApiResponseError> => {
+const responseError = async (
+  response: Response,
+  idleTimeoutMs?: number,
+): Promise<ApiResponseError> => {
   const status = response.status;
   try {
-    const text = await response.text();
+    const text = await readText(response, idleTimeoutMs);
     if (!text) {
       return Object.assign(new Error(`HTTP error! status: ${status}`), { status });
     }
@@ -163,7 +189,8 @@ const responseError = async (response: Response): Promise<ApiResponseError> => {
       code: stringField(body, 'error_code'),
       details: body?.details,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof NetworkError) throw error;
     return Object.assign(new Error(response.statusText || 'An error occurred'), { status });
   }
 };
@@ -314,12 +341,12 @@ class APIClient {
     }
   }
 
-  private async handleResponse<T>(response: Response): Promise<T | null> {
+  private async handleResponse<T>(response: Response, idleTimeoutMs?: number): Promise<T | null> {
     if (!response.ok) {
-      throw await responseError(response);
+      throw await responseError(response, idleTimeoutMs);
     }
 
-    const text = await response.text();
+    const text = await readText(response, idleTimeoutMs);
     return text ? JSON.parse(text) : null;
   }
 
@@ -388,7 +415,7 @@ class APIClient {
       return this.request<T>(endpoint, method, options, additionalHeaders, isRetry, true);
     }
 
-    return this.handleResponse(response);
+    return this.handleResponse(response, method === 'GET' ? HEADER_TIMEOUT_MS : undefined);
   }
 
   async get<T>(endpoint: string, signal?: AbortSignal, headerTimeoutMs = HEADER_TIMEOUT_MS) {

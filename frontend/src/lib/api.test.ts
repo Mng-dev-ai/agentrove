@@ -504,26 +504,99 @@ describe('APIClient GET header timeout', () => {
     expect(settled).toEqual(['HEADER_TIMEOUT']);
   });
 
-  it('leaves a slow body alone, and still lets the caller abort it', async () => {
-    let sent!: AbortSignal;
-    let finishBody!: (chunk: string) => void;
-    fetchMock.mockImplementation(async (_url, init) => {
-      sent = init!.signal!;
-      return {
-        ok: true,
-        status: 200,
-        text: () => new Promise<string>((resolve) => (finishBody = resolve)),
-      } as Response;
+  // Answers with headers at once; like a real body, it errors when the request is aborted
+  const streamBody = (status = 200) => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    let sent: AbortSignal | null | undefined;
+    const cancelled = vi.fn();
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      sent = init?.signal;
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => (body = controller),
+        cancel: cancelled,
+      });
+      sent?.addEventListener('abort', () => body.error(sent?.reason));
+      return new Response(stream, { status });
     });
+    const encoder = new TextEncoder();
+    return {
+      send: (bytes: string | Uint8Array) =>
+        body.enqueue(typeof bytes === 'string' ? encoder.encode(bytes) : bytes),
+      end: () => body.close(),
+      cancelled,
+      isAborted: () => sent?.aborted,
+    };
+  };
+
+  it('fails a GET whose body is silent for 20 s after the last chunk, and cancels it', async () => {
+    const { send, cancelled } = streamBody();
+    const settled: unknown[] = [];
+    void apiClient.get('/thing').catch((error: unknown) => settled.push(error));
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    send('{"id":');
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toEqual([]);
+    expect(cancelled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual([expect.any(NetworkError)]);
+    expect(settled[0]).toMatchObject({ code: 'HEADER_TIMEOUT' });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a slow body that keeps arriving alone, and still lets the caller abort it', async () => {
+    const slow = streamBody();
+    const result = apiClient.get('/thing');
+    const bytes = new TextEncoder().encode('{"name":"é"}');
+    const splitInsideCharacter = bytes.indexOf(0xc3) + 1;
+    const chunks = [
+      bytes.slice(0, 3),
+      bytes.slice(3, splitInsideCharacter),
+      bytes.slice(splitInsideCharacter, -1),
+      bytes.slice(-1),
+    ];
+    for (const chunk of chunks) {
+      await vi.advanceTimersByTimeAsync(15_000);
+      slow.send(chunk);
+    }
+    await vi.advanceTimersByTimeAsync(15_000);
+    slow.end();
+    await expect(result).resolves.toEqual({ name: 'é' });
+    expect(slow.cancelled).not.toHaveBeenCalled();
+
+    const aborted = streamBody();
     const caller = new AbortController();
-    const result = apiClient.get('/thing', caller.signal);
+    const rejected = expect(apiClient.get('/thing', caller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(aborted.isAborted()).toBe(false);
+    caller.abort();
+    expect(aborted.isAborted()).toBe(true);
+    await rejected;
+  });
+
+  it('leaves a POST whose body is silent pending until the body finishes', async () => {
+    const { send, end } = streamBody();
+    const settled = vi.fn();
+    const result = apiClient.post('/thing', {});
+    void result.then(settled, settled);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(sent.aborted).toBe(false);
-    caller.abort();
-    expect(sent.aborted).toBe(true);
-
-    finishBody('{"id":7}');
+    expect(settled).not.toHaveBeenCalled();
+    send('{"id":7}');
+    end();
     await expect(result).resolves.toEqual({ id: 7 });
+  });
+
+  it('fails a GET whose error body is silent for 20 s with the timeout, not the status', async () => {
+    streamBody(404);
+    const settled: string[] = [];
+    void apiClient.get('/thing').catch((error: { code: string }) => settled.push(error.code));
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual(['HEADER_TIMEOUT']);
   });
 });
