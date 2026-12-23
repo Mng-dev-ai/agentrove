@@ -2,9 +2,11 @@
 import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import type { Chat } from '@/types/chat.types';
 import type { LastThread } from '@/types/ui.types';
+import type { User } from '@/types/user.types';
 
 const tauri = vi.hoisted(() => ({
   isTauri: true,
@@ -13,6 +15,16 @@ const tauri = vi.hoisted(() => ({
   show: vi.fn(),
   statusShownAtReveal: [] as boolean[],
 }));
+
+// react-dom keeps the setTimeout it finds at import, so it is wrapped before the imports run.
+const timers = vi.hoisted(() => {
+  const state = { held: false };
+  const { setTimeout } = globalThis;
+  vi.stubGlobal('setTimeout', (...args: Parameters<typeof setTimeout>) =>
+    state.held ? undefined : setTimeout(...args),
+  );
+  return state;
+});
 
 const pages = vi.hoisted(() => ({ evaluated: new Set<string>(), rendered: new Set<string>() }));
 
@@ -72,11 +84,18 @@ async function renderApp({
   strict = false,
   lastThread = null,
   sidebarOpen = true,
-}: { strict?: boolean; lastThread?: LastThread | null; sidebarOpen?: boolean } = {}) {
+  user,
+}: {
+  strict?: boolean;
+  lastThread?: LastThread | null;
+  sidebarOpen?: boolean;
+  user?: User;
+} = {}) {
   const { useUIStore } = await import('@/store/uiStore');
   useUIStore.setState({ lastThread, sidebarOpen });
   const { default: App } = await import('./App');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData([queryKeys.auth.user], user);
   const wrap = (node: ReactNode) => (strict ? <StrictMode>{node}</StrictMode> : node);
   await act(async () => {
     render(
@@ -111,6 +130,7 @@ describe('App desktop startup', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
   });
 
   it('shows the window over the committed loading screen while the port is pending', async () => {
@@ -162,6 +182,27 @@ describe('App desktop startup', () => {
     expect(pages.evaluated.has(row.other)).toBe(false);
     expect(pages.rendered.size).toBe(0);
     expect(screen.getByRole('status')).toBeTruthy();
+  });
+
+  it('reveals the preloaded page without waiting for a timer', async () => {
+    tauri.token = 'token';
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+    const port = deferInvoke();
+    await renderApp({ user: { id: 'user-1' } as User });
+    await vi.waitFor(() => expect(pages.evaluated.has('HomePage')).toBe(true));
+
+    // act() reveals at once, without the wait under test
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    onTestFinished(() => {
+      environment.IS_REACT_ACT_ENVIRONMENT = true;
+      timers.held = false;
+    });
+    timers.held = true;
+    port.resolve(4321);
+
+    await vi.waitFor(() => expect(pages.rendered.has('HomePage')).toBe(true));
+    await vi.waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   });
 });
 

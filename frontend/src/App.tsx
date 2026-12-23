@@ -88,6 +88,7 @@ function AppContent() {
   const hasToken = !!authService.getToken();
   const isSessionAuthenticated = isAuthenticated && hasToken;
   const queryClient = useQueryClient();
+  const [, setStartupRoutesLoaded] = useState(false);
   const {
     data: user,
     isLoading,
@@ -109,8 +110,9 @@ function AppContent() {
 
   useMountEffect(() => {
     if (!isSessionAuthenticated) return;
-    // Desktop preloads before auth hydration, in App's mount effect.
-    if (!isDesktopApp()) preloadStartupRoutes();
+    // lazy() commits its fallback even for a loaded page, and React holds the retry's reveal for
+    // 300 ms. An ordinary update renders the page at once.
+    void preloadStartupRoutes().then(() => setStartupRoutesLoaded(true));
     if (!launchChatId) return;
     return releaseLaunchGateAfter(prefetchChatOpen(queryClient, launchChatId));
   });
@@ -241,10 +243,12 @@ function revealAppWindow() {
 }
 
 function preloadStartupRoutes() {
-  importHomePage().catch(() => undefined);
   const lastThreadKind = useUIStore.getState().lastThread?.kind;
-  if (lastThreadKind === 'chat') importChatPage().catch(() => undefined);
-  if (lastThreadKind === 'channel') importChannelPage().catch(() => undefined);
+  return Promise.allSettled([
+    importHomePage(),
+    lastThreadKind === 'chat' && importChatPage(),
+    lastThreadKind === 'channel' && importChannelPage(),
+  ]);
 }
 
 export default function App() {
@@ -315,7 +319,7 @@ export default function App() {
       revealedOnMount = true;
       revealAppWindow();
     }
-    preloadStartupRoutes();
+    void preloadStartupRoutes();
 
     let cancelled = false;
 
