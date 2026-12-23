@@ -918,6 +918,20 @@ describe('useChatStreaming resending a returned draft', () => {
     ],
     ['selection was removed', () => useUIStore.setState({ composerSelectionsByChat: { c1: [] } })],
     [
+      'selection was removed and added back',
+      () => {
+        useUIStore.getState().removeComposerSelection('c1', 0);
+        useUIStore.getState().addComposerSelection('c1', chip);
+      },
+    ],
+    [
+      'selection list got another one that was removed again',
+      () => {
+        useUIStore.getState().addComposerSelection('c1', { kind: 'chat', text: 'other' });
+        useUIStore.getState().removeComposerSelection('c1', 1);
+      },
+    ],
+    [
       'file was replaced by one with the same name',
       (result) => result.current.setInputFiles([new File(['b'], 'shot.png')]),
     ],

@@ -41,7 +41,7 @@ from app.models.types import AgentKind
 from app.services.acp.client import AcpClientHandler
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.exceptions import AgentException, ChatException
-from app.services.git import GitService
+from app.services.git import Checkpoint, GitService
 from app.services.message import MessageService
 from app.services.queue import QueueService
 from app.services.sandbox import SandboxService
@@ -3208,12 +3208,14 @@ class SendOnceClient:
         self.session = session
         self.message_id = uuid4()
 
-    async def send(self, headers: dict[str, str] | None = None) -> httpx.Response:
+    async def send(
+        self, headers: dict[str, str] | None = None, chat_id: UUID | None = None
+    ) -> httpx.Response:
         return await self.client.post(
             "/api/v1/chat/chat",
             data={
                 "prompt": "Send once",
-                "chat_id": str(self.chat.id),
+                "chat_id": str(chat_id or self.chat.id),
                 "model_id": TEST_MODEL_ID,
                 "user_message_id": str(self.message_id),
             },
@@ -3260,8 +3262,12 @@ async def once(
 
 
 async def test_repeated_chat_send_returns_the_turn_it_already_started(
-    once: SendOnceClient, published: PublishedEvents
+    once: SendOnceClient, published: PublishedEvents, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def checkpoint(*_args: Any) -> Checkpoint:
+        return Checkpoint(base_head="abc", head_ref="refs/heads/main", pre_run_diff="")
+
+    monkeypatch.setattr(GitService, "create_checkpoint", checkpoint)
     first = await once.send()
     assert first.status_code == 200
     await once.finish_turn()
@@ -3274,6 +3280,7 @@ async def test_repeated_chat_send_returns_the_turn_it_already_started(
     assert repeat.status_code == 200, repeat.text
     assert repeat.json() == {**first.json(), "last_seq": 0, "already_started": True}
     assert first.json()["already_started"] is False
+    assert first.json()["checkpoint_id"] is not None
     assert [json.loads(raw)["kind"] for raw in published.raw] == ["stream_started"]
 
 
@@ -3304,6 +3311,44 @@ async def test_repeat_waits_for_a_start_still_in_progress(
     ]
     assert await once.prompts() == ["Send once"]
     assert len(once.session.prompt_calls) == 1
+
+
+async def test_one_id_sent_to_two_chats_at_once_starts_in_only_one(
+    once: SendOnceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = Chat(
+        title="Other",
+        user_id=once.chat.user_id,
+        workspace_id=once.chat.workspace_id,
+        last_model_id=TEST_MODEL_ID,
+    )
+    once.db_session.add(other)
+    await once.db_session.commit()
+    chat_id, other_id = once.chat.id, other.id
+    starting, release = asyncio.Event(), asyncio.Event()
+    create_message = MessageService.create_message
+
+    async def held_insert(self: MessageService, *args: Any, **kwargs: Any) -> Message:
+        if args[0] == chat_id and not release.is_set():
+            starting.set()
+            await release.wait()
+        return await create_message(self, *args, **kwargs)
+
+    monkeypatch.setattr(MessageService, "create_message", held_insert)
+    first = asyncio.create_task(once.send())
+    await asyncio.wait_for(starting.wait(), timeout=5)
+    second = asyncio.create_task(once.send(chat_id=other_id))
+    await asyncio.wait({second}, timeout=RACE_WINDOW_SECONDS)
+    release.set()
+    started, refused = await asyncio.gather(first, second)
+    await once.finish_turn()
+
+    assert (started.status_code, refused.status_code) == (200, 409)
+    assert refused.json()["error_code"] == "MESSAGE_ID_IN_USE"
+    assert {(row.id, row.chat_id, row.deleted_at) for row in await once.rows()} == {
+        (once.message_id, chat_id, None),
+        (assistant_id_for(once.message_id), chat_id, None),
+    }
 
 
 async def test_resend_after_a_failed_start_runs_the_prompt(
@@ -3389,12 +3434,25 @@ async def test_an_id_with_an_unexplained_row_answers_a_distinct_409(
     assert once.saved_files() == []
 
 
+@pytest.mark.parametrize("is_started", [True, False])
 async def test_a_known_message_id_reveals_nothing_of_another_users_chat(
-    once: SendOnceClient, create_user: UserFactory, login: LoginClient
+    is_started: bool,
+    once: SendOnceClient,
+    create_user: UserFactory,
+    login: LoginClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    first = await once.send()
+    async def failing_checkpoint(*_args: Any) -> None:
+        raise ChatException("checkpoint provisioning failed")
+
+    with monkeypatch.context() as patch:
+        if not is_started:
+            patch.setattr(TurnScaffold, "create_checkpoint", failing_checkpoint)
+        first = await once.send()
+    assert first.status_code == (200 if is_started else 400)
     await once.finish_turn()
     before = await once.rows()
+    assert [row.deleted_at is None for row in before] == [is_started] * 2
     headers, _, _ = await create_authenticated_workspace(
         once.db_session,
         create_user,
@@ -3406,5 +3464,5 @@ async def test_a_known_message_id_reveals_nothing_of_another_users_chat(
     probe = await once.send(headers)
 
     assert probe.status_code == 404
-    assert first.json()["message_id"] not in probe.text
+    assert str(assistant_id_for(once.message_id)) not in probe.text
     assert await once.rows() == before

@@ -11,6 +11,7 @@ interface Resend {
   id: string;
   prompt: string;
   files: File[];
+  selections: ComposerSelection[] | undefined;
 }
 
 interface ReturnTicket {
@@ -66,7 +67,10 @@ export const useDraftStore = create<DraftState>((set, get) => ({
   },
   sendIdFor: (chatId, prompt, files) => {
     const resend = get().resends[chatId];
-    return resend && resend.prompt === prompt.trim() && sameFiles(resend.files, files)
+    return resend &&
+      resend.prompt === prompt.trim() &&
+      sameFiles(resend.files, files) &&
+      resend.selections === useUIStore.getState().composerSelectionsByChat[chatId]
       ? resend.id
       : undefined;
   },
@@ -115,7 +119,12 @@ export function returnDraft(
     useDraftStore.setState((state) => ({
       resends: {
         ...state.resends,
-        [chatId]: { id: resend.id, prompt: resend.prompt.trim(), files },
+        [chatId]: {
+          id: resend.id,
+          prompt: resend.prompt.trim(),
+          files,
+          selections: useUIStore.getState().composerSelectionsByChat[chatId],
+        },
       },
     }));
   }

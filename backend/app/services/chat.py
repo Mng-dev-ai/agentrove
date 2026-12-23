@@ -1159,7 +1159,7 @@ class ChatService(BaseDbService[Chat]):
             return await self.initiate_chat_completion(
                 request, current_user, device_ids=device_ids
             )
-        async with send_lock(request.chat_id, message_id):
+        async with send_lock(message_id):
             chat = await self.get_chat(request.chat_id, current_user)
             turn = await self.message_service.find_sent_turn(chat.id, message_id)
             if turn is None:
