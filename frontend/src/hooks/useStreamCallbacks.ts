@@ -171,7 +171,12 @@ export function useStreamCallbacks({
 
       if (session.chatId === chatIdRef.current) {
         setMessages((prevMessages) =>
-          prevMessages.map((msg) => (msg.id === session.messageId ? update(msg) : msg)),
+          prevMessages.map((msg) => {
+            if (msg.id !== session.messageId) return msg;
+            const isSuperseded =
+              msg.stream_status !== 'in_progress' && session.lastSeq < msg.last_seq;
+            return isSuperseded ? msg : update(msg);
+          }),
         );
       }
 

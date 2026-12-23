@@ -310,6 +310,49 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(useStreamStore.getState().getStreamByChat('c1')?.messageId).toBe('a2');
   });
 
+  it('keeps the missed last steps when the handoff is replayed after the refetch', async () => {
+    page = [user('u1'), turn('a1')];
+    setActiveTurn('a1');
+    openChat();
+    await awaitAttached();
+    act(() => deliver('assistant_text', { text: ' streamed' }));
+    expect(await screen.findByText('reply a1 streamed')).toBeTruthy();
+
+    page = [
+      user('u1'),
+      turn('a1', {
+        stream_status: 'completed',
+        last_seq: 1000,
+        duration_ms: 1000,
+        content_render: { events: [...turnEvents('a1'), ...turnEvents('missed')] },
+      }),
+      user('u2'),
+      makeMessage('a2'),
+    ];
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.messages('c1') }));
+    expect(await screen.findByText('reply missed')).toBeTruthy();
+
+    act(() => deliverHandoff(1000));
+    await waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByText('reply missed')).toBeTruthy();
+    expect(useStreamStore.getState().getStreamByChat('c1')?.messageId).toBe('a2');
+  });
+
+  it('shows text replayed into a reply the page does not have yet', async () => {
+    page = [user('u1')];
+    vi.spyOn(chatService, 'checkChatStatus').mockResolvedValue({
+      has_active_task: true,
+      message_id: 'a1',
+      last_seq: 1000,
+    });
+    openChat();
+    await awaitAttached();
+
+    act(() => deliver('assistant_text', { text: 'replayed text' }));
+    expect(await screen.findByText('replayed text')).toBeTruthy();
+  });
+
   it('keeps the earlier turn settled when a handoff and the follow-up stream off screen', async () => {
     page = [user('u1'), turn('a1')];
     savedRender = turnEvents('a1', 'full output');
