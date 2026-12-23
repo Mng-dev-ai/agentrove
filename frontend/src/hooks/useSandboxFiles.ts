@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { listLoadState, type ListLoadState } from '@/hooks/queries/listLoad';
 import { useFilesMetadataQuery } from '@/hooks/queries/useSandboxQueries';
 import { buildFileStructureFromSandboxFiles } from '@/utils/file';
 import type { Chat as ChatSummary } from '@/types/chat.types';
@@ -8,6 +9,7 @@ interface UseSandboxFilesResult {
   fileStructure: FileStructure[];
   isFileMetadataLoading: boolean;
   refetchFilesMetadata: () => Promise<unknown>;
+  failedLoad: ListLoadState | undefined;
 }
 
 export function useSandboxFiles(
@@ -17,13 +19,11 @@ export function useSandboxFiles(
 ): UseSandboxFilesResult {
   const sandboxId = currentChat?.sandbox_id;
 
-  const {
-    data: filesMetadata = [],
-    isLoading,
-    refetch,
-  } = useFilesMetadataQuery(sandboxId, currentChat?.worktree_cwd ?? undefined, {
+  const query = useFilesMetadataQuery(sandboxId, currentChat?.worktree_cwd ?? undefined, {
     enabled: enabled && !!sandboxId && !!chatId,
   });
+  const { data: filesMetadata = [], isLoading, refetch } = query;
+  const load = listLoadState([query]);
 
   const fileStructure = useMemo(() => {
     if (filesMetadata.length > 0) {
@@ -36,5 +36,6 @@ export function useSandboxFiles(
     fileStructure,
     isFileMetadataLoading: isLoading,
     refetchFilesMetadata: refetch,
+    failedLoad: load.loadFailed ? load : undefined,
   };
 }

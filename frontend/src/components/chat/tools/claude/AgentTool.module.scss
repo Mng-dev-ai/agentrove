@@ -13,6 +13,10 @@
     opacity: 1;
   }
 
+  @include responsive.media('touch') {
+    opacity: 1;
+  }
+
   @include responsive.media('not-touch') {
     :global(.tool-card):hover & {
       opacity: 1;

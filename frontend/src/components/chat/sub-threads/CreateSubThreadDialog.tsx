@@ -25,10 +25,11 @@ import type { PermissionMode } from '@/store/chatSettingsStore';
 import { resolveModelId, useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
 import { useCreateSubThreadMutation } from '@/hooks/queries/useChatQueries';
+import { useWorkspaceResourcesQuery } from '@/hooks/queries/useWorkspaceQueries';
 import { useSlashCommandSuggestions } from '@/hooks/useSlashCommandSuggestions';
-import { useChatContext } from '@/hooks/useChatContext';
 import { insertToken } from '@/utils/mentionParser';
 import { isImeComposing } from '@/utils/keyboard';
+import { EMPTY_BUILTIN_COMMANDS } from '@/config/constants';
 import { useModelStore } from '@/store/modelStore';
 import {
   useChatSettingsStore,
@@ -64,7 +65,10 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
   });
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
 
-  const { builtinSlashCommands } = useChatContext();
+  const { data: workspaceResources } = useWorkspaceResourcesQuery(
+    machineId,
+    parentChat.workspace_id,
+  );
 
   const selectedModel = models.find((m) => m.model_id === selectedModelId);
   const agentKind = selectedModel?.agent_kind ?? 'claude';
@@ -113,7 +117,7 @@ export function CreateSubThreadDialog({ parentChat, onClose }: CreateSubThreadDi
     message,
     cursorPosition,
     onSelect: handleSlashCommandSelect,
-    builtinSlashCommands,
+    builtinSlashCommands: workspaceResources?.builtin_slash_commands ?? EMPTY_BUILTIN_COMMANDS,
     agentKind,
   });
 

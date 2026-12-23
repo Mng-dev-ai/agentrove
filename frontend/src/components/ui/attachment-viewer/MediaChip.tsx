@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Download } from 'lucide-react';
 import { resolveChatClient } from '@/lib/api';
 import { downloadAttachmentFile } from '@/utils/file';
-import { logger } from '@/utils/logger';
 import { Button } from '../primitives/Button/Button';
 import styles from './MediaChip.module.scss';
 
@@ -24,9 +23,7 @@ export function MediaChip({
   children,
 }: MediaChipProps) {
   const handleDownload = () => {
-    downloadAttachmentFile(source, filename, resolveChatClient(chatId)).catch((error: unknown) =>
-      logger.error('File download failed', 'MediaChip', error),
-    );
+    void downloadAttachmentFile(source, filename, resolveChatClient(chatId));
   };
 
   return (

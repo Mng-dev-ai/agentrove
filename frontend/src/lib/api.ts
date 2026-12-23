@@ -20,7 +20,7 @@ interface RequestOptions extends RequestInit {
   data?: unknown;
   formData?: FormData;
   signal?: AbortSignal;
-  // Set for GETs only; other methods wait for the server without a limit
+  // Set for GETs and for POSTs that are safe to repeat; other requests wait without a limit
   headerTimeoutMs?: number;
 }
 
@@ -36,7 +36,7 @@ const LOCAL_REFRESH_LOCK = 'agentrove-local-session-refresh';
 // Must exceed the backend SQLite busy_timeout (30s): aborting doesn't stop the server consuming the token.
 const REFRESH_TIMEOUT_MS = 45_000;
 const TRANSIENT_RETRY_DELAY_MS = 1000;
-const HEADER_TIMEOUT_MS = 20_000;
+export const HEADER_TIMEOUT_MS = 20_000;
 
 class RefreshTokenError extends Error {
   status: number;
@@ -395,8 +395,8 @@ class APIClient {
     return this.request<T>(endpoint, 'GET', { signal, headerTimeoutMs });
   }
 
-  async post<T>(endpoint: string, data?: unknown, signal?: AbortSignal) {
-    return this.request<T>(endpoint, 'POST', { data, signal });
+  async post<T>(endpoint: string, data?: unknown, signal?: AbortSignal, headerTimeoutMs?: number) {
+    return this.request<T>(endpoint, 'POST', { data, signal, headerTimeoutMs });
   }
 
   async patch<T>(endpoint: string, data?: unknown, signal?: AbortSignal) {
@@ -424,18 +424,27 @@ class APIClient {
     return this.request<T>(endpoint, 'DELETE', { signal });
   }
 
-  async getBlob(endpoint: string, signal?: AbortSignal, isRetry = false): Promise<Blob> {
+  async getBlob(
+    endpoint: string,
+    signal?: AbortSignal,
+    headerTimeoutMs: number | null = HEADER_TIMEOUT_MS,
+    isRetry = false,
+  ): Promise<Blob> {
     const token = this.auth.getToken();
-    const response = await fetch(`${this.resolveBaseUrl()}${endpoint}`, {
+    const url = `${this.resolveBaseUrl()}${endpoint}`;
+    const config: RequestInit = {
       method: 'GET',
       headers: this.authHeaders(token, false),
       redirect: this.redirect,
       signal,
-    });
+    };
+    const response = await (headerTimeoutMs === null
+      ? fetch(url, config)
+      : fetchWithHeaderTimeout(url, config, headerTimeoutMs));
 
     if (response.status === 401 && !isRetry) {
       if (await this.recoverFromUnauthorized(token)) {
-        return this.getBlob(endpoint, signal, true);
+        return this.getBlob(endpoint, signal, headerTimeoutMs, true);
       }
       throw new Error('Session expired');
     }

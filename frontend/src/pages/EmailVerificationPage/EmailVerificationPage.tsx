@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   useVerifyEmailMutation,
   useResendVerificationMutation,
@@ -31,12 +32,15 @@ export function EmailVerificationPage() {
   const verifyEmailMutation = useVerifyEmailMutation({
     onSuccess: () => {
       sessionStorage.removeItem('pending_verification_email');
+      if (isAuthenticated) toast.success('Email verified');
       setStatus('success');
       setMessage('Your email has been verified successfully. You can now log in.');
     },
     onError: (error) => {
+      const reason = error.message || 'Verification failed. Please try again.';
+      if (isAuthenticated) toast.error(reason);
       setStatus('error');
-      setMessage(error.message || 'Verification failed. Please try again.');
+      setMessage(reason);
     },
   });
 

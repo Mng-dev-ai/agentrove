@@ -16,8 +16,8 @@ export const useInputFileOperations = ({
   onAttach,
 }: UseInputFileOperationsProps) => {
   const [showFileUpload, setShowFileUpload] = useState(false);
-  const [showDrawingModal, setShowDrawingModal] = useState(false);
-  const [editingImageIndex, setEditingImageIndex] = useState<number | null>(null);
+  const [imageToEdit, setImageToEdit] = useState<File | null>(null);
+  const editingImage = imageToEdit && attachedFiles?.includes(imageToEdit) ? imageToEdit : null;
 
   const uploadLimits = useUploadLimits(machineId);
   const filterValidFiles = useCallback(
@@ -47,40 +47,34 @@ export const useInputFileOperations = ({
     [attachedFiles, onAttach],
   );
 
-  const handleDrawClick = useCallback((index: number) => {
-    setEditingImageIndex(index);
-    setShowDrawingModal(true);
-  }, []);
+  const handleDrawClick = useCallback(
+    (index: number) => {
+      setImageToEdit(attachedFiles?.[index] ?? null);
+    },
+    [attachedFiles],
+  );
 
   const handleDrawingSave = useCallback(
     async (dataUrl: string) => {
-      if (editingImageIndex === null || !attachedFiles) return;
-
-      const originalFile = attachedFiles[editingImageIndex];
-      if (!originalFile) {
-        setShowDrawingModal(false);
-        setEditingImageIndex(null);
-        return;
-      }
+      if (!editingImage) return;
 
       try {
         const file = await convertDataUrlToUploadedFile(
           dataUrl,
-          originalFile.name || 'edited-image.png',
+          editingImage.name || 'edited-image.png',
         );
 
         const [validFile] = filterValidFiles([file]);
         if (onAttach && validFile) {
-          onAttach((current) => current.map((f) => (f === originalFile ? validFile : f)));
+          onAttach((current) => current.map((f) => (f === editingImage ? validFile : f)));
         }
       } catch (error) {
         logger.error('Drawing save failed', 'useInputFileOperations', error);
       } finally {
-        setShowDrawingModal(false);
-        setEditingImageIndex(null);
+        setImageToEdit(null);
       }
     },
-    [editingImageIndex, attachedFiles, onAttach, filterValidFiles],
+    [editingImage, onAttach, filterValidFiles],
   );
 
   const handleDroppedFiles = useCallback(
@@ -96,16 +90,12 @@ export const useInputFileOperations = ({
     [filterValidFiles, onAttach],
   );
 
-  const closeDrawingModal = useCallback(() => {
-    setShowDrawingModal(false);
-    setEditingImageIndex(null);
-  }, []);
+  const closeDrawingModal = useCallback(() => setImageToEdit(null), []);
 
   return {
     showFileUpload,
     setShowFileUpload,
-    showDrawingModal,
-    editingImageIndex,
+    editingImage,
     handleFileSelect,
     handleRemoveFile,
     handleDrawClick,

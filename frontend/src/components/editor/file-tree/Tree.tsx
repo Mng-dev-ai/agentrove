@@ -13,7 +13,9 @@ import { FolderOpen } from 'lucide-react';
 import { FileTree as PierreFileTree, useFileTree } from '@pierre/trees/react';
 import type { FileTree, FileTreeDirectoryHandle } from '@pierre/trees';
 import { Spinner } from '@/components/ui/primitives/Spinner/Spinner';
+import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
 import { useMountEffect } from '@/hooks/useMountEffect';
+import type { ListLoadState } from '@/hooks/queries/listLoad';
 import type { FileStructure } from '@/types/file-system.types';
 import {
   findFileInStructure,
@@ -115,6 +117,7 @@ export interface TreeProps {
   selectedFile: FileStructure | null;
   onFileSelect: (file: FileStructure) => void;
   isSandboxSyncing?: boolean;
+  failedLoad?: ListLoadState;
   modifiedPaths?: Set<string>;
   header?: ReactNode;
   ref?: Ref<TreeHandle>;
@@ -125,6 +128,7 @@ export const Tree = memo(function Tree({
   selectedFile,
   onFileSelect,
   isSandboxSyncing = false,
+  failedLoad,
   modifiedPaths,
   header,
   ref,
@@ -272,14 +276,20 @@ export const Tree = memo(function Tree({
       <div className={styles['tree-empty-wrap']}>
         {header}
         <div className={styles['tree-empty']}>
-          {isSandboxSyncing ? (
-            <Spinner size="md" className={styles['tree-empty-spinner']} />
+          {failedLoad ? (
+            <LoadErrorState variant="inline" message="Couldn't load files" load={failedLoad} />
           ) : (
-            <FolderOpen className={styles['tree-empty-icon']} />
+            <>
+              {isSandboxSyncing ? (
+                <Spinner size="md" className={styles['tree-empty-spinner']} />
+              ) : (
+                <FolderOpen className={styles['tree-empty-icon']} />
+              )}
+              <p className={styles['tree-empty-text']}>
+                {isSandboxSyncing ? 'Loading files...' : 'No files yet'}
+              </p>
+            </>
           )}
-          <p className={styles['tree-empty-text']}>
-            {isSandboxSyncing ? 'Loading files...' : 'No files yet'}
-          </p>
         </div>
       </div>
     );

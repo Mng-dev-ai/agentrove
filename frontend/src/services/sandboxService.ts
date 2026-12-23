@@ -97,6 +97,8 @@ async function downloadZip(sandboxId: string): Promise<Blob> {
   return serviceCall(async () => {
     const response = await resolveSandboxClient(sandboxId).getBlob(
       `/sandbox/${sandboxId}/download-zip`,
+      undefined,
+      null,
     );
     return ensureResponse(response, 'Download failed: No response received');
   });

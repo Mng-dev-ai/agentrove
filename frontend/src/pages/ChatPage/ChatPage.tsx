@@ -201,7 +201,7 @@ export function ChatPage() {
   const { data: workspaceResources } = useWorkspaceResourcesQuery(
     useChatMachineId(chatId),
     currentChat?.workspace_id,
-    isMobile ? subThreadDialogOpen : launchSettled,
+    launchSettled && !isMobile,
   );
 
   useEffect(() => {

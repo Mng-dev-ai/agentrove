@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Film } from 'lucide-react';
-import { resolveChatClient } from '@/lib/api';
+import { HEADER_TIMEOUT_MS, resolveChatClient } from '@/lib/api';
 import { ensureResponse } from '@/services/base/BaseService';
 import { useLaunchSettled } from '@/store/launchGateStore';
 import type { MessageAttachment } from '@/types/chat.types';
@@ -55,6 +55,7 @@ export function VideoAttachment({
           `/attachments/${attachmentId}/media-url`,
           undefined,
           controller.signal,
+          HEADER_TIMEOUT_MS,
         ),
       );
       if (controller.signal.aborted) return;
@@ -89,9 +90,7 @@ export function VideoAttachment({
   };
 
   const handleDownload = (url: string | File) => {
-    downloadAttachmentFile(url, filename, resolveChatClient(chatId)).catch((error: unknown) =>
-      logger.error('File download failed', 'VideoAttachment', error),
-    );
+    void downloadAttachmentFile(url, filename, resolveChatClient(chatId));
   };
 
   const handleError = (event: React.SyntheticEvent<HTMLVideoElement>) => {

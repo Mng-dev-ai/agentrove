@@ -208,3 +208,17 @@ describe('drawing save while conversion is pending', () => {
     expect(names(result.current.files)).toEqual(['kept.png']);
   });
 });
+
+it('saves onto the image being edited when a failed send returns its files ahead of it', async () => {
+  vi.spyOn(instanceService, 'getInstance').mockImplementation(
+    async (machineId) => INSTANCES[machineId],
+  );
+  vi.mocked(convertDataUrlToUploadedFile).mockResolvedValue(image('edited.png', 1));
+  const { result } = await renderOperations(SMALL_ID, [image('original.png', 1)]);
+
+  act(() => result.current.operations.handleDrawClick(0));
+  act(() => result.current.setFiles((current) => [image('returned.png', 1), ...current]));
+  await act(() => result.current.operations.handleDrawingSave('data:image/png;base64,'));
+
+  expect(names(result.current.files)).toEqual(['returned.png', 'edited.png']);
+});

@@ -51,14 +51,9 @@ export const AttachmentViewer = memo(function AttachmentViewer({
   );
 
   const handleDownload = useCallback(
-    async (url: string | File, fileName: string) => {
+    (url: string | File, fileName: string) => {
       if (!url) return;
-      try {
-        await downloadAttachmentFile(url, fileName, resolveChatClient(chatId));
-      } catch (error) {
-        logger.error('File download failed', 'AttachmentViewer', error);
-        throw error;
-      }
+      void downloadAttachmentFile(url, fileName, resolveChatClient(chatId));
     },
     [chatId],
   );

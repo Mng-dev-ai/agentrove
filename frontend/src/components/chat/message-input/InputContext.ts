@@ -16,7 +16,6 @@ export interface InputState {
   hasMessage: boolean;
   hasContent: boolean;
   showFileUpload: boolean;
-  showDrawingModal: boolean;
   showLoadingSpinner: boolean;
   isDragging: boolean;
   placeholders: readonly string[];
@@ -27,7 +26,7 @@ export interface InputState {
   recorder: VoiceRecorderControls;
   videosReady: boolean;
   previewUrls: string[];
-  editingImageIndex: number | null;
+  editingImage: File | null;
   contextUsage?: ContextUsageInfo;
   chatId?: string;
   machineId: string;

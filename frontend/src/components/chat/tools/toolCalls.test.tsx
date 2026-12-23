@@ -9,7 +9,7 @@ import type { ToolAggregate } from '@/types/tools.types';
 import type { getToolComponent as GetToolComponent } from './registry';
 import toolCalls from '@/test/toolCalls.json';
 
-const CARD_MODULES = Object.keys(import.meta.glob('./*/*.tsx'));
+const CARD_MODULES = import.meta.glob(['./*/*.tsx', '!./*/*.test.tsx']);
 const RENDERER_ATTRIBUTE = 'data-tool-renderer';
 
 type ToolCallRow = (typeof toolCalls)[number];
@@ -42,13 +42,14 @@ function toolFromExpected(row: ToolCallRow): ToolAggregate {
 }
 
 beforeAll(async () => {
-  for (const path of CARD_MODULES) {
+  for (const path of Object.keys(CARD_MODULES)) {
     vi.doMock(path, async (importOriginal) =>
       tagCardExports(path, await importOriginal<Record<string, unknown>>()),
     );
   }
   ({ getToolComponent } = await import('./registry'));
-});
+  await Promise.all(Object.values(CARD_MODULES).map((load) => load()));
+}, 30_000);
 
 afterEach(cleanup);
 
