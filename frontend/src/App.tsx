@@ -116,7 +116,7 @@ function AppContent() {
   });
 
   const launchSettled = useLaunchSettled();
-  useLocalStreamRestoration({ enabled: isSessionAuthenticated && launchSettled });
+  useLocalStreamRestoration({ enabled: isSessionAuthenticated });
   useChatEvents({ enabled: isSessionAuthenticated });
   useMachineStatusPolling(isSessionAuthenticated);
   const onlineMachineIds = useOnlineRemoteMachineIds();
