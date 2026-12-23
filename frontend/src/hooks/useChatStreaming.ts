@@ -14,11 +14,13 @@ import type {
 import type { StreamState } from '@/types/stream.types';
 import { useMessageActions } from '@/hooks/useMessageActions';
 import { useInputState } from '@/hooks/useInputState';
+import { cachedMachineCapability } from '@/hooks/queries/useMachineQueries';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useStreamCallbacks } from '@/hooks/useStreamCallbacks';
 import { useStreamReconnect } from '@/hooks/useStreamReconnect';
 import { chatService } from '@/services/chatService';
 import { returnDraft, useDraftStore } from '@/store/draftStore';
+import { chatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { buildComposerPrompt } from '@/utils/composerSelections';
 
@@ -214,6 +216,7 @@ export function useChatStreaming({
     cancelPendingStart,
   } = useMessageActions({
     chatId,
+    queryClient,
     selectedModelId,
     worktree,
     baseBranch,
@@ -322,8 +325,13 @@ export function useChatStreaming({
       // Selection chips live in the UI store; serialize them into the prompt
       // only now so the visible input text stays clean while they're attached.
       const selections = useUIStore.getState().composerSelectionsByChat[chatId] ?? [];
-      const { getDraft, openReturn, closeReturn } = useDraftStore.getState();
+      const { getDraft, openReturn, closeReturn, sendIdFor } = useDraftStore.getState();
       const { text, files } = getDraft(chatId);
+      const prompt = buildComposerPrompt(selections, text, files);
+      const returnedId = sendIdFor(chatId, prompt, files);
+      // An older backend answers a repeated id with a 500.
+      const canResend = cachedMachineCapability(queryClient, chatMachineId(chatId), 'send_ids');
+      const messageId = (canResend && returnedId) || crypto.randomUUID();
       const ticket = openReturn(chatId);
       beginTurnStart(chatId);
       // Clear optimistically — the send awaits a server round-trip (startStream),
@@ -334,15 +342,19 @@ export function useChatStreaming({
       }
       let result;
       try {
-        result = await handleMessageSendAction(buildComposerPrompt(selections, text, files), files);
+        result = await handleMessageSendAction(prompt, files, messageId);
       } finally {
         endTurnStart(chatId);
       }
       if (closeReturn(ticket) && !result?.success) {
-        returnDraft(chatId, { text, files, selections });
+        returnDraft(
+          chatId,
+          { text, files, selections },
+          result?.discardSendId ? undefined : { id: messageId, prompt },
+        );
       }
     },
-    [chatId, handleMessageSendAction, clearInput],
+    [chatId, handleMessageSendAction, clearInput, queryClient],
   );
 
   return {

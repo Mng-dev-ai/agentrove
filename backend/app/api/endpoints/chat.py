@@ -237,7 +237,7 @@ async def send_message(
             selected_persona_name=persona_name,
             report_to_parent=turn.report_to_parent,
         )
-        result = await chat_service.initiate_chat_completion(
+        result = await chat_service.send_message(
             request,
             current_user,
             device_ids=current_user.device_ids,
@@ -249,6 +249,7 @@ async def send_message(
             "last_seq": result["last_seq"],
             "checkpoint_id": result["checkpoint_id"],
             "worktree_cwd": result["worktree_cwd"],
+            "already_started": result["already_started"],
         }
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from e

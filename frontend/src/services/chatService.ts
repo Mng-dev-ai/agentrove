@@ -80,6 +80,7 @@ async function createCompletion(
           last_seq?: number;
           checkpoint_id: string | null;
           worktree_cwd: string | null;
+          already_started?: boolean;
         }>('/chat/chat', formData, signal),
       );
 
@@ -96,6 +97,7 @@ async function createCompletion(
         messageId: payload.message_id,
         checkpointId: payload.checkpoint_id,
         worktreeCwd: payload.worktree_cwd,
+        alreadyStarted: payload.already_started ?? false,
       };
     },
     { signal },

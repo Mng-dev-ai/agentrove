@@ -19,6 +19,7 @@ class ErrorCode(str, Enum):
     GITHUB_API_FAILED = "GITHUB_API_FAILED"
     CHANNEL_NOT_FOUND = "CHANNEL_NOT_FOUND"
     EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    MESSAGE_ID_IN_USE = "MESSAGE_ID_IN_USE"
 
 
 class ServiceException(Exception):

@@ -53,6 +53,7 @@ from app.services.message import MessageService
 from app.services.queue import QueueService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers.registry import sandbox_provider_registry
+from app.services.send_id import send_lock
 from app.services.session_registry import session_registry
 from app.services.storage import StorageService
 from app.services.streaming.runtime import ChatStreamRuntime
@@ -1146,6 +1147,36 @@ class ChatService(BaseDbService[Chat]):
             checkpoint, chat = row
             return checkpoint, chat
 
+    async def send_message(
+        self,
+        request: ChatRequest,
+        current_user: User,
+        *,
+        device_ids: frozenset[UUID],
+    ) -> ChatCompletionResult:
+        message_id = request.user_message_id
+        if message_id is None:
+            return await self.initiate_chat_completion(
+                request, current_user, device_ids=device_ids
+            )
+        async with send_lock(message_id):
+            chat = await self.get_chat(request.chat_id, current_user)
+            turn = await self.message_service.find_sent_turn(chat.id, message_id)
+            if turn is None:
+                return await self.initiate_chat_completion(
+                    request, current_user, device_ids=device_ids
+                )
+        assistant_id, checkpoint_id = turn
+        return {
+            "message_id": str(assistant_id),
+            "chat_id": str(chat.id),
+            # The client seeds its replay cursor from this.
+            "last_seq": 0,
+            "checkpoint_id": str(checkpoint_id) if checkpoint_id else None,
+            "worktree_cwd": chat.worktree_cwd,
+            "already_started": True,
+        }
+
     async def initiate_chat_completion(
         self,
         request: ChatRequest,
@@ -1332,6 +1363,7 @@ class ChatService(BaseDbService[Chat]):
             # requested this turn already exists here — surface it now instead
             # of making the client wait for the stream config event.
             "worktree_cwd": chat.worktree_cwd,
+            "already_started": False,
         }
 
     async def _enqueue_chat_task(

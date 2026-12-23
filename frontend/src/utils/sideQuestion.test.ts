@@ -166,7 +166,7 @@ describe('closeSplitChatPane', () => {
     vi.restoreAllMocks();
     queryClient.clear();
     turnStartsByChat.clear();
-    useDraftStore.setState({ drafts: {} });
+    useDraftStore.setState({ drafts: {}, resends: {} });
     useUIStore.setState({ composerSelectionsByChat: {} });
   });
 

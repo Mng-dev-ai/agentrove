@@ -22,7 +22,12 @@ import type {
   PermissionRequest,
   ServerNotification,
 } from '@/types/chat.types';
-import type { QueueProcessingData, StreamEnvelope, StreamState } from '@/types/stream.types';
+import type {
+  ApiStreamResponse,
+  QueueProcessingData,
+  StreamEnvelope,
+  StreamState,
+} from '@/types/stream.types';
 import { streamService } from '@/services/streamService';
 import type { StreamOptions } from '@/services/streamService';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
@@ -90,7 +95,7 @@ interface UseStreamCallbacksResult {
   startStream: (
     request: StreamOptions['request'],
     signal?: AbortSignal,
-  ) => Promise<{ messageId: string; checkpointId: string | null; worktreeCwd: string | null }>;
+  ) => Promise<ApiStreamResponse>;
   replayStream: (messageId: string, afterSeq?: number) => Promise<string>;
   stopStream: (messageId: string) => Promise<void>;
   addMessageToCache: (message: Message, userMessage?: Message) => void;
@@ -713,10 +718,7 @@ export function useStreamCallbacks({
   optionsRef.current = chatId ? { chatId, onEnvelope, onComplete, onError, onQueueProcess } : null;
 
   const startStream = useCallback(
-    async (
-      request: StreamOptions['request'],
-      signal?: AbortSignal,
-    ): Promise<{ messageId: string; checkpointId: string | null; worktreeCwd: string | null }> => {
+    async (request: StreamOptions['request'], signal?: AbortSignal): Promise<ApiStreamResponse> => {
       const currentOptions = optionsRef.current;
       if (!currentOptions) {
         throw new Error('Stream options not available');

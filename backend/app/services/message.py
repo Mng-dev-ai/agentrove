@@ -24,6 +24,7 @@ from app.models.schemas.pagination import CursorPaginatedResponse
 from app.models.types import MessageAttachmentDict
 from app.services.db import BaseDbService
 from app.services.exceptions import ErrorCode, MessageException
+from app.services.send_id import assistant_id_for
 from app.services.streaming.types import (
     SNAPSHOT_EVENT_KINDS,
     StreamSnapshotAccumulator,
@@ -165,6 +166,44 @@ class MessageService(BaseDbService[Message]):
             )
             result = await db.execute(query)
             return cast(Message | None, result.scalar_one_or_none())
+
+    async def find_sent_turn(
+        self, chat_id: UUID, message_id: UUID
+    ) -> tuple[UUID, UUID | None] | None:
+        # The assistant message and checkpoint of the turn this user message started.
+        assistant_id = assistant_id_for(message_id)
+        sent_ids = Message.id.in_((message_id, assistant_id))
+        async with self.session_factory() as db:
+            result = await db.execute(
+                select(Message.chat_id, Message.deleted_at).where(sent_ids)
+            )
+            rows = result.all()
+            if not rows:
+                return None
+            if all(row.chat_id == chat_id for row in rows):
+                if all(row.deleted_at is not None for row in rows):
+                    # In a live chat only a failed start leaves deleted messages.
+                    await db.execute(
+                        delete(Message).where(
+                            sent_ids,
+                            Message.chat_id == chat_id,
+                            Message.deleted_at.is_not(None),
+                        )
+                    )
+                    await db.commit()
+                    return None
+                if len(rows) == 2 and all(row.deleted_at is None for row in rows):
+                    checkpoint_id = await db.scalar(
+                        select(ChatCheckpoint.id).where(
+                            ChatCheckpoint.assistant_message_id == assistant_id
+                        )
+                    )
+                    return assistant_id, checkpoint_id
+        raise MessageException(
+            "This message id is already in use. Send the message again.",
+            error_code=ErrorCode.MESSAGE_ID_IN_USE,
+            status_code=409,
+        )
 
     async def get_message_chat_id(self, message_id: UUID) -> UUID | None:
         async with self.session_factory() as db:

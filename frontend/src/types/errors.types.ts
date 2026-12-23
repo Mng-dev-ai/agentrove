@@ -55,6 +55,9 @@ export class NetworkError extends ServiceError {
 export const isHeaderTimeout = (error: unknown): boolean =>
   error instanceof ServiceError && error.code === HEADER_TIMEOUT;
 
+export const isMessageIdInUse = (error: unknown): boolean =>
+  error instanceof ServiceError && error.code === 'MESSAGE_ID_IN_USE';
+
 export function isTransientStatus(status: number): boolean {
   return status === 500 || status === 503 || status === 504;
 }

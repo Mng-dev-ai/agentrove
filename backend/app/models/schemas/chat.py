@@ -180,6 +180,7 @@ class ChatCompletionResponse(BaseModel):
     checkpoint_id: UUID | None = None
     # Set when this turn bound a worktree — client can update UI without waiting.
     worktree_cwd: str | None = None
+    already_started: bool = False
 
 
 class EnhancePromptResponse(BaseModel):

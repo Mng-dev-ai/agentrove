@@ -19,6 +19,7 @@ CAPABILITIES = [
     "provider_toggles",
     "outside_files",
     "video_attachments",
+    "send_ids",
 ]
 
 router = APIRouter()

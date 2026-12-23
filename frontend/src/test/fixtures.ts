@@ -74,6 +74,7 @@ export const MACHINE_CAPABILITY_KEYS = {
   provider_toggles: true,
   outside_files: true,
   video_attachments: true,
+  send_ids: true,
 } satisfies Record<MachineCapability, true>;
 
 export const CHANNEL_ACTIVITY_NOTICES = { asked: true, completed: true } satisfies Partial<

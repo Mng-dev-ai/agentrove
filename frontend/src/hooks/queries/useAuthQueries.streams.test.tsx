@@ -239,7 +239,7 @@ it('does not register a turn whose start is answered after sign-out', async () =
   const session = renderSession();
 
   await act(() => session.current.logout.mutateAsync());
-  answer({ messageId: 'a1', checkpointId: null, worktreeCwd: null });
+  answer({ messageId: 'a1', checkpointId: null, worktreeCwd: null, alreadyStarted: false });
   await start;
   await settle();
 

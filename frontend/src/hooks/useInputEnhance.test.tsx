@@ -42,7 +42,7 @@ async function startEnhancing() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
+  useDraftStore.setState({ drafts: {}, resends: {}, returnTickets: new Set() });
 });
 
 it('keeps text typed after a remount when the enhancement arrives late', async () => {

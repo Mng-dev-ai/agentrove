@@ -177,9 +177,12 @@ export function ChatSessionOrchestrator({
         .then(() => closeReturn(ticket))
         .catch((error: unknown) => {
           logger.error('Failed to send first message', 'ChatSessionOrchestrator', error);
-          setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
           if (closeReturn(ticket)) {
-            returnDraft(cid, { text: effectiveInitialPrompt, files, selections: [] });
+            returnDraft(
+              cid,
+              { text: effectiveInitialPrompt, files, selections: [] },
+              { id: userMessage.id, prompt: effectiveInitialPrompt },
+            );
           }
         });
       setSent(true);
@@ -194,7 +197,6 @@ export function ChatSessionOrchestrator({
     initialPromptSent,
     messagesQuery.isLoading,
     hasFetchedMessages,
-    setMessages,
   ]);
 
   const prevChatIdForPromptRef = useRef(chatId);
