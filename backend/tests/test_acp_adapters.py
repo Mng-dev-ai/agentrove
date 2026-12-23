@@ -326,6 +326,51 @@ def _session_update(tool_call_id: str, update: dict[str, Any]) -> AcpStreamEvent
     )
 
 
+@pytest.mark.parametrize("verdict", ["denied", "timedOut"])
+def test_codex_guardian_review_that_blocks_an_action_keeps_its_verdict(
+    verdict: str,
+) -> None:
+    handler = AcpClientHandler(AgentKind.CODEX)
+    review_id = "guardian_assessment:review-1"
+    started, blocked = (
+        {
+            "threadId": "thread-1",
+            "turnId": "turn-1",
+            "reviewId": "review-1",
+            "review": {"status": status},
+            "action": {"type": "command", "source": "shell", "command": "rm -rf x"},
+        }
+        for status in ("inProgress", verdict)
+    )
+    handler.observe_stream(
+        _session_update(
+            review_id,
+            {
+                "sessionUpdate": "tool_call",
+                "kind": "think",
+                "title": "Guardian Review",
+                "status": "in_progress",
+                "rawInput": started,
+            },
+        )
+    )
+    handler.observe_stream(
+        _session_update(
+            review_id,
+            {
+                "sessionUpdate": "tool_call_update",
+                "status": "failed",
+                "rawOutput": blocked,
+            },
+        )
+    )
+
+    event = handler.take_unread_events()[-1]
+    assert event["type"] == "tool_failed"
+    assert event["tool"]["input"] == started
+    assert event["tool"].get("result") == blocked
+
+
 def test_codex_terminal_output_deltas_join_into_the_completed_result() -> None:
     handler = AcpClientHandler(AgentKind.CODEX)
     started = {"sessionUpdate": "tool_call", "kind": "execute", "title": "run"}

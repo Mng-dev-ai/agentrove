@@ -710,6 +710,8 @@ class AcpClientHandler:
             )
         if status == "failed":
             existing["error"] = self._adapter.extract_tool_error(tc)
+            if (result := self._adapter.failed_tool_result(tc)) is not None:
+                existing["result"] = result
             return self._finalize_tool(existing, completed=False)
 
         self._active_tools[tc.tool_call_id] = existing

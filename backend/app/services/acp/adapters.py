@@ -413,6 +413,9 @@ class AgentAdapter:
         texts = self.content_texts(tc)
         return "\n".join(texts) if texts else "Tool execution failed"
 
+    def failed_tool_result(self, tc: ToolCallProgress) -> Any:
+        return None
+
 
 class ClaudeAgentAdapter(AgentAdapter):
     session_modes = frozenset({"default", "acceptEdits", "plan", "bypassPermissions"})
@@ -551,6 +554,11 @@ class CodexAgentAdapter(AgentAdapter):
         delta = meta.get("terminal_output_delta")
         data = delta.get("data") if isinstance(delta, dict) else None
         return data if isinstance(data, str) else None
+
+    def failed_tool_result(self, tc: ToolCallProgress) -> Any:
+        if tc.tool_call_id.startswith("guardian_assessment:"):
+            return tc.raw_output
+        return None
 
     def build_launch_config(
         self,
