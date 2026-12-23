@@ -116,7 +116,7 @@ async function logout(): Promise<void> {
   } catch (error) {
     logger.warn('Server session was not revoked', 'authService.logout', error);
   } finally {
-    authStorage.clearAuth();
+    await authStorage.clearAuth();
   }
 }
 

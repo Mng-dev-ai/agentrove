@@ -4,6 +4,8 @@ import { isTauri } from '@tauri-apps/api/core';
 const AUTH_TOKEN_KEY = 'auth_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
 const AUTH_STORE_PATH = 'auth.store.json';
+const AUTH_REMOVAL_PENDING_KEY = 'auth_removal_pending';
+const AUTH_REMOVAL_TIMEOUT_MS = 5_000;
 const CHAT_EVENT_ID_PREFIX = 'chat:';
 const CHAT_EVENT_ID_SUFFIX = ':lastEventId';
 const MAX_CHAT_EVENT_ID_ENTRIES = 500;
@@ -103,10 +105,12 @@ let cachedToken: string | null = null;
 let cachedRefreshToken: string | null = null;
 let tokenCacheInitialized = false;
 
-async function persistDesktopAuthState(): Promise<void> {
+let lastDesktopWrite: Promise<boolean> = Promise.resolve(true);
+
+async function writeDesktopAuthState(): Promise<boolean> {
   const store = await getDesktopAuthStore();
   if (!store) {
-    return;
+    return false;
   }
 
   try {
@@ -123,8 +127,19 @@ async function persistDesktopAuthState(): Promise<void> {
     }
 
     await store.save();
+    return true;
   } catch (error) {
-    logger.error('Desktop auth store persist failed', 'storage.persistDesktopAuthState', error);
+    logger.error('Desktop auth store persist failed', 'storage.writeDesktopAuthState', error);
+    return false;
+  }
+}
+
+// One write at a time, so a sign-out during a token rotation is the last to reach the disk.
+async function persistDesktopAuthState(): Promise<void> {
+  const write = lastDesktopWrite.then(writeDesktopAuthState);
+  lastDesktopWrite = write;
+  if ((await write) && write === lastDesktopWrite) {
+    safeRemoveItem(AUTH_REMOVAL_PENDING_KEY);
   }
 }
 
@@ -145,6 +160,11 @@ export const authStorage = {
 
     if (!isTauri()) {
       initTokenCacheFromLocalStorage();
+      return;
+    }
+
+    if (safeGetItem(AUTH_REMOVAL_PENDING_KEY)) {
+      await authStorage.clearAuth();
       return;
     }
 
@@ -198,20 +218,23 @@ export const authStorage = {
     safeSetItem(AUTH_TOKEN_KEY, token);
     safeSetItem(REFRESH_TOKEN_KEY, refreshToken);
   },
-  clearAuth: (): void => {
+  clearAuth: async (): Promise<void> => {
     cachedToken = null;
     cachedRefreshToken = null;
     tokenCacheInitialized = true;
+    safeRemoveItem(AUTH_TOKEN_KEY);
+    safeRemoveItem(REFRESH_TOKEN_KEY);
 
-    if (isTauri()) {
-      void persistDesktopAuthState();
-      safeRemoveItem(AUTH_TOKEN_KEY);
-      safeRemoveItem(REFRESH_TOKEN_KEY);
+    if (!isTauri()) {
       return;
     }
 
-    safeRemoveItem(AUTH_TOKEN_KEY);
-    safeRemoveItem(REFRESH_TOKEN_KEY);
+    // Outlives a failed or interrupted store write; hydrate then retries the removal.
+    safeSetItem(AUTH_REMOVAL_PENDING_KEY, 'true');
+    await Promise.race([
+      persistDesktopAuthState(),
+      new Promise((resolve) => setTimeout(resolve, AUTH_REMOVAL_TIMEOUT_MS)),
+    ]);
   },
 };
 
