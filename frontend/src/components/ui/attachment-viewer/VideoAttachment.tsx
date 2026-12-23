@@ -90,9 +90,7 @@ export function VideoAttachment({
   };
 
   const handleDownload = (url: string | File) => {
-    downloadAttachmentFile(url, filename, resolveChatClient(chatId)).catch((error: unknown) =>
-      logger.error('File download failed', 'VideoAttachment', error),
-    );
+    void downloadAttachmentFile(url, filename, resolveChatClient(chatId));
   };
 
   const handleError = (event: React.SyntheticEvent<HTMLVideoElement>) => {

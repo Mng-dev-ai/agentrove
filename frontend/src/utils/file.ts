@@ -6,6 +6,7 @@ import type { FileOpenTarget } from '@/store/uiStore';
 import toast from 'react-hot-toast';
 import { isUploadedVideoFile, resolveUploadMimeType } from '@/utils/fileTypes';
 import { formatBytes } from '@/utils/format';
+import { logger } from '@/utils/logger';
 import {
   isApiAttachmentUrl,
   isBrowserObjectUrl,
@@ -405,7 +406,12 @@ export async function downloadAttachmentFile(
     return;
   }
 
-  saveBlob(await resolveAttachmentBlob(fileUrl, apiClient), fileName);
+  try {
+    saveBlob(await resolveAttachmentBlob(fileUrl, apiClient), fileName);
+  } catch (error) {
+    logger.error('File download failed', 'downloadAttachmentFile', error);
+    toast.error('Failed to download file');
+  }
 }
 
 export async function resolveAttachmentBlob(

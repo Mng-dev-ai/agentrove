@@ -379,6 +379,15 @@ describe('downloadAttachmentFile', () => {
     expect(clicked).toEqual([{ href: 'blob:generated', download: 'file.png' }]);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:generated');
   });
+
+  it('says so when the download fails, without rejecting', async () => {
+    const getBlob = vi.fn().mockRejectedValue(new Error('timed out'));
+    await expect(
+      downloadAttachmentFile('/api/v1/attachments/x/preview', 'file.png', { getBlob }),
+    ).resolves.toBeUndefined();
+    expect(toast.error).toHaveBeenCalledWith('Failed to download file');
+    expect(clicked).toEqual([]);
+  });
 });
 
 describe('convertDataUrlToUploadedFile', () => {
