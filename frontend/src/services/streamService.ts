@@ -27,7 +27,7 @@ import { streamConnection } from '@/services/streamConnection';
 import { reconcileOrphan } from '@/utils/activeStreams';
 import { logger } from '@/utils/logger';
 import { mergeVideoAttachments } from '@/utils/message';
-import { chatStorage } from '@/utils/storage';
+import { authStorage, chatStorage } from '@/utils/storage';
 
 export interface StreamOptions {
   chatId: string;
@@ -363,6 +363,8 @@ class StreamService {
     messageId: string,
     options: StreamOptions | StreamReconnectOptions,
   ): void {
+    // A start or status answer can arrive after sign-out dropped the session's streams.
+    if (!authStorage.getToken()) return;
     useStreamStore.getState().addStream({
       id: crypto.randomUUID(),
       chatId,

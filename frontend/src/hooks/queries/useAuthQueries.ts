@@ -4,9 +4,13 @@ import { authService } from '@/services/authService';
 import type { AuthResponse, User } from '@/types/user.types';
 import { clearAllStreamState } from '@/hooks/stream/streamRegistry';
 import { persistOptions } from '@/lib/queryClient';
+import { useChannelStore } from '@/store/channelStore';
 import { useChatStore } from '@/store/chatStore';
 import { useDraftStore } from '@/store/draftStore';
+import { useElicitationStore } from '@/store/elicitationStore';
 import { useNewThreadStore } from '@/store/newThreadStore';
+import { usePermissionStore } from '@/store/permissionStore';
+import { useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { PENDING_NEW_CHAT_KEY } from '@/types/ui.types';
 import { discardVideoUpload } from '@/utils/videoUpload';
@@ -111,14 +115,18 @@ export const useResetPasswordMutation = (
   });
 };
 
-// SPA logout doesn't reload — the next session must not inherit buffers, drafts
+// SPA logout doesn't reload — the next session must not inherit streams, drafts
 // or the last thread.
 function clearLocalState(queryClient: QueryClient): void {
   void queryClient.cancelQueries();
   queryClient.clear();
   // The persister writes the emptied cache up to a second later; a redirect can unload the page first.
   void persistOptions.persister.removeClient();
+  useStreamStore.getState().removeAllStreams();
   clearAllStreamState();
+  usePermissionStore.setState({ pendingRequests: new Map() });
+  useElicitationStore.setState({ pendingRequests: new Map() });
+  useChannelStore.setState({ completedChannelIds: new Set() });
   useNewThreadStore.getState().close();
   useNewThreadStore.getState().clearDraft();
   const { attachedFilesByChat, setAttachedFilesForChat } = useChatStore.getState();
