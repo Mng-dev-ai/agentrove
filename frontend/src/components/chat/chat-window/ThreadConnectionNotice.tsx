@@ -22,7 +22,7 @@ export function ThreadConnectionNotice({
   threadRead: ThreadRead;
   hasMessages: boolean;
 }) {
-  const { status, retry } = threadRead;
+  const { status, isRetrying, retry } = threadRead;
   const { isUnreachable } = useServerReachability();
   const isLocal = useChatMachineId(useChatContext().chatId) === LOCAL_MACHINE_ID;
   const [isSlow, setIsSlow] = useState(false);
@@ -50,7 +50,7 @@ export function ThreadConnectionNotice({
   return (
     <div className={styles.notice} role="status">
       <span>{NOTICE_TEXT[status]}</span>
-      <Button variant="outline" size="sm" onClick={() => void retry()}>
+      <Button variant="outline" size="sm" isLoading={isRetrying} onClick={() => void retry()}>
         Retry
       </Button>
     </div>

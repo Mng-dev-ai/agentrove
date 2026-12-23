@@ -206,15 +206,16 @@ export function ChatSessionOrchestrator({
   const { checkFailed, retryCheck } = streamingState;
   const sessionRead = useMemo<ThreadRead>(
     () => ({
+      ...threadRead,
       status: checkFailed && threadRead.status === 'answered' ? 'outdated' : threadRead.status,
       retry: () => {
-        if (checkFailed) retryCheck();
+        retryCheck();
         return threadRead.retry();
       },
     }),
     [checkFailed, retryCheck, threadRead],
   );
-  const isAwaitingMessages = threadRead.status === 'waiting';
+  const isAwaitingMessages = !messagesQuery.data && threadRead.status === 'waiting';
   const chatSessionState = useMemo<ChatSessionState>(
     () => ({
       messages,

@@ -34,7 +34,8 @@ function VideoPreview({ file, machineId, removeButton }: VideoPreviewProps) {
   const upload = useSyncExternalStore(subscribeToVideoUploads, () =>
     videoUploadStateOn(file, machineId),
   );
-  const { isLoadingError, refetch } = useUploadLimitsQuery(machineId);
+  // Disabled observer: the composer owns the read
+  const { isLoadingError, refetch } = useUploadLimitsQuery(machineId, { enabled: false });
   return (
     <VideoAttachment
       source={file}

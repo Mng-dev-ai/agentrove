@@ -441,7 +441,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
         <LoadErrorState
           icon={MessageCircleOff}
           message="Couldn't load this chat"
-          load={{ loadFailed: true, isRetrying: false, retry: threadRead.retry }}
+          load={{ loadFailed: true, isRetrying: threadRead.isRetrying, retry: threadRead.retry }}
         />
       ) : (
         <>

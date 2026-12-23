@@ -16,6 +16,7 @@ import type { StreamState } from '@/types/stream.types';
 interface UseStreamReconnectResult {
   // Whether a turn is running is unknown until a check answers
   checkFailed: boolean;
+  // Sends a failed or unanswered check again
   retryCheck: () => void;
 }
 
@@ -57,7 +58,9 @@ export function useStreamReconnect({
 }: UseStreamReconnectParams): UseStreamReconnectResult {
   const [check, setCheck] = useState<'none' | 'pending' | 'failed'>('none');
   const [attempt, setAttempt] = useState(0);
-  const retryCheck = useCallback(() => setAttempt((current) => current + 1), []);
+  const retryCheck = useCallback(() => {
+    if (check !== 'none') setAttempt((current) => current + 1);
+  }, [check]);
   const announcedMessageId = useStreamStore(
     (state) => state.activeStreamMetadata.find((stream) => stream.chatId === chatId)?.messageId,
   );
@@ -175,9 +178,8 @@ export function useStreamReconnect({
   useEffect(() => {
     const isBack = wasUnreachableRef.current && !isUnreachable;
     wasUnreachableRef.current = isUnreachable;
-    // A check still pending was sent while the server was unreachable
-    if (isBack && isLocal && check !== 'none') retryCheck();
-  }, [check, isLocal, isUnreachable, retryCheck]);
+    if (isBack && isLocal) retryCheck();
+  }, [isLocal, isUnreachable, retryCheck]);
 
   return { checkFailed: check === 'failed', retryCheck };
 }

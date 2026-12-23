@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
@@ -12,14 +12,16 @@ type ThreadReadStatus =
   | 'answered'
   // The chat answered but its models failed, so nothing can be sent
   | 'modelless'
-  // The first read is in flight
+  // The detail or the messages were never read and are being read
   | 'waiting'
-  // The last read failed, so the chat shows outdated data or nothing
+  // The last read failed, and stays so until one succeeds
   | 'outdated'
   | 'unloaded';
 
 export interface ThreadRead {
   status: ThreadReadStatus;
+  // A failed read is being repeated
+  isRetrying: boolean;
   retry: () => Promise<void>;
 }
 
@@ -32,19 +34,9 @@ interface UseChatDataResult {
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>;
 }
 
-function threadReadStatus(
-  chatQuery: ReturnType<typeof useChatQuery>,
-  messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>,
-): ThreadReadStatus {
-  if (!messagesQuery.data) {
-    return chatQuery.isFetching || messagesQuery.isFetching ? 'waiting' : 'unloaded';
-  }
-  // A refetch of an answered thread stays silent until it ends
-  const chatFailed = !chatQuery.isFetching && (chatQuery.isError || chatQuery.isPaused);
-  const messagesFailed =
-    !messagesQuery.isRefetching && (messagesQuery.isRefetchError || messagesQuery.isPaused);
-  return chatFailed || messagesFailed ? 'outdated' : 'answered';
-}
+// Not the query's status: without data that goes back to pending as soon as a retry starts
+const lastReadFailed = (query: { errorUpdatedAt: number; dataUpdatedAt: number }): boolean =>
+  query.errorUpdatedAt > query.dataUpdatedAt;
 
 export function useChatData(chatId: string | undefined): UseChatDataResult {
   const chatQuery = useChatQuery(chatId, { enabled: !!chatId });
@@ -82,10 +74,29 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     ].map(hashKey);
     return restartUnansweredQueries(queryClient, ({ queryHash }) => hashes.includes(queryHash));
   }, [chatId, machineId, queryClient]);
-  const chatStatus = threadReadStatus(chatQuery, messagesQuery);
-  const { isLoadingError: hasNoModels } = useModelsQuery({ machineId });
-  const status = chatStatus === 'answered' && hasNoModels ? 'modelless' : chatStatus;
-  const threadRead = useMemo(() => ({ status, retry }), [status, retry]);
+
+  // The error of an older page stays on the query while a later refetch runs
+  const olderPageErrorRef = useRef<Error>(undefined);
+  if (messagesQuery.isFetchNextPageError) olderPageErrorRef.current = messagesQuery.error;
+  const modelsQuery = useModelsQuery({ machineId });
+  const chatFailed = chatQuery.isPaused || lastReadFailed(chatQuery);
+  const messagesFailed =
+    messagesQuery.isPaused ||
+    (lastReadFailed(messagesQuery) && messagesQuery.error !== olderPageErrorRef.current);
+  const modelsFailed = !modelsQuery.data && lastReadFailed(modelsQuery);
+  const isFirstRead =
+    (chatQuery.isLoading && !chatFailed) || (messagesQuery.isLoading && !messagesFailed);
+
+  let status: ThreadReadStatus = 'answered';
+  if (isFirstRead) status = 'waiting';
+  else if (!messagesQuery.data) status = 'unloaded';
+  else if (chatFailed || messagesFailed) status = 'outdated';
+  else if (modelsFailed) status = 'modelless';
+  const isRetrying =
+    (chatFailed && chatQuery.isFetching) ||
+    (messagesFailed && messagesQuery.isFetching) ||
+    (modelsFailed && modelsQuery.isFetching);
+  const threadRead = useMemo(() => ({ status, isRetrying, retry }), [status, isRetrying, retry]);
 
   return {
     currentChat: chatQuery.data,

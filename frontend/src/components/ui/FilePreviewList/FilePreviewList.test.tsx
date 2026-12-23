@@ -119,6 +119,23 @@ describe('FilePreviewList', () => {
       expect(screen.queryByText("Couldn't reach this machine")).toBeNull();
     });
 
+    it('reads no limits of its own', async () => {
+      client.setQueryData(queryKeys.machine.instance('b'), VIDEO, { updatedAt: 1 });
+      const getInstance = vi.spyOn(instanceService, 'getInstance');
+      render(
+        <QueryClientProvider client={client}>
+          <FilePreviewList
+            machineId="b"
+            files={files()}
+            previewUrls={['']}
+            onRemoveFile={() => {}}
+          />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText('clip.mp4')).toBeTruthy();
+      expect(getInstance).not.toHaveBeenCalled();
+    });
+
     it('drops the rejection of the previous machine', async () => {
       client.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), instance([]));
       vi.spyOn(instanceService, 'getInstance').mockReturnValue(new Promise(() => {}));

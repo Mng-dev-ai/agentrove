@@ -162,7 +162,7 @@ describe('Chat without an answer from the server', () => {
           <ChatProvider chatId={chatId}>
             <UserQuery />
             <ThreadConnectionNotice
-              threadRead={{ status: 'outdated', retry: () => Promise.resolve() }}
+              threadRead={{ status: 'outdated', isRetrying: false, retry: () => Promise.resolve() }}
               hasMessages
             />
           </ChatProvider>
@@ -345,6 +345,82 @@ describe('Chat without an answer from the server', () => {
     expect(screen.queryByText("Couldn't load the models")).toBeNull();
     await advance(5_000);
     expect(others.map((path) => requests(path).length)).toEqual([1, 1, 1]);
+  });
+
+  it('keeps the messages in view while the detail is slow, failed and retried', async () => {
+    let isDetailHung = true;
+    fetchMock.mockImplementation(async (url, init) =>
+      isDetailHung && String(url).endsWith('/chats/c1') ? hang(url, init) : serve(url),
+    );
+    openChat();
+    await advance(1_900);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    await advance(200);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.getByText('server text')).toBeTruthy();
+
+    await advance(18_000);
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(10_000);
+    expect(requests('/chats/c1')).toHaveLength(2);
+    expect(screen.getByText("Couldn't refresh this chat")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Retry' }).disabled).toBe(true);
+    await advance(10_100);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Retry' }).disabled).toBe(false);
+
+    isDetailHung = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(100);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('server text')).toBeTruthy();
+  });
+
+  it.each([
+    { slow: 'detail of an empty thread', path: '/chats/c1', skeleton: false },
+    { slow: 'messages', path: '/chats/c1/messages', skeleton: true },
+  ])('says it is connecting while only the $slow is read', async ({ path, skeleton }) => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url), location.href);
+      if (pathname.endsWith(path)) return hang(url, init);
+      if (!pathname.endsWith('/chats/c1/messages')) return serve(url);
+      return Response.json({ items: [], next_cursor: null, has_more: false });
+    });
+    openChat();
+    await advance(2_200);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.queryByText('skeleton') !== null).toBe(skeleton);
+  });
+
+  it('keeps the failure of a first open in view during its retry', async () => {
+    openChat();
+    await advance(20_100);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await advance(10_000);
+    expect(messageRequests()).toHaveLength(2);
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+    expect(screen.queryByText('skeleton')).toBeNull();
+  });
+
+  it('retries failed models together with a check that hangs', async () => {
+    let isServerBack = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = String(url);
+      if (path.endsWith('/models/') && !isServerBack) return new Response('{}', { status: 400 });
+      if (!path.endsWith('/chats/c1/status')) return serve(url);
+      return isServerBack ? Response.json({ has_active_task: false }) : hang(url, init);
+    });
+    openChat();
+    await advance(5_000);
+    const paths = ['/models/', '/chats/c1/status', '/chats/c1', '/chats/c1/messages'];
+    const before = paths.map((path) => requests(path).length);
+    expect(before.slice(1)).toEqual([1, 1, 1]);
+
+    isServerBack = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(1_000);
+    expect(paths.map((path, index) => requests(path).length - before[index])).toEqual([1, 1, 0, 0]);
   });
 
   it('offers Retry when only the check for a running turn got no answer, and attaches to the turn', async () => {

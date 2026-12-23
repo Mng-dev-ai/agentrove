@@ -109,6 +109,61 @@ describe('thread retry', () => {
   });
 });
 
+describe('the status of a thread', () => {
+  const answered = async () => {
+    vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    const reads = held<typeof page>();
+    vi.spyOn(chatService, 'getMessages')
+      .mockResolvedValueOnce({ ...page, next_cursor: 'older', has_more: true })
+      .mockImplementation(reads.request);
+    const { result } = renderHook(() => useChatData('c'), { wrapper });
+    await waitFor(() => expect(result.current.threadRead.status).toBe('answered'));
+    await settle(() => {});
+    return { result, calls: reads.calls };
+  };
+  const refetch = () =>
+    settle(() => void client.invalidateQueries({ queryKey: queryKeys.messages('c') }));
+
+  it('stays failed while the messages are read again', async () => {
+    const { result, calls } = await answered();
+    await refetch();
+    expect(result.current.threadRead).toMatchObject({ status: 'answered', isRetrying: false });
+    await settle(() => calls[0].reject(timedOut()));
+    expect(result.current.threadRead).toMatchObject({ status: 'outdated', isRetrying: false });
+
+    await settle(() => void result.current.threadRead.retry());
+    expect(calls).toHaveLength(2);
+    expect(result.current.threadRead).toMatchObject({ status: 'outdated', isRetrying: true });
+    await settle(() => calls[1].resolve(page));
+    expect(result.current.threadRead.status).toBe('answered');
+  });
+
+  it('stays without models while they are read again', async () => {
+    const models = held<Model[]>();
+    vi.mocked(modelService.getModels).mockImplementation(models.request);
+    const { result } = await answered();
+    await settle(() => models.calls[0].reject(timedOut()));
+    expect(result.current.threadRead).toMatchObject({ status: 'modelless', isRetrying: false });
+
+    await settle(() => void result.current.threadRead.retry());
+    expect(result.current.threadRead).toMatchObject({ status: 'modelless', isRetrying: true });
+    await settle(() => models.calls[1].resolve([]));
+    expect(result.current.threadRead.status).toBe('answered');
+  });
+
+  it('stays answered in a refetch after an older page failed', async () => {
+    const { result, calls } = await answered();
+    await settle(() => void result.current.messagesQuery.fetchNextPage());
+    await settle(() => calls[0].reject(timedOut()));
+    expect(result.current.messagesQuery.isFetchNextPageError).toBe(true);
+    expect(result.current.threadRead.status).toBe('answered');
+
+    await refetch();
+    expect(calls).toHaveLength(2);
+    expect(result.current.threadRead.status).toBe('answered');
+  });
+});
+
 describe('a messages read that starts after live output', () => {
   const reply = (text: string, lastSeq: number, overrides: Partial<Message> = {}) =>
     makeMessage('reply', {
@@ -152,6 +207,24 @@ describe('a messages read that starts after live output', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60_000);
     expect(await reopen()).toMatchObject({ content_text: 'saved and live', last_seq: 9 });
     expect(getMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds the attachments of the answer to those of the live row', async () => {
+    const file = (id: string) => ({ id }) as MessageAttachment;
+    const getMessages = await goLive();
+    addAttachmentInCache(client, 'c', 'reply', file('a'));
+    addAttachmentInCache(client, 'c', 'reply', file('c'));
+    getMessages.mockResolvedValue(
+      replyPage(reply('saved', 5, { attachments: [file('a'), file('b')], checkpoint_id: 'k' })),
+    );
+    await client.invalidateQueries({ queryKey: queryKeys.messages('c') });
+    const row = await reopen();
+    expect(row).toMatchObject({
+      content_text: 'saved and live',
+      last_seq: 9,
+      checkpoint_id: 'k',
+    });
+    expect(row?.attachments.map(({ id }) => id).sort()).toEqual(['a', 'b', 'c']);
   });
 
   it('takes the ended row though its seq is below that of the terminal event', async () => {

@@ -119,7 +119,8 @@ export const useSearchChatsQuery = (
 };
 
 // The server checkpoints a running reply behind its stream, so a read can answer with less
-// than the cache holds. An ended row is final even below the seq of its terminal event.
+// than the cache holds; everything the stream doesn't write comes from the answer.
+// An ended row is final even below the seq of its terminal event.
 function keepLiveReplies(cached: unknown, answer: unknown): unknown {
   const live = new Map(
     (cached as InfiniteData<PaginatedMessages> | undefined)?.pages
@@ -134,9 +135,26 @@ function keepLiveReplies(cached: unknown, answer: unknown): unknown {
       ...page,
       items: page.items.map((message) => {
         const reply = live.get(message.id);
-        return reply && message.stream_status === 'in_progress' && reply.last_seq > message.last_seq
-          ? reply
-          : message;
+        if (
+          !reply ||
+          message.stream_status !== 'in_progress' ||
+          reply.last_seq <= message.last_seq
+        ) {
+          return message;
+        }
+        const answeredIds = new Set(message.attachments.map(({ id }) => id));
+        return {
+          ...message,
+          content_text: reply.content_text,
+          content_render: reply.content_render,
+          last_seq: reply.last_seq,
+          active_stream_id: reply.active_stream_id,
+          tool_results_omitted: reply.tool_results_omitted,
+          attachments: [
+            ...message.attachments,
+            ...reply.attachments.filter(({ id }) => !answeredIds.has(id)),
+          ],
+        };
       }),
     })),
   };
