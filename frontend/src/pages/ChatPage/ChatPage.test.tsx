@@ -277,7 +277,7 @@ describe('ChatPage on a phone', () => {
     useUIStore.getState().resetWorkspace();
   });
 
-  it('fetches the slash commands only while the sub-thread dialog is open', () => {
+  it('leaves the slash commands and files to what opens them', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={['/chat/recorded']}>
@@ -287,11 +287,9 @@ describe('ChatPage on a phone', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(fetches.resources).toHaveBeenLastCalledWith(false);
-
     act(() => useUIStore.getState().setSubThreadDialogOpen(true));
 
-    expect(fetches.resources).toHaveBeenLastCalledWith(true);
+    expect(fetches.resources).toHaveBeenLastCalledWith(false);
     expect(fetches.files).toHaveBeenLastCalledWith(false);
   });
 });
