@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveChatClient } from '@/lib/api';
+import { apiClient, resolveChatClient } from '@/lib/api';
 import { VideoAttachment } from './VideoAttachment';
 
-vi.mock('@/lib/api', () => ({ resolveChatClient: vi.fn() }));
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  resolveChatClient: vi.fn(),
+}));
 
 const MINUTE_MS = 60_000;
 const SERVER_VIDEO = {
@@ -53,6 +56,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -83,5 +87,25 @@ describe('VideoAttachment', () => {
   it('says so when the browser decodes no picture', () => {
     loadMetadata(0);
     expect(screen.getByText("This browser can't play this video")).toBeTruthy();
+  });
+
+  it('offers a retry when the URL request gets no answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+        }),
+    );
+    vi.mocked(resolveChatClient).mockReturnValue(apiClient);
+    cleanup();
+    render(<VideoAttachment source={SERVER_VIDEO} filename="clip.mp4" chatId="c1" />);
+
+    await act(() => vi.advanceTimersByTimeAsync(19_999));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load the video");
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 });
