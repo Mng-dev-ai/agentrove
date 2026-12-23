@@ -195,6 +195,30 @@ describe('useInputSubmit — submitOrStop stop paths', () => {
   });
 });
 
+describe('useInputSubmit — Enter while a turn is starting', () => {
+  it('keeps the text without stopping, sending or queuing', () => {
+    const opts = makeOptions({ isLoading: true });
+    const { result } = renderWithDraft(opts, 'follow-up', []);
+    act(() => result.current.submit.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+    expect(queueMessage).not.toHaveBeenCalled();
+    expect(result.current.inputMessage).toBe('follow-up');
+  });
+
+  it.each([
+    { isRecording: true, isLoading: true },
+    { videosReady: false, isLoading: true },
+  ])('neither stops nor submits (%o)', (state) => {
+    const { requestSubmit, formRef } = fakeForm();
+    const { opts, result } = render({ formRef, ...state });
+    act(() => result.current.handleKeyDown(keyDown('Enter')));
+    expect(opts.onStopStream).not.toHaveBeenCalled();
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(opts.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
 describe('useInputSubmit — submitOrStop queue path', () => {
   it('threads the per-chat worktree and base branch into the queued options', async () => {
     useChatSettingsStore.getState().setWorktree('chat-1', true);

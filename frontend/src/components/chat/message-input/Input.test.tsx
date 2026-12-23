@@ -235,19 +235,7 @@ describe('Input send/queue path', () => {
     expect(onStopStream).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the text and the turn on Enter while the turn is starting', () => {
-    const { onSubmit, onStopStream, textbox, send } = renderComposer({
-      isStreaming: false,
-      isLoading: true,
-    });
-    send('follow-up');
-    expect(onStopStream).not.toHaveBeenCalled();
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(queueService.queueMessage).not.toHaveBeenCalled();
-    expect(textbox.value).toBe('follow-up');
-  });
-
-  it('does not stop a starting turn on Enter with an empty composer', () => {
+  it('does not stop the starting turn on a second Enter right after sending', () => {
     const { onStopStream, textbox } = renderComposer({ isStreaming: false, isLoading: true });
     fireEvent.keyDown(textbox, { key: 'Enter' });
     expect(onStopStream).not.toHaveBeenCalled();
