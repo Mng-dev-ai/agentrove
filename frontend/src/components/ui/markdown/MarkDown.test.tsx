@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ChatContext } from '@/contexts/ChatContextDefinition';
 import { instanceService } from '@/services/instanceService';
@@ -133,6 +134,31 @@ describe('MarkDown web links', () => {
     fireEvent.click(screen.getByRole('button', { name: 'spec' }));
     expect(menuItems()).toEqual([]);
   });
+});
+
+function CurrentPath() {
+  return <output>{useLocation().pathname}</output>;
+}
+
+describe('MarkDown chat links', () => {
+  it.each(['6F1C2A9E-3B4D-4E5F-8A7B-9C0D1E2F3A4B', '6f1c2a9e3b4d4e5f8a7b9c0d1e2f3a4b'])(
+    'opens the chat written as %s under its canonical id',
+    (id) => {
+      render(
+        <MemoryRouter>
+          <MarkDown content={`[thread](/chat/${id})`} />
+          <CurrentPath />
+        </MemoryRouter>,
+      );
+
+      const link = screen.getByRole('link', { name: 'thread' });
+      expect(link.getAttribute('href')).toBe('/chat/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b');
+      fireEvent.click(link);
+      expect(screen.getByRole('status').textContent).toBe(
+        '/chat/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b',
+      );
+    },
+  );
 });
 
 describe('MarkDown filePaths', () => {
