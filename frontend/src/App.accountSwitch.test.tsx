@@ -246,3 +246,40 @@ it('takes the signed-out account off the screen when another tab signs in', asyn
   expect(screen.queryByText("A's chat")).toBeNull();
   expect(replace).toHaveBeenCalledWith('/');
 });
+
+it.each([
+  {
+    path: 'another tab',
+    signIn: async () => {
+      await signOutInOtherTab();
+      await signInInOtherTab('B');
+    },
+  },
+  {
+    path: 'an overlapping sign-in in this tab',
+    signIn: async () => {
+      loginAs = 'B';
+      const { authService } = await import('@/services/authService');
+      await act(async () => {
+        await authService.login({ username: 'b@example.com', password: 'password' });
+      });
+    },
+  },
+])('moves the chat event feed to the account signed in by $path', async ({ signIn }) => {
+  await launch();
+  await vi.waitFor(() => expect(feeds).toHaveLength(1));
+  const { useUIStore } = await import('@/store/uiStore');
+  const openChatTab = vi.spyOn(useUIStore.getState(), 'openChatTab');
+
+  await signIn();
+  await act(async () => {
+    if (!feeds[0].signal.aborted) {
+      feeds[0].send({ kind: 'stream_started', chat_id: 'chat-A', message_id: 'm' });
+    }
+  });
+
+  expect(openChatTab).not.toHaveBeenCalled();
+  expect(feeds[0].signal.aborted).toBe(true);
+  await launch();
+  await vi.waitFor(() => expect(feeds.map((feed) => feed.account)).toEqual(['A', 'B']));
+});
