@@ -36,6 +36,30 @@ function paletteCssPlugin(): Plugin {
   };
 }
 
+function apiPreconnectPlugin(): Plugin {
+  let env: Record<string, unknown> = {};
+  return {
+    name: 'agentrove:api-preconnect',
+    apply: 'build',
+    configResolved: (config) => {
+      env = config.env;
+    },
+    transformIndexHtml: () => {
+      const apiUrl = env.VITE_API_BASE_URL;
+      if (env.VITE_PLATFORM !== 'mobile') return;
+      if (typeof apiUrl !== 'string' || !/^https?:\/\//i.test(apiUrl)) return;
+      if (!URL.canParse(apiUrl)) return;
+      return [
+        {
+          tag: 'link',
+          attrs: { rel: 'preconnect', href: new URL(apiUrl).origin, crossorigin: true },
+          injectTo: 'head-prepend',
+        },
+      ];
+    },
+  };
+}
+
 function git(...args: string[]): string {
   try {
     return execFileSync('git', args, {
@@ -63,7 +87,7 @@ export default defineConfig({
     __BUILD_DIRTY__: JSON.stringify(buildDirty),
     __BUILD_DATE__: JSON.stringify(buildDate),
   },
-  plugins: [react(), paletteCssPlugin()],
+  plugins: [react(), paletteCssPlugin(), apiPreconnectPlugin()],
   css: {
     preprocessorOptions: {
       scss: {
