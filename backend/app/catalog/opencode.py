@@ -670,6 +670,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "high", "max"),
     ),
+    "opencode:opencode-go/kimi-k3.2-flash": ModelInfo(
+        "Kimi K3.2 Flash (Opencode Go)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:opencode-go/longcat-2.5": ModelInfo(
         "LongCat-2.5 (Opencode Go)", AgentKind.OPENCODE, 1_000_000
     ),
@@ -1080,6 +1086,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:amazon-bedrock/global.anthropic.claude-opus-5-6": ModelInfo(
+        "Claude Opus 5.6 (Global) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:amazon-bedrock/global.anthropic.claude-sonnet-4-6": ModelInfo(
         "Claude Sonnet 4.6 (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1100,8 +1112,11 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:amazon-bedrock/global.moonshotai.kimi-k3": ModelInfo(
-        "Kimi K3 (Global) (Amazon Bedrock)", AgentKind.OPENCODE, 1_048_576
+    "opencode:amazon-bedrock/global.anthropic.claude-sonnet-5-6": ModelInfo(
+        "Claude Sonnet 5.6 (Global) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/global.moonshotai.kimi-k3.1": ModelInfo(
         "Kimi K3.1 Pro Highspeed (Global) (Amazon Bedrock)",
@@ -1194,12 +1209,6 @@ MODELS: dict[str, ModelInfo] = {
         524_288,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
-    "opencode:amazon-bedrock/global.zai.glm-5.3": ModelInfo(
-        "GLM-5.3 (Global) (Amazon Bedrock)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
-    ),
     "opencode:amazon-bedrock/global.zai.glm-5.4": ModelInfo(
         "GLM-5.4 (Global) (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1245,8 +1254,11 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:amazon-bedrock/in.moonshotai.kimi-k3": ModelInfo(
-        "Kimi K3 (India) (Amazon Bedrock)", AgentKind.OPENCODE, 1_048_576
+    "opencode:amazon-bedrock/in.anthropic.claude-sonnet-5-6": ModelInfo(
+        "Claude Sonnet 5.6 (India) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/in.moonshotai.kimi-k3.1": ModelInfo(
         "Kimi K3.1 Pro Highspeed (India) (Amazon Bedrock)",
@@ -1572,6 +1584,12 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:amazon-bedrock/us.anthropic.claude-opus-5-6": ModelInfo(
+        "Claude Opus 5.6 (US) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:amazon-bedrock/us.anthropic.claude-sonnet-4-6": ModelInfo(
         "Claude Sonnet 4.6 (US) (Amazon Bedrock)",
         AgentKind.OPENCODE,
@@ -1592,11 +1610,14 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:amazon-bedrock/us.anthropic.claude-sonnet-5-6": ModelInfo(
+        "Claude Sonnet 5.6 (US) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:amazon-bedrock/us.mistral.pixtral-large-2502-v1:0": ModelInfo(
         "Pixtral Large (25.02) (US) (Amazon Bedrock)", AgentKind.OPENCODE, 128_000
-    ),
-    "opencode:amazon-bedrock/us.moonshotai.kimi-k3": ModelInfo(
-        "Kimi K3 (US) (Amazon Bedrock)", AgentKind.OPENCODE, 1_048_576
     ),
     "opencode:amazon-bedrock/us.moonshotai.kimi-k3.1": ModelInfo(
         "Kimi K3.1 Pro Highspeed (US) (Amazon Bedrock)",
@@ -1700,12 +1721,6 @@ MODELS: dict[str, ModelInfo] = {
         AgentKind.OPENCODE,
         524_288,
         effort_levels=("low", "medium", "high", "xhigh"),
-    ),
-    "opencode:amazon-bedrock/us.zai.glm-5.3": ModelInfo(
-        "GLM-5.3 (US) (Amazon Bedrock)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/us.zai.glm-5.4": ModelInfo(
         "GLM-5.4 (US) (Amazon Bedrock)",
@@ -2997,9 +3012,6 @@ MODELS: dict[str, ModelInfo] = {
         131_072,
         effort_levels=("none", "low", "high"),
     ),
-    "opencode:openrouter/inclusionai/ling-3.0-flash": ModelInfo(
-        "Ling 3.0 Flash (Openrouter)", AgentKind.OPENCODE, 262_144, legacy=True
-    ),
     "opencode:openrouter/inclusionai/ling-3.1-flash": ModelInfo(
         "Ling 3.1 Flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
@@ -3229,12 +3241,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/nex-agi/nex-ic": ModelInfo(
         "Nex-IC (Openrouter)", AgentKind.OPENCODE, 262_144
-    ),
-    "opencode:openrouter/nousresearch/hermes-4-405b": ModelInfo(
-        "Hermes 4 405B (Openrouter)", AgentKind.OPENCODE, 131_072
-    ),
-    "opencode:openrouter/nvidia/nemotron-3-nano-30b-a3b": ModelInfo(
-        "Nemotron 3 Nano 30B A3B (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": ModelInfo(
         "Nemotron 3 Nano Omni (free) (Openrouter)", AgentKind.OPENCODE, 256_000
@@ -3570,6 +3576,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     ),
+    "opencode:openrouter/particle-ai/particle-1:free": ModelInfo(
+        "Particle-1 (free) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/perceptron/perceptron-mk1": ModelInfo(
         "Perceptron Mk1 (Openrouter)", AgentKind.OPENCODE, 32_768, legacy=True
     ),
@@ -3840,9 +3852,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/scaledown/summarize": ModelInfo(
         "Summarize (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
-    "opencode:openrouter/scaledown/toolcall-fast:free": ModelInfo(
-        "Toolcall Fast (free) (Openrouter)", AgentKind.OPENCODE, 100_000
-    ),
     "opencode:openrouter/scaledown/toolcall:free": ModelInfo(
         "Toolcall (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
@@ -4058,12 +4067,6 @@ MODELS: dict[str, ModelInfo] = {
         "GLM 5.3 Prime (Openrouter)",
         AgentKind.OPENCODE,
         1_000_000,
-        effort_levels=("low", "high", "max"),
-    ),
-    "opencode:openrouter/z-ai/glm-5.3:free": ModelInfo(
-        "GLM 5.3 (free) (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
         effort_levels=("low", "high", "max"),
     ),
     "opencode:openrouter/z-ai/glm-5.3:tee": ModelInfo(
