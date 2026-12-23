@@ -103,8 +103,8 @@ let cachedToken: string | null = null;
 let cachedRefreshToken: string | null = null;
 let tokenCacheInitialized = false;
 
-// The account whose data this page holds in memory. It outlives the token when another tab
-// signs out or the session expires; only releaseAccount, after a full clear, ends it.
+// The account whose data this page holds in memory, for the page's lifetime: work it started can
+// still finish after a sign-out, so another account needs a new page.
 let pageAccountId: string | null = null;
 const tokenListeners = new Set<() => void>();
 
@@ -214,9 +214,6 @@ export const authStorage = {
   hasAccountChanged: (): boolean => {
     const tokenAccountId = cachedToken && jwtSubject(cachedToken);
     return !!pageAccountId && !!tokenAccountId && tokenAccountId !== pageAccountId;
-  },
-  releaseAccount: (): void => {
-    pageAccountId = null;
   },
   subscribe: (listener: () => void): (() => void) => {
     tokenListeners.add(listener);

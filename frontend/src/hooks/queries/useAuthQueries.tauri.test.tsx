@@ -128,10 +128,8 @@ it('does not replay a delete sent during the token removal as the next account',
   await vi.waitFor(() => expect(save).toHaveBeenCalled());
 
   const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
-  const ownerDuringRemoval = authStorage.getPageAccountId();
   finishSave();
   await loggedOut;
-  expect(authStorage.getPageAccountId()).toBeNull();
   await authService.login({ username: 'b@example.com', password: 'password' });
   deletes[0](new Response(null, { status: 401 }));
 
@@ -140,7 +138,6 @@ it('does not replay a delete sent during the token removal as the next account',
   expect(sent).toHaveLength(1);
   expect(authStorage.getToken()).toBe(accountB);
   expect(authStorage.getRefreshToken()).toBe('refresh-B');
-  expect(ownerDuringRemoval).toBe('user-A');
 });
 
 describe('while the token store is slow', () => {
@@ -168,7 +165,6 @@ describe('while the token store is slow', () => {
           : new Response(null, { status: 204 }),
       ),
     );
-    authStorage.releaseAccount();
     await authStorage.setTokens(jwt('user-A'), 'refresh-A');
     const finishSave = holdSave();
     const loggedOut = authService.logout(() => {});
@@ -183,54 +179,18 @@ describe('while the token store is slow', () => {
     expect(authStorage.hasAccountChanged()).toBe(row.replacesPage);
   });
 
-  it.each([
-    { then: 'user-B signs in', signsIn: true, pageAccount: 'user-A' },
-    { then: 'nobody signs in', signsIn: false, pageAccount: null },
-  ])(
-    'ends a removal that outlasted the wait with page account $pageAccount when $then',
-    async (row) => {
-      vi.useFakeTimers();
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (url: string) =>
-          url.endsWith('/auth/jwt/login')
-            ? pair(jwt('user-B'))
-            : new Response(null, { status: 204 }),
-        ),
-      );
-      authStorage.releaseAccount();
-      await authStorage.setTokens(jwt('user-A'), 'refresh-A');
-      const finishSave = holdSave();
-      const loggedOut = authService.logout(() => {});
-      await vi.advanceTimersByTimeAsync(5_000);
-      await loggedOut;
-
-      const loggedIn = row.signsIn
-        ? authService.login({ username: 'b@example.com', password: 'password' })
-        : undefined;
-      await vi.advanceTimersByTimeAsync(0);
-      const replacesPageAtSignIn = authStorage.hasAccountChanged();
-      finishSave();
-      await loggedIn;
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(replacesPageAtSignIn).toBe(row.signsIn);
-      expect(authStorage.getPageAccountId()).toBe(row.pageAccount);
-    },
-  );
-
-  it('does not re-send a request whose refreshed token is saved after a sign-out', async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+  it('re-sends no token when a sign-out overtakes the save of a refreshed one', async () => {
+    const bearers: (string | null)[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith('/auth/jwt/refresh')) return pair(jwt('user-A', 'renewed'));
       if (!url.endsWith('/chat/chats/all')) return new Response(null, { status: 204 });
-      const sent = fetchMock.mock.calls.filter(([sentUrl]) => sentUrl === url);
-      return new Response('{}', { status: sent.length > 1 ? 200 : 401 });
+      bearers.push(new Headers(init?.headers).get('Authorization'));
+      return new Response('{}', { status: bearers.length > 1 ? 200 : 401 });
     });
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('navigator', {
       locks: { request: (_name: string, callback: () => unknown) => callback() },
     });
-    authStorage.releaseAccount();
     await authStorage.setTokens(jwt('user-A'), 'refresh-A');
     const finishSave = holdSave();
     const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
@@ -241,26 +201,9 @@ describe('while the token store is slow', () => {
     finishSave();
     await loggedOut;
 
-    expect(await pending).toMatchObject({ status: 0 });
-    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/chats/all'))).toHaveLength(1);
+    await pending;
+    expect(bearers).toEqual([`Bearer ${jwt('user-A')}`, null]);
   });
-});
-
-it('keeps the page account when the local state was not cleared', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(null, { status: 204 })),
-  );
-  authStorage.releaseAccount();
-  await authStorage.setTokens(`h.${btoa(JSON.stringify({ sub: 'user-A' }))}.s`, 'refresh-A');
-
-  await authService.logout(() => {
-    throw new Error('storage blocked');
-  });
-
-  expect(authStorage.getToken()).toBeNull();
-  expect(authStorage.getPageAccountId()).toBe('user-A');
 });
 
 it('shows no notification for a channel reply while the stored tokens are being removed', async () => {

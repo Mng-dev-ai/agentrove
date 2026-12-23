@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -23,6 +23,7 @@ interface Feed {
 let feeds: Feed[];
 let loginAs: string;
 let answering: boolean;
+let held: { path: string; response: Promise<Response> } | null;
 let replace: ReturnType<typeof vi.fn>;
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -50,6 +51,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   const sent = new Headers(init?.headers).get('Authorization');
   const account = Object.keys(TOKENS).find((name) => sent === `Bearer ${TOKENS[name]}`);
+  if (held && pathname.endsWith(held.path)) return (await held.response).clone();
   if (pathname.endsWith('/auth/jwt/logout')) return new Response(null, { status: 204 });
   if (pathname.endsWith('/chat/chats/events')) return openFeed(account!, init!.signal!);
   if (!answering) return new Promise(() => {});
@@ -60,6 +62,16 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   return new Promise(() => {});
 }
+
+const sentTo = (path: string) =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith(path))
+    .map(([, init]) => {
+      const sent = new Headers(init?.headers).get('Authorization');
+      const account = Object.keys(TOKENS).find((name) => sent === `Bearer ${TOKENS[name]}`);
+      return `${init?.method} ${account}`;
+    });
 
 // Each launch is a page load: fresh modules over the localStorage the tabs share.
 async function launch() {
@@ -126,6 +138,7 @@ beforeEach(() => {
   feeds = [];
   loginAs = 'A';
   answering = true;
+  held = null;
   replace = vi.fn();
   vi.stubGlobal('fetch', vi.fn(serve));
   const { origin, protocol, host } = window.location;
@@ -213,27 +226,90 @@ it('keeps the page when another tab rotates the token of the same account', asyn
   expect(replace).not.toHaveBeenCalled();
 });
 
-it('keeps the page when this tab signs out and then in as another account', async () => {
-  const { queryClient } = await launch();
-  await screen.findByText("A's chat");
+async function switchableSession(queryClient: QueryClient) {
   const { useLogout } = await import('@/hooks/useLogout');
   const { useLoginMutation } = await import('@/hooks/queries/useAuthQueries');
-  const { result } = renderHook(() => ({ logout: useLogout(), login: useLoginMutation() }), {
-    wrapper: ({ children }) => (
-      <MemoryRouter>
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-      </MemoryRouter>
-    ),
+  const { useUpdateSettingsMutation } = await import('@/hooks/queries/useSettingsQueries');
+  const { useForkChatMutation } = await import('@/hooks/queries/useChatQueries');
+  const { result } = renderHook(
+    () => ({
+      logout: useLogout(),
+      login: useLoginMutation(),
+      saveSettings: useUpdateSettingsMutation(),
+      fork: useForkChatMutation(),
+    }),
+    {
+      wrapper: ({ children }) => (
+        <MemoryRouter>
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        </MemoryRouter>
+      ),
+    },
+  );
+  const switchTo = async (account: string) => {
+    await act(() => result.current.logout.mutateAsync());
+    loginAs = account;
+    await act(() =>
+      result.current.login.mutateAsync({ username: 'x@example.com', password: 'password' }),
+    );
+  };
+  return { session: result.current, switchTo };
+}
+
+it.each([
+  { account: 'A', reloads: 0 },
+  { account: 'B', reloads: 1 },
+])('replaces the page $reloads times when this tab signs out and in as $account', async (row) => {
+  const { queryClient } = await launch();
+  await screen.findByText("A's chat");
+  const { switchTo } = await switchableSession(queryClient);
+
+  await switchTo(row.account);
+
+  expect(localStorage.getItem('auth_token')).toBe(TOKENS[row.account]);
+  expect(replace).toHaveBeenCalledTimes(row.reloads);
+});
+
+it("does not save a setting of the signed-out account into the next one's", async () => {
+  const { queryClient } = await launch();
+  await screen.findByText("A's chat");
+  const { session, switchTo } = await switchableSession(queryClient);
+  let answerRead!: (response: Response) => void;
+  held = { path: '/settings/', response: new Promise((resolve) => (answerRead = resolve)) };
+  const saved = session.saveSettings
+    .mutateAsync({ machineId: 'local', update: () => ({ github_personal_access_token: 'A' }) })
+    .catch((error: unknown) => error);
+  await vi.waitFor(() => expect(sentTo('/settings/')).toContain('GET A'));
+  await switchTo('B');
+
+  await act(async () => {
+    answerRead(json({ settings_version: 1 }));
   });
 
-  await act(() => result.current.logout.mutateAsync());
-  loginAs = 'B';
-  await act(() =>
-    result.current.login.mutateAsync({ username: 'b@example.com', password: 'password' }),
-  );
+  expect(await saved).toMatchObject({ message: 'Another account is signed in' });
+  expect(new Set(sentTo('/settings/'))).toEqual(new Set(['GET A']));
+});
 
-  expect(localStorage.getItem('auth_token')).toBe(TOKENS.B);
-  expect(replace).not.toHaveBeenCalled();
+it('replaces the page before a fork of the signed-out account is answered', async () => {
+  const { queryClient } = await launch();
+  await screen.findByText("A's chat");
+  const { session, switchTo } = await switchableSession(queryClient);
+  let answerFork!: (response: Response) => void;
+  held = { path: '/fork', response: new Promise((resolve) => (answerFork = resolve)) };
+  const forked = session.fork.mutateAsync('chat-A');
+  await vi.waitFor(() => expect(sentTo('/fork')).toEqual(['POST A']));
+  await switchTo('B');
+  const replacedBefore = replace.mock.calls.length;
+
+  await act(async () => {
+    answerFork(json({ id: 'fork-A', title: "A's fork", workspace_id: 'w' }));
+    await forked;
+  });
+  await passPersistThrottle();
+
+  expect(replacedBefore).toBe(1);
+  expect(screen.queryByText("A's fork")).toBeNull();
+  expect(localStorage.getItem(CACHE_KEY)).toBeNull();
 });
 
 it('takes the signed-out account off the screen when another tab signs in', async () => {

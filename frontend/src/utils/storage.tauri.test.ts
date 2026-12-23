@@ -93,6 +93,12 @@ it('retries a failed removal at the next launch instead of restoring the tokens'
   expect(localStorage.getItem(REMOVAL_PENDING_KEY)).toBeNull();
 });
 
+it('shares one store read between the app and the cache restore', async () => {
+  const { authStorage } = await launch();
+
+  expect(authStorage.hydrate()).toBe(authStorage.hydrate());
+});
+
 it('keeps a session signed in after a failed removal', async () => {
   const { authService, authStorage } = await launch();
   store.save.mockRejectedValueOnce(new Error('disk full'));

@@ -32,6 +32,9 @@ interface TokenResponse {
 
 const ACCESS_TOKEN_EXPIRY_BUFFER_MS = 30_000;
 
+// Sent without a token, so they work whichever account is stored.
+const SIGN_IN_ENDPOINTS = ['/auth/register', '/auth/jwt/login'];
+
 const LOCAL_REFRESH_LOCK = 'agentrove-local-session-refresh';
 // Must exceed the backend SQLite busy_timeout (30s): aborting doesn't stop the server consuming the token.
 const REFRESH_TIMEOUT_MS = 45_000;
@@ -204,19 +207,17 @@ const responseError = async (
 
 async function refreshLocalSession(baseUrl: string): Promise<string> {
   const observedRefreshToken = authStorage.getRefreshToken();
-  const ownerId = authStorage.getPageAccountId();
   return navigator.locks.request(LOCAL_REFRESH_LOCK, () =>
-    rotateLocalSession(baseUrl, observedRefreshToken, ownerId),
+    rotateLocalSession(baseUrl, observedRefreshToken),
   );
 }
 
 async function rotateLocalSession(
   baseUrl: string,
   observedRefreshToken: string | null,
-  ownerId: string | null,
 ): Promise<string> {
   authStorage.reload();
-  if (isOtherAccount(ownerId, authStorage.getToken())) {
+  if (authStorage.hasAccountChanged()) {
     throw new RefreshTokenError(0);
   }
   const refreshToken = authStorage.getRefreshToken();
@@ -255,7 +256,7 @@ async function rotateLocalSession(
   }
 
   authStorage.reload();
-  if (isOtherAccount(ownerId, authStorage.getToken())) {
+  if (authStorage.hasAccountChanged()) {
     throw new RefreshTokenError(0);
   }
   const currentRefreshToken = authStorage.getRefreshToken();
@@ -298,15 +299,17 @@ class APIClient {
 
   // For SSE openers that bypass request(): may need a refresh after restart / dead feed.
   async getValidToken(): Promise<string | null> {
-    const cached = this.auth.getToken();
+    const cached = this.pageAccountToken();
     if (!this.auth.canRefresh()) return cached;
     // Don't rotate on every open — churns refresh tokens and can strand clients mid-rotation.
     if (cached && !accessTokenExpiresSoon(cached)) return cached;
     try {
-      return await this.refreshTokenIfNeeded(cached);
+      await this.refreshTokenIfNeeded(cached);
+      return this.pageAccountToken();
     } catch (error) {
       // Terminal refresh failure: tear down so SSE reopen loops don't retry forever.
       if (shouldInvalidateSession(error)) {
+        this.assertStillStored(cached);
         this.auth.onSessionExpired();
         return null;
       }
@@ -343,11 +346,20 @@ class APIClient {
     }
   }
 
-  private assertCanResend(ownerId: string | null): void {
+  // The page still holds the previous account's data until it is replaced.
+  private pageAccountToken(): string | null {
     const token = this.auth.getToken();
-    if (ownerId && (!token || isOtherAccount(ownerId, token))) {
-      throw new RefreshTokenError(0);
+    if (isOtherAccount(this.auth.getPageAccountId(), token)) {
+      throw new RefreshTokenError(0, 'Another account is signed in');
     }
+    return token;
+  }
+
+  // A 401 condemns only the token it answered; a sign-in may have replaced it since.
+  private assertStillStored(rejectedToken: string | null): void {
+    this.auth.reload();
+    const token = this.auth.getToken();
+    if (token && token !== rejectedToken) throw new RefreshTokenError(0);
   }
 
   private async recoverFromUnauthorized(
@@ -356,27 +368,38 @@ class APIClient {
   ): Promise<boolean> {
     this.auth.reload();
     const sentWithoutSession = !sentToken && !ownerId && this.auth.getPageAccountId() !== null;
-    const pageLeftOwner = ownerId !== null && ownerId !== this.auth.getPageAccountId();
-    if (sentWithoutSession || pageLeftOwner || isOtherAccount(ownerId, this.auth.getToken())) {
-      throw new RefreshTokenError(0);
-    }
+    if (sentWithoutSession) throw new RefreshTokenError(0);
     try {
       await this.refreshTokenIfNeeded(sentToken);
-      this.assertCanResend(ownerId);
       if (isOtherAccount(sentToken && jwtSubject(sentToken), this.auth.getToken())) {
         throw new RefreshTokenError(0);
       }
       return true;
     } catch (error) {
       if (!shouldInvalidateSession(error)) throw error;
+      this.assertStillStored(sentToken);
       this.auth.onSessionExpired();
       return false;
     }
   }
 
-  private async handleResponse<T>(response: Response, idleTimeoutMs?: number): Promise<T | null> {
+  private async rejection(
+    response: Response,
+    sentToken: string | null,
+    idleTimeoutMs?: number,
+  ): Promise<ApiResponseError> {
+    const error = await responseError(response, idleTimeoutMs);
+    if (response.status === 401) this.assertStillStored(sentToken);
+    return error;
+  }
+
+  private async handleResponse<T>(
+    response: Response,
+    sentToken: string | null,
+    idleTimeoutMs?: number,
+  ): Promise<T | null> {
     if (!response.ok) {
-      throw await responseError(response, idleTimeoutMs);
+      throw await this.rejection(response, sentToken, idleTimeoutMs);
     }
 
     const text = await readText(response, idleTimeoutMs);
@@ -390,11 +413,11 @@ class APIClient {
     additionalHeaders: Record<string, string> = {},
     isRetry = false,
     isTransientRetry = false,
-    ownerId = this.auth.getPageAccountId(),
   ): Promise<T | null> {
     const { data, formData, signal, headerTimeoutMs, ...customConfig } = options;
 
-    const token = this.auth.getToken();
+    const ownerId = this.auth.getPageAccountId();
+    const token = SIGN_IN_ENDPOINTS.includes(endpoint) ? null : this.pageAccountToken();
     const config: RequestInit = {
       method,
       headers: {
@@ -437,7 +460,6 @@ class APIClient {
           additionalHeaders,
           true,
           isTransientRetry,
-          ownerId,
         );
       }
       throw new Error('Session expired');
@@ -447,11 +469,10 @@ class APIClient {
     if (method === 'GET' && !isTransientRetry && isTransientStatus(response.status)) {
       void response.body?.cancel();
       await transientRetryBackoff(signal);
-      this.assertCanResend(ownerId);
-      return this.request<T>(endpoint, method, options, additionalHeaders, isRetry, true, ownerId);
+      return this.request<T>(endpoint, method, options, additionalHeaders, isRetry, true);
     }
 
-    return this.handleResponse(response, method === 'GET' ? HEADER_TIMEOUT_MS : undefined);
+    return this.handleResponse(response, token, method === 'GET' ? HEADER_TIMEOUT_MS : undefined);
   }
 
   async get<T>(endpoint: string, signal?: AbortSignal, headerTimeoutMs = HEADER_TIMEOUT_MS) {
@@ -494,7 +515,7 @@ class APIClient {
     isRetry = false,
   ): Promise<Blob> {
     const ownerId = this.auth.getPageAccountId();
-    const token = this.auth.getToken();
+    const token = this.pageAccountToken();
     const url = `${this.resolveBaseUrl()}${endpoint}`;
     const config: RequestInit = {
       method: 'GET',
@@ -514,7 +535,7 @@ class APIClient {
     }
 
     if (!response.ok) {
-      throw await responseError(response);
+      throw await this.rejection(response, token);
     }
 
     return response.blob();
@@ -522,7 +543,7 @@ class APIClient {
 
   async openStream(endpoint: string, signal: AbortSignal, isRetry = false): Promise<Response> {
     const ownerId = this.auth.getPageAccountId();
-    const token = this.auth.getToken();
+    const token = this.pageAccountToken();
     const response = await fetch(`${this.resolveBaseUrl()}${endpoint}`, {
       method: 'GET',
       headers: { ...this.authHeaders(token, false), Accept: 'text/event-stream' },

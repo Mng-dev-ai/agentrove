@@ -116,19 +116,12 @@ async function logout(clearLocalState: () => void): Promise<void> {
   } catch (error) {
     logger.warn('Server session was not revoked', 'authService.logout', error);
   }
-  let cleared = false;
   try {
     clearLocalState();
-    cleared = true;
   } catch (error) {
     logger.error('Local state was not fully cleared', 'authService.logout', error);
   }
-  const removal = authStorage.clearAuth();
-  // The signed-in screen stays usable during the removal; its requests must keep their owner.
-  void authStorage.whenPersisted().then(() => {
-    if (cleared && !authStorage.getToken()) authStorage.releaseAccount();
-  });
-  await removal;
+  await authStorage.clearAuth();
 }
 
 const getToken = authStorage.getToken;
