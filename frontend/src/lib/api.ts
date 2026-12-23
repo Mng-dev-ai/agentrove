@@ -204,17 +204,19 @@ const responseError = async (
 
 async function refreshLocalSession(baseUrl: string): Promise<string> {
   const observedRefreshToken = authStorage.getRefreshToken();
+  const ownerId = authStorage.getPageAccountId();
   return navigator.locks.request(LOCAL_REFRESH_LOCK, () =>
-    rotateLocalSession(baseUrl, observedRefreshToken),
+    rotateLocalSession(baseUrl, observedRefreshToken, ownerId),
   );
 }
 
 async function rotateLocalSession(
   baseUrl: string,
   observedRefreshToken: string | null,
+  ownerId: string | null,
 ): Promise<string> {
   authStorage.reload();
-  if (authStorage.hasAccountChanged()) {
+  if (isOtherAccount(ownerId, authStorage.getToken())) {
     throw new RefreshTokenError(0);
   }
   const refreshToken = authStorage.getRefreshToken();
@@ -252,7 +254,7 @@ async function rotateLocalSession(
   }
 
   authStorage.reload();
-  if (authStorage.hasAccountChanged()) {
+  if (isOtherAccount(ownerId, authStorage.getToken())) {
     throw new RefreshTokenError(0);
   }
   const currentRefreshToken = authStorage.getRefreshToken();

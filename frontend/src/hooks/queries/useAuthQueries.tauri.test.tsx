@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSidebarChannelActions } from '@/components/layout/Sidebar/useSidebarChannelActions';
 import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
@@ -141,6 +141,73 @@ it('does not replay a delete sent during the token removal as the next account',
   expect(authStorage.getToken()).toBe(accountB);
   expect(authStorage.getRefreshToken()).toBe('refresh-B');
   expect(ownerDuringRemoval).toBe('user-A');
+});
+
+describe('while the token store is slow', () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const jwt = (sub: string, id = '') => `h.${btoa(JSON.stringify({ sub, id, exp }))}.s`;
+  const pair = (access: string) =>
+    new Response(JSON.stringify({ access_token: access, refresh_token: 'renewed' }));
+
+  const holdSave = () => {
+    let finishSave = () => {};
+    save.mockClear();
+    save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
+    return () => finishSave();
+  };
+
+  it.each([
+    { signsInAs: 'user-A', replacesPage: false },
+    { signsInAs: 'user-B', replacesPage: true },
+  ])('keeps the page owned by user-A when $signsInAs signs in during a sign-out', async (row) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/auth/jwt/login')
+          ? pair(jwt(row.signsInAs, 'new'))
+          : new Response(null, { status: 204 }),
+      ),
+    );
+    authStorage.releaseAccount();
+    await authStorage.setTokens(jwt('user-A'), 'refresh-A');
+    const finishSave = holdSave();
+    const loggedOut = authService.logout(() => {});
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+
+    const loggedIn = authService.login({ username: 'a@example.com', password: 'password' });
+    await vi.waitFor(() => expect(authStorage.getToken()).toBe(jwt(row.signsInAs, 'new')));
+    finishSave();
+    await Promise.all([loggedOut, loggedIn]);
+
+    expect(authStorage.getPageAccountId()).toBe('user-A');
+    expect(authStorage.hasAccountChanged()).toBe(row.replacesPage);
+  });
+
+  it('does not re-send a request whose refreshed token is saved after a sign-out', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/jwt/refresh')) return pair(jwt('user-A', 'renewed'));
+      if (!url.endsWith('/chat/chats/all')) return new Response(null, { status: 204 });
+      const sent = fetchMock.mock.calls.filter(([sentUrl]) => sentUrl === url);
+      return new Response('{}', { status: sent.length > 1 ? 200 : 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('navigator', {
+      locks: { request: (_name: string, callback: () => unknown) => callback() },
+    });
+    authStorage.releaseAccount();
+    await authStorage.setTokens(jwt('user-A'), 'refresh-A');
+    const finishSave = holdSave();
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+
+    const loggedOut = authService.logout(() => {});
+    await vi.waitFor(() => expect(authStorage.getToken()).toBeNull());
+    finishSave();
+    await loggedOut;
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/chats/all'))).toHaveLength(1);
+  });
 });
 
 it('shows no notification for a channel reply while the stored tokens are being removed', async () => {

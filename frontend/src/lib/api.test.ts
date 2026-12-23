@@ -10,7 +10,9 @@ import { sandboxService } from '@/services/sandboxService';
 import { apiClient, getMachineClient } from './api';
 import { withAuth } from '@/services/base/BaseService';
 import { NetworkError } from '@/types/errors.types';
-import { MachineUnavailableError } from '@/services/machineSession';
+import { MachineUnavailableError, storeMachineAccess } from '@/services/machineSession';
+import { machineVault } from '@/services/machineVault';
+import { useMachineStore } from '@/store/machineStore';
 import { authStorage } from '@/utils/storage';
 
 const json = (body: unknown, status = 200) =>
@@ -424,6 +426,10 @@ describe('a 401 answered after another sign-in', () => {
   const startRefresh = async () => {
     await signIn(accountA, 'refresh-A');
     fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
       if (isRefresh(url)) return new Promise((resolve) => (answers.refresh = resolve));
       return Promise.resolve(
         bearerOf(init) === `Bearer ${accountA}` ? json({ detail: 'expired' }, 401) : json({}),
@@ -484,6 +490,45 @@ describe('a 401 answered after another sign-in', () => {
     expect(await pending).toMatchObject({ status: 0 });
     expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
     expectAccountBUntouched();
+  });
+
+  it('does not retry when the refresh outlives a sign-out and sign-in in this tab', async () => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    await authService.logout(() => {});
+    await authService.login({ username: 'b@example.com', password: 'password' });
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it.each([
+    { renewedAs: 'user-A', resends: true },
+    { renewedAs: 'user-B', resends: false },
+  ])('re-sends a machine request renewed as $renewedAs: $resends', async (row) => {
+    const renewed = jwtFor(row.renewedAs, 'renewed');
+    const grant = { expires_at: Math.floor(Date.now() / 1000) + 3600 };
+    useMachineStore.setState({
+      machines: [{ id: 'm1', name: 'Remote', url: 'https://remote.test', pairing: null }],
+      connections: { m1: { status: 'online' } },
+    });
+    storeMachineAccess('m1', { ...grant, access_token: accountA });
+    vi.spyOn(machineVault, 'refresh').mockResolvedValue({ ...grant, access_token: renewed });
+    fetchMock.mockImplementation((_url, init) =>
+      Promise.resolve(bearerOf(init) === `Bearer ${accountA}` ? json(null, 401) : json({})),
+    );
+
+    const result = await getMachineClient('m1')
+      .delete('/chat/chats/all')
+      .catch((error: unknown) => error);
+
+    expect(result).toEqual(row.resends ? {} : expect.objectContaining({ status: 0 }));
+    expect(sentMutations()).toEqual(
+      row.resends ? [`Bearer ${accountA}`, `Bearer ${renewed}`] : [`Bearer ${accountA}`],
+    );
   });
 
   const storageEvent = (key: string, newValue: string | null) =>
@@ -556,9 +601,23 @@ describe('a 401 answered after another sign-in', () => {
       expect(localStorage.getItem('auth_token')).toBe(accountB);
     };
 
-    it('keeps them when the refresh of a request is answered', async () => {
+    const holdRefreshLock = () => {
+      let grantLock!: () => void;
+      const lock = new Promise<void>((resolve) => (grantLock = resolve));
+      const request = vi
+        .spyOn(navigator.locks, 'request')
+        .mockImplementation(((_name: string, callback: () => unknown) =>
+          lock.then(callback)) as typeof navigator.locks.request);
+      return { request, grantLock };
+    };
+
+    it.each([
+      { after: 'no sign-out', signOut: async () => {} },
+      { after: 'a sign-out in this tab', signOut: () => authService.logout(() => {}) },
+    ])('keeps them when a refresh is answered after $after', async ({ signOut }) => {
       const started = startRefresh();
       await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+      await signOut();
       storeHalfOfAccountB();
 
       answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
@@ -587,15 +646,24 @@ describe('a 401 answered after another sign-in', () => {
       expectHalfOfAccountBKept();
     });
 
+    it('keeps them when a refresh gets the lock after a sign-out in this tab', async () => {
+      const { request, grantLock } = holdRefreshLock();
+      const started = startRefresh();
+      await vi.waitFor(() => expect(request).toHaveBeenCalled());
+      await authService.logout(() => {});
+      storeHalfOfAccountB();
+
+      grantLock();
+
+      expect(await started).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
     it('keeps them when getValidToken gets the refresh lock', async () => {
       const expired = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
       await signIn(expired, 'refresh-A');
-      let grantLock!: () => void;
-      const lock = new Promise<void>((resolve) => (grantLock = resolve));
-      vi.spyOn(navigator.locks, 'request').mockImplementation(((
-        _name: string,
-        callback: () => unknown,
-      ) => lock.then(callback)) as typeof navigator.locks.request);
+      const { grantLock } = holdRefreshLock();
       const pending = apiClient.getValidToken().catch((error: unknown) => error);
       storeHalfOfAccountB();
 
