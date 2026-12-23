@@ -13,6 +13,7 @@ const NOTICE_TEXT = {
   outdated: "Couldn't refresh this chat",
   unloaded: "Couldn't load this chat",
   modelless: "Couldn't load the models",
+  truncated: "Couldn't load older messages",
 };
 
 export function ThreadConnectionNotice({

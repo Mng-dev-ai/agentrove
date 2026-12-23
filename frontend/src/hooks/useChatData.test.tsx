@@ -151,16 +151,16 @@ describe('the status of a thread', () => {
     expect(result.current.threadRead.status).toBe('answered');
   });
 
-  it('stays answered in a refetch after an older page failed', async () => {
+  it('stays truncated in a refetch after an older page failed', async () => {
     const { result, calls } = await answered();
     await settle(() => void result.current.messagesQuery.fetchNextPage());
     await settle(() => calls[0].reject(timedOut()));
     expect(result.current.messagesQuery.isFetchNextPageError).toBe(true);
-    expect(result.current.threadRead.status).toBe('answered');
+    expect(result.current.threadRead.status).toBe('truncated');
 
     await refetch();
     expect(calls).toHaveLength(2);
-    expect(result.current.threadRead.status).toBe('answered');
+    expect(result.current.threadRead.status).toBe('truncated');
   });
 });
 

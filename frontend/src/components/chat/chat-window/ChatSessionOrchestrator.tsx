@@ -207,7 +207,10 @@ export function ChatSessionOrchestrator({
   const sessionRead = useMemo<ThreadRead>(
     () => ({
       ...threadRead,
-      status: checkFailed && threadRead.status === 'answered' ? 'outdated' : threadRead.status,
+      status:
+        checkFailed && (threadRead.status === 'answered' || threadRead.status === 'truncated')
+          ? 'outdated'
+          : threadRead.status,
       retry: () => {
         retryCheck();
         return threadRead.retry();

@@ -12,6 +12,7 @@ type ThreadReadStatus =
   | 'answered'
   // The chat answered but its models failed, so nothing can be sent
   | 'modelless'
+  | 'truncated'
   // The detail or the messages were never read and are being read
   | 'waiting'
   // The last read failed, and stays so until one succeeds
@@ -22,7 +23,7 @@ export interface ThreadRead {
   status: ThreadReadStatus;
   // A failed read is being repeated
   isRetrying: boolean;
-  retry: () => Promise<void>;
+  retry: () => Promise<unknown>;
 }
 
 interface UseChatDataResult {
@@ -78,11 +79,17 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   // The error of an older page stays on the query while a later refetch runs
   const olderPageErrorRef = useRef<Error>(undefined);
   if (messagesQuery.isFetchNextPageError) olderPageErrorRef.current = messagesQuery.error;
+  const olderPageFailed =
+    lastReadFailed(messagesQuery) && messagesQuery.error === olderPageErrorRef.current;
+  const outdatedReadAtRef = useRef<number>(undefined);
+  if (lastReadFailed(messagesQuery) && !olderPageFailed) {
+    outdatedReadAtRef.current = messagesQuery.dataUpdatedAt;
+  }
   const modelsQuery = useModelsQuery({ machineId });
   const chatFailed = chatQuery.isPaused || lastReadFailed(chatQuery);
   const messagesFailed =
     messagesQuery.isPaused ||
-    (lastReadFailed(messagesQuery) && messagesQuery.error !== olderPageErrorRef.current);
+    (lastReadFailed(messagesQuery) && messagesQuery.dataUpdatedAt === outdatedReadAtRef.current);
   const modelsFailed = !modelsQuery.data && lastReadFailed(modelsQuery);
   const isFirstRead =
     (chatQuery.isLoading && !chatFailed) || (messagesQuery.isLoading && !messagesFailed);
@@ -92,11 +99,17 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   else if (!messagesQuery.data) status = 'unloaded';
   else if (chatFailed || messagesFailed) status = 'outdated';
   else if (modelsFailed) status = 'modelless';
+  else if (olderPageFailed) status = 'truncated';
   const isRetrying =
     (chatFailed && chatQuery.isFetching) ||
     (messagesFailed && messagesQuery.isFetching) ||
-    (modelsFailed && modelsQuery.isFetching);
-  const threadRead = useMemo(() => ({ status, isRetrying, retry }), [status, isRetrying, retry]);
+    (modelsFailed && modelsQuery.isFetching) ||
+    (olderPageFailed && messagesQuery.isFetching);
+  const { fetchNextPage } = messagesQuery;
+  const threadRead = useMemo(
+    () => ({ status, isRetrying, retry: status === 'truncated' ? fetchNextPage : retry }),
+    [status, isRetrying, fetchNextPage, retry],
+  );
 
   return {
     currentChat: chatQuery.data,

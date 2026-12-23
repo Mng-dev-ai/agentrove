@@ -212,7 +212,7 @@ describe('Chat without an answer from the server', () => {
   };
 
   it('replaces hung requests on Retry and ignores their late answers', async () => {
-    let retry!: () => Promise<void>;
+    let retry!: () => Promise<unknown>;
     function Probe() {
       retry = useChatData('c1').threadRead.retry;
       return null;
@@ -321,6 +321,48 @@ describe('Chat without an answer from the server', () => {
       expect(screen.queryByRole('status')).toBeNull();
     }
     expect(messageRequests()).toHaveLength(2 * lastPage);
+  });
+
+  it('offers Retry when an older page failed, and keeps the notice of a failed refresh', async () => {
+    const failing = { older: true, latest: false };
+    fetchMock.mockImplementation(async (url) => {
+      const { pathname, searchParams } = new URL(String(url), location.href);
+      if (!pathname.endsWith('/chats/c1/messages')) return serve(url);
+      const cursor = searchParams.get('cursor');
+      if (cursor ? failing.older : failing.latest) return new Response('{}', { status: 400 });
+      const page = Number(cursor ?? 1);
+      return Response.json({
+        items: [makeMessage(`m${page}`, { stream_status: 'completed' })],
+        next_cursor: String(page + 1),
+        has_more: true,
+      });
+    });
+    let messagesQuery!: ReturnType<typeof useChatData>['messagesQuery'];
+    function Probe() {
+      messagesQuery = useChatData('c1').messagesQuery;
+      return null;
+    }
+    openChat(<Probe />);
+    await advance(300);
+    act(() => void messagesQuery.fetchNextPage());
+    await advance(5_000);
+    expect(screen.getByText("Couldn't load older messages")).toBeTruthy();
+
+    failing.older = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(300);
+    expect(messagesQuery.data?.pages).toHaveLength(2);
+    expect(screen.queryByRole('status')).toBeNull();
+
+    failing.older = true;
+    failing.latest = true;
+    act(() => void messagesQuery.refetch());
+    await advance(5_000);
+    expect(screen.getByText("Couldn't refresh this chat")).toBeTruthy();
+    act(() => void messagesQuery.fetchNextPage());
+    await advance(5_000);
+    expect(messagesQuery.isFetchNextPageError).toBe(true);
+    expect(screen.getByText("Couldn't refresh this chat")).toBeTruthy();
   });
 
   it('offers Retry when only the models failed, and recovers', async () => {
