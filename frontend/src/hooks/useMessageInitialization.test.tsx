@@ -160,7 +160,7 @@ describe('useMessageInitialization', () => {
       wasAborted: true,
     };
 
-    const { result } = renderInit(props, local);
+    const { result, rerender } = renderInit(props, local);
     const empty = renderInit(props);
 
     expect(result.current.messages).toHaveLength(2);
@@ -170,6 +170,10 @@ describe('useMessageInitialization', () => {
     });
     expect(result.current.messages[1]).toBe(stopped);
     expect(empty.result.current.messages).toEqual([]);
+
+    const finished = makeMessage('a2', { stream_status: 'completed', last_seq: 9 });
+    rerender({ ...defaults, ...props, fetchedMessages: [attached, finished] });
+    expect(result.current.messages[1]).toBe(stopped);
   });
 
   it('injects a synthetic user message for the initial-prompt flow, once', () => {

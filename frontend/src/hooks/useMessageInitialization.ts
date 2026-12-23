@@ -40,45 +40,32 @@ function normalizeMessage(msg: Message): Message {
   };
 }
 
-function settleLocallyEndedTurns(local: Message[], fetched: Message[]): Message[] {
-  const settledById = new Map(
-    fetched
-      .filter((message) => message.stream_status !== 'in_progress' && !message.unconfirmed_terminal)
-      .map((message) => [message.id, message]),
+const isRunning = (message: Message) => message.stream_status === 'in_progress';
+
+function settleTurns(
+  local: Message[],
+  fetched: Message[],
+  isSettledBy: (message: Message, update: Message) => boolean,
+): Message[] {
+  const finishedById = new Map(
+    fetched.filter((message) => !isRunning(message)).map((message) => [message.id, message]),
   );
   let changed = false;
   const settled = local.map((message) => {
-    const update = settledById.get(message.id);
-    if (
-      message.stream_status === 'in_progress' ||
-      !update ||
-      (!message.unconfirmed_terminal &&
-        message.stream_status === update.stream_status &&
-        message.last_seq >= update.last_seq)
-    )
-      return message;
+    const update = finishedById.get(message.id);
+    if (!update || !isSettledBy(message, update)) return message;
     changed = true;
     return normalizeMessage(update);
   });
   return changed ? settled : local;
 }
 
-function settleFinishedTurns(local: Message[], fetched: Message[]): Message[] {
-  const fetchedById = new Map(fetched.map((message) => [message.id, message]));
-  let changed = false;
-  const settled = local.map((message) => {
-    const update = fetchedById.get(message.id);
-    if (
-      message.stream_status !== 'in_progress' ||
-      !update ||
-      update.stream_status === 'in_progress'
-    )
-      return message;
-    changed = true;
-    return normalizeMessage(update);
-  });
-  return changed ? settled : local;
-}
+const isEndedBehindServer = (message: Message, update: Message) =>
+  !isRunning(message) &&
+  !update.unconfirmed_terminal &&
+  (message.unconfirmed_terminal === true ||
+    message.stream_status !== update.stream_status ||
+    message.last_seq < update.last_seq);
 
 function addFetchedAttachments(local: Message[], fetched: Message[]): Message[] {
   const fetchedById = new Map(fetched.map((message) => [message.id, message]));
@@ -131,7 +118,7 @@ export function useMessageInitialization({
       lastMergedKeyRef.current = fetchedKey;
       setMessages((prev) => {
         const settled = addFetchedAttachments(
-          settleFinishedTurns(prev, fetchedMessages),
+          settleTurns(prev, fetchedMessages, isRunning),
           fetchedMessages,
         );
         const existingIds = new Set(prev.map((message) => message.id));
@@ -209,6 +196,6 @@ export function useMessageInitialization({
 
   // Not gated on wasAborted: a turn ended by Stop settles only from a fetched page.
   useEffect(() => {
-    setMessages((prev) => settleLocallyEndedTurns(prev, fetchedMessages));
+    setMessages((prev) => settleTurns(prev, fetchedMessages, isEndedBehindServer));
   }, [fetchedMessages, setMessages]);
 }
