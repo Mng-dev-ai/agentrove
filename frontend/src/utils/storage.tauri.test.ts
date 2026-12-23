@@ -62,7 +62,7 @@ it('finishes logout only after the tokens are removed from the store', async () 
   });
   const onLoggedOut = vi.fn();
 
-  const loggedOut = authService.logout().then(onLoggedOut);
+  const loggedOut = authService.logout(vi.fn()).then(onLoggedOut);
   await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve));
   expect(onLoggedOut).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ it('retries a failed removal at the next launch instead of restoring the tokens'
   const { authService, authStorage } = await launch();
   store.save.mockRejectedValueOnce(new Error('disk full'));
 
-  await authService.logout();
+  await authService.logout(vi.fn());
   expect(authStorage.getToken()).toBeNull();
   expect(authStorage.getRefreshToken()).toBeNull();
   expect(Object.fromEntries(store.disk)).toEqual(OLD_TOKENS);
@@ -94,7 +94,7 @@ it('retries a failed removal at the next launch instead of restoring the tokens'
 it('keeps a session signed in after a failed removal', async () => {
   const { authService, authStorage } = await launch();
   store.save.mockRejectedValueOnce(new Error('disk full'));
-  await authService.logout();
+  await authService.logout(vi.fn());
 
   await authStorage.setTokens('new', 'new-refresh');
 
@@ -109,11 +109,61 @@ it('stops waiting for a store write that never settles', async () => {
   vi.useFakeTimers();
   const onLoggedOut = vi.fn();
 
-  void authService.logout().then(onLoggedOut);
+  void authService.logout(vi.fn()).then(onLoggedOut);
   await vi.advanceTimersByTimeAsync(4_999);
   expect(onLoggedOut).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
 
   expect(onLoggedOut).toHaveBeenCalled();
+  expect(localStorage.getItem(REMOVAL_PENDING_KEY)).not.toBeNull();
+});
+
+it('stays signed out when a rotation is saved but the following removal fails', async () => {
+  const { authStorage } = await launch();
+  let finishRotation = () => {};
+  store.save
+    .mockImplementationOnce(async (memory) => {
+      await new Promise<void>((resolve) => (finishRotation = resolve));
+      await store.flush(memory);
+    })
+    .mockRejectedValueOnce(new Error('disk full'));
+
+  const rotated = authStorage.setTokens('rotated', 'rotated-refresh');
+  await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+  const signedOut = authStorage.clearAuth();
+  finishRotation();
+  await Promise.all([rotated, signedOut]);
+
+  const relaunched = await launch();
+  expect(relaunched.authStorage.getToken()).toBeNull();
+});
+
+it('removes the tokens after a rotation that was still being saved', async () => {
+  const { authStorage } = await launch();
+  let finishRotation = () => {};
+  store.save.mockImplementationOnce(async (memory) => {
+    const rotatedEntries = new Map(memory);
+    await new Promise<void>((resolve) => (finishRotation = resolve));
+    await store.flush(rotatedEntries);
+  });
+
+  const rotated = authStorage.setTokens('rotated', 'rotated-refresh');
+  await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+  const signedOut = authStorage.clearAuth();
+  await new Promise((resolve) => setTimeout(resolve));
+  finishRotation();
+  await Promise.all([rotated, signedOut]);
+
+  expect(store.disk.size).toBe(0);
+});
+
+it('stays signed out when the removal and the next sign-in both fail to save', async () => {
+  const { authService, authStorage } = await launch();
+  store.save.mockRejectedValue(new Error('disk full'));
+  await authService.logout(vi.fn());
+  await authStorage.setTokens('new', 'new-refresh');
+
+  const relaunched = await launch();
+  expect(relaunched.authStorage.getToken()).toBeNull();
   expect(localStorage.getItem(REMOVAL_PENDING_KEY)).not.toBeNull();
 });

@@ -104,7 +104,7 @@ async function getCurrentUser(): Promise<User> {
   });
 }
 
-async function logout(): Promise<void> {
+async function logout(clearLocalState: () => void): Promise<void> {
   const initialRefreshToken = authStorage.getRefreshToken();
   try {
     await unregisterPushDevice();
@@ -115,9 +115,13 @@ async function logout(): Promise<void> {
     }
   } catch (error) {
     logger.warn('Server session was not revoked', 'authService.logout', error);
-  } finally {
-    await authStorage.clearAuth();
   }
+  try {
+    clearLocalState();
+  } catch (error) {
+    logger.error('Local state was not fully cleared', 'authService.logout', error);
+  }
+  await authStorage.clearAuth();
 }
 
 const getToken = authStorage.getToken;
