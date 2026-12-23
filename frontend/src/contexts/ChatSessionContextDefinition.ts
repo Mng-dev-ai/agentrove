@@ -5,6 +5,7 @@ import type {
   Message,
   PermissionRequest,
 } from '@/types/chat.types';
+import type { ThreadRead } from '@/hooks/useChatData';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 
 export interface ChatSessionState {
@@ -12,6 +13,7 @@ export interface ChatSessionState {
   isLoading: boolean;
   isStreaming: boolean;
   isInitialLoading: boolean;
+  threadRead: ThreadRead;
   pendingUserMessageId: string | null;
   attachedFiles: File[] | null;
   selectedModelId: string;

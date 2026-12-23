@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
@@ -9,6 +9,12 @@ import { useStreamStore } from '@/store/streamStore';
 import { pruneIfStillOrphan } from '@/utils/activeStreams';
 import type { Message } from '@/types/chat.types';
 import type { StreamState } from '@/types/stream.types';
+
+interface UseStreamReconnectResult {
+  // Whether a turn is running is unknown until a check answers
+  checkFailed: boolean;
+  retryCheck: () => void;
+}
 
 interface UseStreamReconnectParams {
   chatId: string | undefined;
@@ -45,7 +51,10 @@ export function useStreamReconnect({
   setMessages,
   addMessageToCache,
   replayStream,
-}: UseStreamReconnectParams): void {
+}: UseStreamReconnectParams): UseStreamReconnectResult {
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retryCheck = useCallback(() => setAttempt((current) => current + 1), []);
   const announcedMessageId = useStreamStore(
     (state) => state.activeStreamMetadata.find((stream) => stream.chatId === chatId)?.messageId,
   );
@@ -56,6 +65,7 @@ export function useStreamReconnect({
   selectedModelIdRef.current = selectedModelId;
 
   useEffect(() => {
+    setCheckFailed(false);
     if (!chatId || isInitialLoading || !hasFetchedMessages) return;
     if (streamState !== 'idle' || currentMessageId || wasAborted) return;
 
@@ -129,6 +139,7 @@ export function useStreamReconnect({
         await replayStream(targetMessageId, replayAfterSeq);
       } catch (checkError) {
         logger.error('Active task check failed', 'useStreamReconnect', checkError);
+        if (!cancelled) setCheckFailed(true);
       }
     };
 
@@ -139,6 +150,7 @@ export function useStreamReconnect({
     };
   }, [
     chatId,
+    attempt,
     announcedMessageId,
     currentMessageId,
     hasFetchedMessages,
@@ -151,4 +163,6 @@ export function useStreamReconnect({
     setCurrentMessageId,
     setMessages,
   ]);
+
+  return { checkFailed, retryCheck };
 }

@@ -77,7 +77,8 @@ let nextSeq = 1;
 let savedRender: AssistantStreamEvent[];
 
 function Pane() {
-  const { currentChat, fetchedMessages, hasFetchedMessages, messagesQuery } = useChatData('c1');
+  const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
+    useChatData('c1');
   return (
     <ChatProvider chatId="c1">
       <ChatSessionOrchestrator
@@ -85,6 +86,7 @@ function Pane() {
         currentChat={currentChat}
         fetchedMessages={fetchedMessages}
         hasFetchedMessages={hasFetchedMessages}
+        threadRead={threadRead}
         messagesQuery={messagesQuery}
       >
         <Chat />
@@ -276,12 +278,13 @@ describe('Chat with a live turn that has no tool output', () => {
       }),
     );
 
+    holdNextPage();
     setActiveTurn('a2');
     openChat();
     expect(await screen.findByText('follow-up')).toBeTruthy();
     fireEvent.click(rollups()[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'Ran: a1' }));
     expect(await screen.findByText('full output')).toBeTruthy();
-    expect(chatService.getMessages).toHaveBeenCalledTimes(1);
+    expect(chatService.getMessages).toHaveBeenCalledTimes(2);
   });
 });

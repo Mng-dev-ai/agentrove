@@ -21,6 +21,12 @@ export const useCurrentUserQuery = (options?: Partial<UseQueryOptions<User>>) =>
   });
 };
 
+// Disabled observer: reads the auth query AppContent owns without triggering fetches.
+export function useServerReachability(): { isUnreachable: boolean; isFetching: boolean } {
+  const { dataUpdatedAt, errorUpdatedAt, isFetching } = useCurrentUserQuery({ enabled: false });
+  return { isUnreachable: errorUpdatedAt > dataUpdatedAt, isFetching };
+}
+
 interface LoginData {
   username: string;
   password: string;

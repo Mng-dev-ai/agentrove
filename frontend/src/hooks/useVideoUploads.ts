@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useUploadLimitsQuery } from '@/hooks/queries/useMachineQueries';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { oversizedFileMessage } from '@/utils/file';
-import { DEFAULT_UPLOAD_LIMITS, isUploadedVideoFile } from '@/utils/fileTypes';
+import { isUploadedVideoFile } from '@/utils/fileTypes';
 import {
   discardVideoUpload,
   isVideoUploaded,
@@ -12,8 +12,8 @@ import {
 } from '@/utils/videoUpload';
 
 export function useVideoUploads(files: File[] | null, machineId: string): boolean {
-  const { data, isError } = useUploadLimitsQuery(machineId);
-  const limits = data ?? (isError ? DEFAULT_UPLOAD_LIMITS : null);
+  // Undefined until a read succeeds: a machine that didn't answer may still support videos
+  const { data: limits } = useUploadLimitsQuery(machineId);
 
   useEffect(() => {
     if (!limits) return;

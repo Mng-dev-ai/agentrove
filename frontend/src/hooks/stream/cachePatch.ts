@@ -6,6 +6,41 @@ import type { PaginatedMessages } from '@/types/api.types';
 import { createTurnMessages, insertMessagesById } from '@/hooks/stream/messageUpdates';
 import { mergeVideoAttachments } from '@/utils/message';
 
+interface MessagesData {
+  pages: PaginatedMessages[];
+  pageParams: unknown[];
+}
+type MessagesPatch = (data: MessagesData) => MessagesData;
+
+const patchesByRead = new WeakMap<Promise<MessagesData>, MessagesPatch[]>();
+
+// A read answers with the rows the server had when it was asked, so its answer
+// gets every patch made meanwhile again.
+function patchMessages(queryClient: QueryClient, chatId: string, patch: MessagesPatch): void {
+  const query = queryClient
+    .getQueryCache()
+    .find<MessagesData>({ queryKey: queryKeys.messages(chatId), exact: true });
+  if (query?.promise && query.state.fetchStatus === 'fetching') {
+    const patches = patchesByRead.get(query.promise);
+    if (patches) {
+      patches.push(patch);
+    } else {
+      const started = [patch];
+      patchesByRead.set(query.promise, started);
+      void query.promise.then(
+        () => patchQueryData(query, (data) => started.reduce((next, apply) => apply(next), data)),
+        () => undefined,
+      );
+    }
+  }
+  patchQueryData(query, patch);
+}
+
+const mapMessages = (data: MessagesData, update: (message: Message) => Message): MessagesData => ({
+  ...data,
+  pages: data.pages.map((page) => ({ ...page, items: page.items.map(update) })),
+});
+
 // Explicit chatId (unlike addMessageToCache) — needed when off-screen streams flush.
 export function updateMessageInCacheForChat(
   queryClient: QueryClient,
@@ -13,18 +48,13 @@ export function updateMessageInCacheForChat(
   messageId: string,
   updater: (msg: Message) => Message,
 ) {
-  queryClient.setQueryData(
-    queryKeys.messages(chatId),
-    (oldData: { pages: PaginatedMessages[]; pageParams: unknown[] } | undefined) => {
-      if (!oldData?.pages) return oldData;
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page: PaginatedMessages) => ({
-          ...page,
-          items: page.items.map((msg: Message) => (msg.id === messageId ? updater(msg) : msg)),
-        })),
-      };
-    },
+  patchMessages(queryClient, chatId, (data) =>
+    mapMessages(data, (message) => {
+      if (message.id !== messageId) return message;
+      const updated = updater(message);
+      // The server's row can be ahead of the stream
+      return updated.last_seq < message.last_seq ? message : updated;
+    }),
   );
 }
 
@@ -57,37 +87,22 @@ export function insertMessagesInCache(
   chatId: string,
   messages: Message[],
 ): void {
-  const query = queryClient
-    .getQueryCache()
-    .find<{ pages: PaginatedMessages[]; pageParams: unknown[] }>({
-      queryKey: queryKeys.messages(chatId),
-      exact: true,
-    });
-  if (!query) return;
-  if (query.state.fetchStatus === 'fetching') {
-    void query.promise?.then(
-      () => insertMessagesInCache(queryClient, chatId, messages),
-      () => undefined,
+  patchMessages(queryClient, chatId, (data) => {
+    if (!data.pages.length) return data;
+    const ids = new Set(
+      data.pages.slice(1).flatMap((page) => page.items.map((message) => message.id)),
     );
-  }
-  const oldData = query.state.data;
-  if (!oldData?.pages.length) return;
-  const ids = new Set(
-    oldData.pages.slice(1).flatMap((page) => page.items.map((message) => message.id)),
-  );
-  const current = [...oldData.pages[0].items].reverse();
-  const merged = insertMessagesById(
-    current,
-    messages.filter((message) => !ids.has(message.id)),
-  );
-  if (merged === current) return;
-  const items = merged.reverse();
-  // setState keeps a pending invalidation that setQueryData would clear.
-  query.setState({
-    data: {
-      ...oldData,
-      pages: oldData.pages.map((page, index) => (index === 0 ? { ...page, items } : page)),
-    },
+    const current = [...data.pages[0].items].reverse();
+    const merged = insertMessagesById(
+      current,
+      messages.filter((message) => !ids.has(message.id)),
+    );
+    if (merged === current) return data;
+    const items = merged.reverse();
+    return {
+      ...data,
+      pages: data.pages.map((page, index) => (index === 0 ? { ...page, items } : page)),
+    };
   });
 }
 
@@ -97,29 +112,13 @@ export function addAttachmentInCache(
   messageId: string,
   attachment: MessageAttachment,
 ): void {
-  const query = queryClient
-    .getQueryCache()
-    .find<{ pages: PaginatedMessages[]; pageParams: unknown[] }>({
-      queryKey: queryKeys.messages(chatId),
-      exact: true,
-    });
-  if (query?.state.fetchStatus === 'fetching') {
-    void query.promise?.then(
-      () => addAttachmentInCache(queryClient, chatId, messageId, attachment),
-      () => undefined,
-    );
-  }
-  patchQueryData(query, (data) => ({
-    ...data,
-    pages: data.pages.map((page) => ({
-      ...page,
-      items: page.items.map((message) =>
-        message.id !== messageId || message.attachments.some(({ id }) => id === attachment.id)
-          ? message
-          : { ...message, attachments: [...message.attachments, attachment] },
-      ),
-    })),
-  }));
+  patchMessages(queryClient, chatId, (data) =>
+    mapMessages(data, (message) =>
+      message.id !== messageId || message.attachments.some(({ id }) => id === attachment.id)
+        ? message
+        : { ...message, attachments: [...message.attachments, attachment] },
+    ),
+  );
 }
 
 export function insertStartedTurnInCache(

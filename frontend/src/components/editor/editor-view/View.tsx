@@ -137,7 +137,6 @@ export const View = memo(function View({
 
   const workspaceFileQuery = useFileContentQuery(source.sandboxId, source.path, {
     enabled: !!source.sandboxId && !!source.path,
-    retry: 1,
   });
   const outsideFilesSupport = useOutsideFilesSupport(useChatMachineId(chatId));
   const outsideFileQuery = useOutsideFileQuery(

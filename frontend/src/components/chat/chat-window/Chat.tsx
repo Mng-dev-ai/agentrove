@@ -1,4 +1,5 @@
 import { useCallback, useEffect, memo, useMemo, useState, type ReactNode } from 'react';
+import { MessageCircleOff } from 'lucide-react';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useMachineName, useMachineStatus } from '@/store/machineStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -10,6 +11,7 @@ import { ChatInlinePermission } from './ChatInlinePermission';
 import { ChatInlineElicitation } from './ChatInlineElicitation';
 import { StreamActionsBar } from './StreamActionsBar';
 import { Input } from '@/components/chat/message-input/Input';
+import { LoadErrorState } from '@/components/ui/shared/LoadErrorState/LoadErrorState';
 import { ChatSkeleton } from './ChatSkeleton';
 import {
   ConversationColumn,
@@ -22,6 +24,7 @@ import { FindInChat } from './FindInChat';
 import { ForkOriginBadge } from './ForkOriginBadge';
 import { ChatSelectionActions } from './ChatSelectionActions';
 import { StatusTypewriter } from './StatusTypewriter';
+import { ThreadConnectionNotice } from './ThreadConnectionNotice';
 import { useChatScroll } from './useChatScroll';
 import { TextRevealContext, type TextReveal } from './TextRevealContext';
 import { useLaunchSettled } from '@/store/launchGateStore';
@@ -52,6 +55,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
     isLoading,
     isStreaming,
     isInitialLoading,
+    threadRead,
     attachedFiles,
     selectedModelId,
     contextUsage,
@@ -395,6 +399,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
   return (
     <ConversationLayout
       corner={corner}
+      notice={<ThreadConnectionNotice threadRead={threadRead} hasMessages={messages.length > 0} />}
       showScrollButton={showScrollButton}
       onScrollToBottom={scrollToBottom}
       composerBanner={
@@ -432,6 +437,12 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
     >
       {isInitialLoading && messages.length === 0 ? (
         <ChatSkeleton messageCount={3} />
+      ) : threadRead.status === 'unloaded' && messages.length === 0 ? (
+        <LoadErrorState
+          icon={MessageCircleOff}
+          message="Couldn't load this chat"
+          load={{ loadFailed: true, isRetrying: false, retry: threadRead.retry }}
+        />
       ) : (
         <>
           {/* Single wrapper so the stick-to-bottom ResizeObserver tracks all content */}

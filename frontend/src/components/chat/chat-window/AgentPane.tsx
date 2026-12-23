@@ -24,7 +24,8 @@ interface AgentPaneProps {
 
 // Own messages query + SSE via ChatSessionOrchestrator; demux by envelope.chatId for split panes.
 export const AgentPane = memo(function AgentPane({ chatId, agentTile }: AgentPaneProps) {
-  const { currentChat, fetchedMessages, hasFetchedMessages, messagesQuery } = useChatData(chatId);
+  const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
+    useChatData(chatId);
   const isMobile = useIsMobile();
   const launchSettled = useLaunchSettled();
   const loadsPanelData = launchSettled && !isMobile;
@@ -70,6 +71,7 @@ export const AgentPane = memo(function AgentPane({ chatId, agentTile }: AgentPan
         currentChat={currentChat}
         fetchedMessages={fetchedMessages}
         hasFetchedMessages={hasFetchedMessages}
+        threadRead={threadRead}
         messagesQuery={messagesQuery}
         useRouteInitialPrompt={false}
       >

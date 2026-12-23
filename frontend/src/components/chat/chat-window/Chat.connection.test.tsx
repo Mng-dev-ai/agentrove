@@ -1,0 +1,332 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Layout } from '@/components/layout/Layout/Layout';
+import { ChatProvider } from '@/contexts/ChatContext';
+import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
+import { useChatData } from '@/hooks/useChatData';
+import { queryClient as productionClient } from '@/lib/queryClient';
+import { assignChatsToMachine } from '@/store/machineOrigin';
+import { useMachineStore } from '@/store/machineStore';
+import { streamService } from '@/services/streamService';
+import { makeMessage } from '@/test/fixtures';
+import { authStorage } from '@/utils/storage';
+import { Chat } from './Chat';
+import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
+import { ThreadConnectionNotice } from './ThreadConnectionNotice';
+
+vi.mock('@/components/chat/message-input/Input', () => ({ Input: () => null }));
+vi.mock('@/components/layout/TitleBar/TitleBar', () => ({ TitleBar: () => null }));
+vi.mock('@/components/layout/NewThreadModal/NewThreadModal', () => ({
+  NewThreadModal: () => null,
+}));
+vi.mock('./ChatSkeleton', () => ({ ChatSkeleton: () => <p>skeleton</p> }));
+vi.mock('./MessageTrail', () => ({ MessageTrail: () => null }));
+vi.mock('./FindInChat', () => ({ FindInChat: () => null }));
+vi.mock('./ChatSelectionActions', () => ({ ChatSelectionActions: () => null }));
+
+const fetchMock = vi.fn<typeof fetch>();
+const requests = (path: string) =>
+  fetchMock.mock.calls.filter(([url]) =>
+    new URL(String(url), location.href).pathname.endsWith(path),
+  );
+const messageRequests = () => requests('/chats/c1/messages');
+
+const hang = (_url: unknown, init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () =>
+      reject(new DOMException('The operation was aborted', 'AbortError')),
+    );
+  });
+
+const serveText = (text: string) => async (url: unknown) => {
+  const path = String(url);
+  if (path.includes('/chats/c1/messages')) {
+    const item = makeMessage('a1', {
+      stream_status: 'completed',
+      content_render: { events: [{ type: 'assistant_text', text }] },
+    });
+    return new Response(JSON.stringify({ items: [item], next_cursor: null, has_more: false }));
+  }
+  if (path.endsWith('/chats/c1')) return new Response(JSON.stringify({ id: 'c1' }));
+  return new Response('[]');
+};
+
+const serve = serveText('server text');
+
+function Pane() {
+  const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
+    useChatData('c1');
+  return (
+    <ChatProvider chatId="c1">
+      <ChatSessionOrchestrator
+        chatId="c1"
+        currentChat={currentChat}
+        fetchedMessages={fetchedMessages}
+        hasFetchedMessages={hasFetchedMessages}
+        threadRead={threadRead}
+        messagesQuery={messagesQuery}
+      >
+        <Chat />
+      </ChatSessionOrchestrator>
+    </ChatProvider>
+  );
+}
+
+function UserQuery() {
+  useCurrentUserQuery();
+  return null;
+}
+
+const openChat = (extra?: ReactNode) =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: productionClient.getDefaultOptions() })}
+    >
+      <MemoryRouter initialEntries={['/chat/c1']}>
+        <Pane />
+        {extra}
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_name: string, callback: () => unknown) => callback() },
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  fetchMock.mockReset().mockImplementation(hang);
+  localStorage.clear();
+  await authStorage.setTokens('token', 'refresh');
+});
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('Chat without an answer from the server', () => {
+  it('says it is connecting after 2 s, fails at 20 s, and retries', async () => {
+    openChat();
+    await advance(1_900);
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    await advance(200);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+
+    await advance(18_000);
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+    expect(messageRequests()).toHaveLength(1);
+
+    fetchMock.mockImplementation(serve);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await advance(100);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+  });
+
+  it.each([
+    { origin: 'local', chatId: 'local-chat', shown: false },
+    { origin: 'remote', chatId: 'remote-chat', shown: true },
+  ])(
+    'shows the notice of a $origin chat while the local server is unreachable: $shown',
+    async ({ chatId, shown }) => {
+      const store = useMachineStore.getState();
+      store.addMachine({ id: 'vps', name: 'vps', url: 'https://vps.ts.net', pairing: null });
+      assignChatsToMachine('vps', ['remote-chat']);
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatProvider chatId={chatId}>
+            <UserQuery />
+            <ThreadConnectionNotice
+              threadRead={{ status: 'outdated', retry: () => Promise.resolve() }}
+              hasMessages
+            />
+          </ChatProvider>
+        </QueryClientProvider>,
+      );
+      await advance(20_100);
+      expect(screen.queryByText("Couldn't refresh this chat") !== null).toBe(shown);
+    },
+  );
+
+  it('keeps the skeleton while the detail is still read after the messages failed', async () => {
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url).includes('/chats/c1/messages')
+        ? new Response('{}', { status: 400 })
+        : hang(url, init),
+    );
+    openChat();
+    await advance(5_000);
+    expect(screen.getByText('skeleton')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+
+    await advance(15_100);
+    expect(screen.queryByText('skeleton')).toBeNull();
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+  });
+
+  it('fails at once while offline', async () => {
+    onlineManager.setOnline(false);
+    openChat();
+    await advance(0);
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+  });
+
+  // Each request stays open; its answer names the request it belongs to
+  const holdRequests = () => {
+    const answers: (() => void)[] = [];
+    let isHeld = true;
+    fetchMock.mockImplementation((url) => {
+      const text = isHeld ? 'late answer' : 'new answer';
+      const answer = () => serveText(text)(url);
+      return isHeld ? new Promise((resolve) => answers.push(() => resolve(answer()))) : answer();
+    });
+    return {
+      release: () => (isHeld = false),
+      answerLate: () => act(async () => answers.forEach((answer) => answer())),
+    };
+  };
+
+  it('replaces hung requests on Retry and ignores their late answers', async () => {
+    let retry!: () => Promise<void>;
+    function Probe() {
+      retry = useChatData('c1').threadRead.retry;
+      return null;
+    }
+    const { release, answerLate } = holdRequests();
+    openChat(<Probe />);
+    await advance(5_000);
+    const paths = ['/chats/c1', '/chats/c1/messages', '/models/'];
+    expect(paths.map((path) => requests(path).length)).toEqual([1, 1, 1]);
+
+    release();
+    await act(async () => void retry());
+    await advance(100);
+    expect(paths.map((path) => requests(path).length)).toEqual([2, 2, 2]);
+    expect(screen.getByText('new answer')).toBeTruthy();
+    await answerLate();
+    await advance(100);
+    expect(screen.getByText('new answer')).toBeTruthy();
+    expect(paths.map((path) => requests(path).length)).toEqual([2, 2, 2]);
+  });
+
+  it('replaces hung requests, models included, on the Retry of the banner', async () => {
+    const { release, answerLate } = holdRequests();
+    const heldFetch = fetchMock.getMockImplementation()!;
+    let userFails = true;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith('/auth/me')) return heldFetch(url, init);
+      return userFails ? new Response('{}', { status: 503 }) : Response.json({ id: 'a' });
+    });
+    openChat(
+      <Layout>
+        <UserQuery />
+      </Layout>,
+    );
+    await advance(5_000);
+    expect(screen.getByText("Can't connect to the server")).toBeTruthy();
+    const paths = ['/chats/c1', '/chats/c1/messages', '/models/'];
+    expect(paths.map((path) => requests(path).length)).toEqual([1, 1, 1]);
+
+    userFails = false;
+    release();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(100);
+    expect(paths.map((path) => requests(path).length)).toEqual([2, 2, 2]);
+    expect(screen.queryByText("Can't connect to the server")).toBeNull();
+    await answerLate();
+    await advance(100);
+    expect(screen.getByText('new answer')).toBeTruthy();
+    expect(paths.map((path) => requests(path).length)).toEqual([2, 2, 2]);
+  });
+
+  it('offers Retry when only the models failed, and recovers', async () => {
+    let modelsFail = true;
+    fetchMock.mockImplementation(async (url) =>
+      modelsFail && String(url).endsWith('/models/')
+        ? new Response('{}', { status: 500 })
+        : serve(url),
+    );
+    openChat();
+    await advance(15_000);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.getByText("Couldn't load the models")).toBeTruthy();
+
+    modelsFail = false;
+    const failed = requests('/models/').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(100);
+    expect(requests('/models/')).toHaveLength(failed + 1);
+    expect(screen.queryByText("Couldn't load the models")).toBeNull();
+  });
+
+  it('offers Retry when only the check for a running turn got no answer, and attaches to the turn', async () => {
+    const replayStream = vi.spyOn(streamService, 'replayStream').mockResolvedValue('s1');
+    let isStatusHung = true;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith('/chats/c1/status')) return serve(url);
+      return isStatusHung
+        ? hang(url, init)
+        : Response.json({ has_active_task: true, message_id: 'a1', stream_id: 's1' });
+    });
+    openChat();
+    await advance(5_000);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByText("Couldn't refresh this chat")).toBeNull();
+    await advance(60_000);
+    expect(screen.getByText("Couldn't refresh this chat")).toBeTruthy();
+    expect(requests('/chats/c1/status')).toHaveLength(1);
+
+    isStatusHung = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(1_000);
+    expect(screen.queryByText("Couldn't refresh this chat")).toBeNull();
+    expect(requests('/chats/c1/status')).toHaveLength(2);
+    expect(replayStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a failed token refresh in a retryable error that a later refresh clears', async () => {
+    let refreshStatus = 429;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/auth/jwt/refresh')) {
+        return refreshStatus === 200
+          ? new Response(JSON.stringify({ access_token: 'token2', refresh_token: 'refresh2' }))
+          : new Response('{"detail":"Rate limit exceeded"}', { status: refreshStatus });
+      }
+      const sent = (init?.headers as Record<string, string>).Authorization;
+      return sent.endsWith('2') ? serve(url) : new Response('{}', { status: 401 });
+    });
+    openChat();
+    await advance(5_000);
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+
+    refreshStatus = 200;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await advance(100);
+    expect(screen.getByText('server text')).toBeTruthy();
+  });
+});

@@ -1,0 +1,13 @@
+@use '@/styles/globals/typography' as type;
+
+.notice {
+  @include type.type-default;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--theme-border);
+  padding: var(--space-2) var(--space-4);
+  color: var(--theme-text-secondary);
+}

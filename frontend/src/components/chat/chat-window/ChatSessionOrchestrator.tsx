@@ -19,6 +19,7 @@ import { useInitialPrompt } from '@/hooks/useInitialPrompt';
 import { useContextUsageState } from '@/hooks/useContextUsageState';
 import { useMessageInitialization } from '@/hooks/useMessageInitialization';
 import { useModelSelection } from '@/hooks/queries/useModelQueries';
+import type { ThreadRead } from '@/hooks/useChatData';
 import { logger } from '@/utils/logger';
 import type { Chat, Message } from '@/types/chat.types';
 import type { useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
@@ -30,6 +31,7 @@ interface ChatSessionOrchestratorProps {
   currentChat: Chat | undefined;
   fetchedMessages: Message[];
   hasFetchedMessages: boolean;
+  threadRead: ThreadRead;
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>;
   useRouteInitialPrompt?: boolean;
   children: ReactNode;
@@ -40,6 +42,7 @@ export function ChatSessionOrchestrator({
   currentChat,
   fetchedMessages,
   hasFetchedMessages,
+  threadRead,
   messagesQuery,
   useRouteInitialPrompt = true,
   children,
@@ -200,12 +203,25 @@ export function ChatSessionOrchestrator({
     setInitialPromptSent(false);
   }
 
+  const { checkFailed, retryCheck } = streamingState;
+  const sessionRead = useMemo<ThreadRead>(
+    () => ({
+      status: checkFailed && threadRead.status === 'answered' ? 'outdated' : threadRead.status,
+      retry: () => {
+        retryCheck();
+        return threadRead.retry();
+      },
+    }),
+    [checkFailed, retryCheck, threadRead],
+  );
+  const isAwaitingMessages = !messagesQuery.data && threadRead.status === 'waiting';
   const chatSessionState = useMemo<ChatSessionState>(
     () => ({
       messages,
       isLoading,
       isStreaming,
-      isInitialLoading: messagesQuery.isLoading || (hasFetchedMessages && messages.length === 0),
+      isInitialLoading: isAwaitingMessages || (hasFetchedMessages && messages.length === 0),
+      threadRead: sessionRead,
       pendingUserMessageId: streamingState.pendingUserMessageId,
       attachedFiles: streamingState.inputFiles,
       selectedModelId,
@@ -225,8 +241,9 @@ export function ChatSessionOrchestrator({
       streamingState.inputFiles,
       isLoading,
       isStreaming,
-      messagesQuery.isLoading,
+      isAwaitingMessages,
       hasFetchedMessages,
+      sessionRead,
       messagesQuery.hasNextPage,
       messagesQuery.isFetchingNextPage,
       selectedModelId,

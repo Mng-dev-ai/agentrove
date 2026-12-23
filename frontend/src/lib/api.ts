@@ -2,7 +2,7 @@ import { authStorage } from '@/utils/storage';
 import { invalidateSessionAndRedirect } from '@/utils/authSession';
 import { channelMachineId, chatMachineId, sandboxMachineId } from '@/store/machineOrigin';
 import { jwtExpiryMs } from '@/utils/jwt';
-import { NetworkError, isTransientStatus } from '@/types/errors.types';
+import { HEADER_TIMEOUT, NetworkError, isTransientStatus } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
   getMachineAccessToken,
@@ -20,6 +20,8 @@ interface RequestOptions extends RequestInit {
   data?: unknown;
   formData?: FormData;
   signal?: AbortSignal;
+  // Set for GETs only; other methods wait for the server without a limit
+  headerTimeoutMs?: number;
 }
 
 interface TokenResponse {
@@ -34,6 +36,7 @@ const LOCAL_REFRESH_LOCK = 'agentrove-local-session-refresh';
 // Must exceed the backend SQLite busy_timeout (30s): aborting doesn't stop the server consuming the token.
 const REFRESH_TIMEOUT_MS = 45_000;
 const TRANSIENT_RETRY_DELAY_MS = 1000;
+const HEADER_TIMEOUT_MS = 20_000;
 
 class RefreshTokenError extends Error {
   status: number;
@@ -63,6 +66,32 @@ function transientRetryBackoff(signal?: AbortSignal): Promise<void> {
     }, TRANSIENT_RETRY_DELAY_MS);
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+// Chained by hand: supported iOS versions can lack AbortSignal.any.
+async function fetchWithHeaderTimeout(
+  url: string,
+  config: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const { signal } = config;
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...config, signal: controller.signal });
+  } catch (error) {
+    if (timedOut) throw new NetworkError('The server took too long to answer', HEADER_TIMEOUT);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const trimTrailingSlash = (url: string): string => url.replace(/\/+$/, '');
@@ -302,7 +331,7 @@ class APIClient {
     isRetry = false,
     isTransientRetry = false,
   ): Promise<T | null> {
-    const { data, formData, signal, ...customConfig } = options;
+    const { data, formData, signal, headerTimeoutMs, ...customConfig } = options;
 
     const token = this.auth.getToken();
     const config: RequestInit = {
@@ -327,8 +356,11 @@ class APIClient {
     const url = `${this.resolveBaseUrl()}${endpoint}`;
     let response: Response;
     try {
-      response = await fetch(url, config);
+      response = await (headerTimeoutMs === undefined
+        ? fetch(url, config)
+        : fetchWithHeaderTimeout(url, config, headerTimeoutMs));
     } catch (error) {
+      if (error instanceof NetworkError) throw error;
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;
       }
@@ -359,8 +391,8 @@ class APIClient {
     return this.handleResponse(response);
   }
 
-  async get<T>(endpoint: string, signal?: AbortSignal) {
-    return this.request<T>(endpoint, 'GET', { signal });
+  async get<T>(endpoint: string, signal?: AbortSignal, headerTimeoutMs = HEADER_TIMEOUT_MS) {
+    return this.request<T>(endpoint, 'GET', { signal, headerTimeoutMs });
   }
 
   async post<T>(endpoint: string, data?: unknown, signal?: AbortSignal) {

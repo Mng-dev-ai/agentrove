@@ -83,3 +83,20 @@ it('fails a video that is too large for the newly selected machine without uploa
   });
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+it('waits for a machine that has not answered instead of rejecting the video', async () => {
+  const getInstance = vi
+    .spyOn(instanceService, 'getInstance')
+    .mockRejectedValueOnce(new Error('timed out'))
+    .mockResolvedValue(instance(1024) as never);
+  const files = [new File(['video'], 'clip.mp4', { type: 'video/mp4' })];
+  const { result } = renderHook(() => useVideoUploads(files, LOCAL_MACHINE_ID), { wrapper });
+  const queryKey = queryKeys.machine.instance(LOCAL_MACHINE_ID);
+  await waitFor(() => expect(queryClient.getQueryState(queryKey)?.status).toBe('error'));
+  expect(videoUploadState(files[0])).toBeUndefined();
+  expect(result.current).toBe(false);
+
+  await act(() => queryClient.refetchQueries({ queryKey }));
+  await waitFor(() => expect(result.current).toBe(true));
+  expect(getInstance).toHaveBeenCalledTimes(2);
+});

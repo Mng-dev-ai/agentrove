@@ -9,6 +9,7 @@ interface ConversationLayoutProps {
   composer: ReactNode;
   composerBanner?: ReactNode;
   corner?: ReactNode;
+  notice?: ReactNode;
   showScrollButton: boolean;
   onScrollToBottom: () => void;
 }
@@ -18,11 +19,13 @@ export function ConversationLayout({
   composer,
   composerBanner,
   corner,
+  notice,
   showScrollButton,
   onScrollToBottom,
 }: ConversationLayoutProps) {
   return (
     <div className={styles.conversation}>
+      {notice}
       <div className={clsx(styles.viewport, corner && styles['viewport--cornered'])}>
         {corner && <div className={styles.corner}>{corner}</div>}
         {children}

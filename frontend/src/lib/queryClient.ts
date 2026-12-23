@@ -3,6 +3,7 @@ import type { Query } from '@tanstack/react-query';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
 import type { PersistQueryClientOptions } from '@tanstack/react-query-persist-client';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { isHeaderTimeout } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 
 export const queryClient = new QueryClient({
@@ -10,7 +11,8 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 1000 * 60 * 5, // 5 minutes
       gcTime: 1000 * 60 * 2, // 2 minutes
-      retry: 1,
+      // The user already waited the whole header timeout; a silent retry would double it
+      retry: (failureCount, error) => failureCount < 1 && !isHeaderTimeout(error),
       refetchOnWindowFocus: false,
     },
   },

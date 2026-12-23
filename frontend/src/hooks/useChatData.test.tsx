@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
+import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { queryKeys } from '@/hooks/queries/queryKeys';
+import {
+  addAttachmentInCache,
+  insertMessagesInCache,
+  updateMessageInCacheForChat,
+} from '@/hooks/stream/cachePatch';
+import { queryClient as productionClient } from '@/lib/queryClient';
+import { authService } from '@/services/authService';
+import { chatService } from '@/services/chatService';
+import { modelService } from '@/services/modelService';
+import { makeMessage } from '@/test/fixtures';
+import type { Chat, Message, MessageAttachment, Model } from '@/types/chat.types';
+import { HEADER_TIMEOUT, ServiceError } from '@/types/errors.types';
+import type { User } from '@/types/user.types';
+import { useChatData } from './useChatData';
+
+const page = { items: [makeMessage('m')], next_cursor: null, has_more: false };
+const timedOut = () => new ServiceError('timed out', HEADER_TIMEOUT);
+
+// Every call stays open until the test settles it
+const held = <T,>() => {
+  const calls: { resolve: (value: T) => void; reject: (error: Error) => void }[] = [];
+  return {
+    calls,
+    request: () => new Promise<T>((resolve, reject) => calls.push({ resolve, reject })),
+  };
+};
+const settle = (action: () => void) =>
+  act(async () => {
+    action();
+    // Query results reach the hooks over several timer turns
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve));
+  });
+
+let client: QueryClient;
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={client}>{children}</QueryClientProvider>
+);
+
+beforeEach(() => {
+  localStorage.clear();
+  client = new QueryClient({ defaultOptions: productionClient.getDefaultOptions() });
+  vi.spyOn(modelService, 'getModels').mockResolvedValue([]);
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('thread retry', () => {
+  it('also refetches a user query that failed', async () => {
+    vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    vi.spyOn(chatService, 'getMessages').mockResolvedValue(page);
+    const getUser = vi
+      .spyOn(authService, 'getCurrentUser')
+      .mockRejectedValueOnce(new Error('unreachable'))
+      .mockResolvedValue({ id: 'a' } as User);
+    const { result } = renderHook(() => ({ user: useCurrentUserQuery(), chat: useChatData('c') }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.user.isError).toBe(true));
+
+    await act(() => result.current.chat.threadRead.retry());
+    await waitFor(() => expect(result.current.user.isSuccess).toBe(true));
+    await act(() => result.current.chat.threadRead.retry());
+    expect(getUser).toHaveBeenCalledTimes(2);
+  });
+
+  it('also refetches a models query that failed, and only then', async () => {
+    vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    vi.spyOn(chatService, 'getMessages').mockResolvedValue(page);
+    const getModels = vi
+      .spyOn(modelService, 'getModels')
+      .mockRejectedValueOnce(new ServiceError('timed out', HEADER_TIMEOUT))
+      .mockResolvedValue([{ model_id: 'x' } as Model]);
+    const { result } = renderHook(() => ({ models: useModelsQuery(), chat: useChatData('c') }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.models.isError).toBe(true));
+
+    await act(() => result.current.chat.threadRead.retry());
+    await waitFor(() => expect(result.current.models.isSuccess).toBe(true));
+    await act(() => result.current.chat.threadRead.retry());
+    expect(getModels).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a messages read in flight during a turn', () => {
+  const flush = (text: string, lastSeq: number) =>
+    updateMessageInCacheForChat(client, 'c', 'reply', (message) => ({
+      ...message,
+      content_text: text,
+      last_seq: lastSeq,
+    }));
+  const texts = (messages: Message[]) => messages.map(({ id, content_text }) => [id, content_text]);
+
+  const openAndSend = async () => {
+    const reads = held<typeof page>();
+    vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    const getMessages = vi
+      .spyOn(chatService, 'getMessages')
+      .mockResolvedValueOnce(page)
+      .mockImplementation(reads.request);
+    const pane = renderHook(() => useChatData('c'), { wrapper });
+    await waitFor(() => expect(pane.result.current.threadRead.status).toBe('answered'));
+    act(() => void client.invalidateQueries({ queryKey: queryKeys.messages('c') }));
+    act(() =>
+      insertMessagesInCache(client, 'c', [
+        makeMessage('prompt', { role: 'user' }),
+        makeMessage('reply'),
+      ]),
+    );
+    expect(reads.calls).toHaveLength(1);
+    return { pane, getMessages, read: reads.calls[0] };
+  };
+
+  it.each([
+    { output: 'more output', later: true, text: 'live reply' },
+    { output: 'no further output', later: false, text: 'live' },
+  ])('keeps the whole turn on returning after $output', async ({ later, text }) => {
+    const { pane, getMessages, read } = await openAndSend();
+    act(() => flush('live', 5));
+    pane.unmount();
+    if (later) flush('live reply', 9);
+    await settle(() => read.resolve(page));
+
+    const { result } = renderHook(() => useChatData('c'), { wrapper });
+    expect(texts(result.current.fetchedMessages)).toEqual([
+      ['m', ''],
+      ['prompt', ''],
+      ['reply', text],
+    ]);
+    expect(result.current.threadRead.status).toBe('answered');
+    expect(getMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a prompt and an upload sent just before leaving, before and after the answer', async () => {
+    const { pane, read } = await openAndSend();
+    act(() => addAttachmentInCache(client, 'c', 'm', { id: 'file' } as MessageAttachment));
+    pane.unmount();
+    await settle(() => {});
+
+    const { result } = renderHook(() => useChatData('c'), { wrapper });
+    const expectTurn = () => {
+      const { fetchedMessages } = result.current;
+      expect(fetchedMessages.map(({ id }) => id)).toEqual(['m', 'prompt', 'reply']);
+      expect(fetchedMessages[0].attachments.map(({ id }) => id)).toEqual(['file']);
+    };
+    expectTurn();
+    await settle(() => read.resolve(page));
+    expect(result.current.threadRead.status).toBe('answered');
+    expectTurn();
+  });
+
+  it('takes the row of the server when it is ahead of the stream', async () => {
+    const { pane, read } = await openAndSend();
+    act(() => flush('live', 5));
+    await settle(() =>
+      read.resolve({
+        ...page,
+        items: [
+          makeMessage('reply', { content_text: 'live and more', last_seq: 8 }),
+          page.items[0],
+        ],
+      }),
+    );
+    expect(texts(pane.result.current.fetchedMessages)).toContainEqual(['reply', 'live and more']);
+  });
+
+  it('stays failed through later output when the read fails', async () => {
+    const { pane, read } = await openAndSend();
+    await settle(() => read.reject(timedOut()));
+    expect(pane.result.current.threadRead.status).toBe('outdated');
+
+    await settle(() => flush('live', 5));
+    expect(texts(pane.result.current.fetchedMessages)).toContainEqual(['reply', 'live']);
+    expect(pane.result.current.threadRead.status).toBe('outdated');
+  });
+
+  it('stays due for a refetch through later output', async () => {
+    const { pane } = await openAndSend();
+    pane.unmount();
+    flush('live', 5);
+    expect(client.getQueryState(queryKeys.messages('c'))?.isInvalidated).toBe(true);
+  });
+});

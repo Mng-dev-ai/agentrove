@@ -6,7 +6,8 @@ import { TitleBar } from '@/components/layout/TitleBar/TitleBar';
 import { NewThreadModal } from '@/components/layout/NewThreadModal/NewThreadModal';
 import { Link } from '@/components/ui/primitives/Link/Link';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
+import { restartActiveQueries } from '@/hooks/queries/restartQueries';
+import { useServerReachability } from '@/hooks/queries/useAuthQueries';
 import { LayoutContext, type LayoutContextValue } from './layoutState';
 import { useUIStore } from '@/store/uiStore';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
@@ -41,10 +42,9 @@ function MobileSidebarOverlay() {
 
 function ServerUnreachableBanner() {
   const queryClient = useQueryClient();
-  // Disabled observer: reads the auth query AppContent owns without triggering fetches.
-  const { dataUpdatedAt, errorUpdatedAt, isFetching } = useCurrentUserQuery({ enabled: false });
+  const { isUnreachable, isFetching } = useServerReachability();
 
-  if (errorUpdatedAt <= dataUpdatedAt) return null;
+  if (!isUnreachable) return null;
 
   return (
     <div className={styles['offline-banner']} role="status">
@@ -53,7 +53,7 @@ function ServerUnreachableBanner() {
         variant="outline"
         size="sm"
         isLoading={isFetching}
-        onClick={() => void queryClient.refetchQueries({ type: 'active' })}
+        onClick={() => void restartActiveQueries(queryClient)}
       >
         Retry
       </Button>

@@ -66,6 +66,8 @@ interface UseChatStreamingResult {
   setWasAborted: Dispatch<SetStateAction<boolean>>;
   currentMessageId: string | null;
   streamState: StreamState;
+  checkFailed: boolean;
+  retryCheck: () => void;
 }
 
 // Per-chat streaming pipeline: useStreamCallbacks, useStreamReconnect, useMessageActions, useInputState.
@@ -229,7 +231,7 @@ export function useChatStreaming({
     isStreaming,
   });
 
-  useStreamReconnect({
+  const { checkFailed, retryCheck } = useStreamReconnect({
     chatId,
     fetchedMessages,
     hasFetchedMessages,
@@ -368,5 +370,7 @@ export function useChatStreaming({
     setWasAborted,
     currentMessageId,
     streamState,
+    checkFailed,
+    retryCheck,
   };
 }
