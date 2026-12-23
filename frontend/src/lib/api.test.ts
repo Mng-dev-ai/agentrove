@@ -403,6 +403,31 @@ describe('refresh racing another tab', () => {
   });
 });
 
+describe('refresh racing an account switch in another tab', () => {
+  it("keeps the other account's pair when its storage events have not arrived", async () => {
+    await signIn('access', 'refresh-tok');
+    let resolveRefresh: ((response: Response) => void) | undefined;
+    fetchMock.mockImplementation((url, init) => {
+      if (isRefresh(url)) return new Promise<Response>((resolve) => (resolveRefresh = resolve));
+      return Promise.resolve(
+        bearerOf(init) === 'Bearer access' ? json({ detail: 'expired' }, 401) : json({ ok: true }),
+      );
+    });
+    const pending = apiClient.get('/thing');
+    await vi.waitFor(() => expect(resolveRefresh).toBeDefined());
+    const otherAccess = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+    localStorage.setItem('auth_token', otherAccess);
+    localStorage.setItem('refresh_token', 'other-refresh');
+
+    resolveRefresh!(tokens('late-access', 'late-refresh'));
+    await pending;
+
+    expect(localStorage.getItem('auth_token')).toBe(otherAccess);
+    expect(localStorage.getItem('refresh_token')).toBe('other-refresh');
+    expect(authStorage.getToken()).toBe(otherAccess);
+  });
+});
+
 describe('getValidToken', () => {
   it('reuses a cached access token that is not near expiry, without refreshing', async () => {
     const token = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);

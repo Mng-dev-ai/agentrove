@@ -241,6 +241,7 @@ async function rotateLocalSession(
     clearTimeout(timeout);
   }
 
+  authStorage.reload();
   const currentRefreshToken = authStorage.getRefreshToken();
   if (currentRefreshToken !== refreshToken) {
     if (!currentRefreshToken) {
