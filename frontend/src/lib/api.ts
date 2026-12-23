@@ -1,7 +1,7 @@
 import { authStorage } from '@/utils/storage';
 import { invalidateSessionAndRedirect } from '@/utils/authSession';
 import { channelMachineId, chatMachineId, sandboxMachineId } from '@/store/machineOrigin';
-import { jwtExpiryMs } from '@/utils/jwt';
+import { jwtExpiryMs, jwtSubject } from '@/utils/jwt';
 import { HEADER_TIMEOUT, NetworkError, isTransientStatus } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import {
@@ -144,6 +144,12 @@ function shouldInvalidateSession(error: unknown): boolean {
 function accessTokenExpiresSoon(token: string): boolean {
   const expiresAt = jwtExpiryMs(token);
   return expiresAt === null || expiresAt - Date.now() < ACCESS_TOKEN_EXPIRY_BUFFER_MS;
+}
+
+function belongToDifferentAccounts(sentToken: string | null, token: string | null): boolean {
+  const sentAccountId = sentToken && jwtSubject(sentToken);
+  const accountId = token && jwtSubject(token);
+  return !!sentAccountId && !!accountId && sentAccountId !== accountId;
 }
 
 const stringField = (value: unknown, key: string): string | undefined => {
@@ -334,6 +340,9 @@ class APIClient {
     }
     try {
       await this.refreshTokenIfNeeded(sentToken);
+      if (belongToDifferentAccounts(sentToken, this.auth.getToken())) {
+        throw new RefreshTokenError(0);
+      }
       return true;
     } catch (error) {
       if (!shouldInvalidateSession(error)) throw error;

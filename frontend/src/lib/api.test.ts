@@ -5,6 +5,7 @@ const { onSessionExpired } = vi.hoisted(() => ({ onSessionExpired: vi.fn() }));
 
 vi.mock('@/utils/authSession', () => ({ invalidateSessionAndRedirect: onSessionExpired }));
 
+import { authService } from '@/services/authService';
 import { sandboxService } from '@/services/sandboxService';
 import { apiClient, getMachineClient } from './api';
 import { withAuth } from '@/services/base/BaseService';
@@ -403,28 +404,98 @@ describe('refresh racing another tab', () => {
   });
 });
 
-describe('refresh racing an account switch in another tab', () => {
-  it("keeps the other account's pair when its storage events have not arrived", async () => {
-    await signIn('access', 'refresh-tok');
-    let resolveRefresh: ((response: Response) => void) | undefined;
+describe('a 401 answered after another sign-in', () => {
+  const jwtFor = (sub: string, id = '') =>
+    `h.${btoa(JSON.stringify({ sub, id, exp: Math.floor(Date.now() / 1000) + 3600 }))}.s`;
+  const accountA = jwtFor('user-A');
+  const accountB = jwtFor('user-B');
+  const answers: { refresh?: (response: Response) => void; mutation?: () => void } = {};
+
+  const sentMutations = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/chat/chats/all'))
+      .map(([, init]) => bearerOf(init));
+
+  const storeFromOtherTab = (access: string, refresh: string) => {
+    localStorage.setItem('auth_token', access);
+    localStorage.setItem('refresh_token', refresh);
+  };
+
+  const startRefresh = async () => {
+    await signIn(accountA, 'refresh-A');
     fetchMock.mockImplementation((url, init) => {
-      if (isRefresh(url)) return new Promise<Response>((resolve) => (resolveRefresh = resolve));
+      if (isRefresh(url)) return new Promise((resolve) => (answers.refresh = resolve));
       return Promise.resolve(
-        bearerOf(init) === 'Bearer access' ? json({ detail: 'expired' }, 401) : json({ ok: true }),
+        bearerOf(init) === `Bearer ${accountA}` ? json({ detail: 'expired' }, 401) : json({}),
       );
     });
-    const pending = apiClient.get('/thing');
-    await vi.waitFor(() => expect(resolveRefresh).toBeDefined());
-    const otherAccess = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
-    localStorage.setItem('auth_token', otherAccess);
-    localStorage.setItem('refresh_token', 'other-refresh');
+    return apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+  };
 
-    resolveRefresh!(tokens('late-access', 'late-refresh'));
-    await pending;
+  const expectAccountBUntouched = () => {
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('auth_token')).toBe(accountB);
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-B');
+    expect(authStorage.getToken()).toBe(accountB);
+  };
 
-    expect(localStorage.getItem('auth_token')).toBe(otherAccess);
-    expect(localStorage.getItem('refresh_token')).toBe('other-refresh');
-    expect(authStorage.getToken()).toBe(otherAccess);
+  beforeEach(() => {
+    answers.refresh = undefined;
+    answers.mutation = undefined;
+  });
+
+  it.each([
+    { seen: 'nothing', events: [] },
+    { seen: 'only the sign-out', events: ['auth_token', 'refresh_token'] },
+  ])('does not retry as the new account when the tab has seen $seen', async ({ events }) => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    for (const key of events) {
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }));
+    }
+    storeFromOtherTab(accountB, 'refresh-B');
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it('does not retry a request sent before a sign-out and sign-in in this tab', async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockImplementation((url) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
+      if (sentMutations().length > 1) return Promise.resolve(json({}));
+      return new Promise((resolve) => {
+        answers.mutation = () => resolve(json({ detail: 'expired' }, 401));
+      });
+    });
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    await authService.logout(() => {});
+    await authService.login({ username: 'b@example.com', password: 'password' });
+
+    answers.mutation!();
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it('retries once with the token another tab rotated for the same account', async () => {
+    const rotated = jwtFor('user-A', 'rotated');
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    storeFromOtherTab(rotated, 'rotated-refresh-A');
+
+    answers.refresh!(json({ detail: 'invalid' }, 401));
+
+    expect(await started).toEqual({});
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`, `Bearer ${rotated}`]);
+    expect(localStorage.getItem('refresh_token')).toBe('rotated-refresh-A');
   });
 });
 
