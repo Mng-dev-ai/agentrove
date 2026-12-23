@@ -22,7 +22,11 @@ from sqlalchemy import event as sa_event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
-from app.constants import REDIS_KEY_CHAT_QUEUE, REDIS_KEY_USER_STREAMS_LIVE
+from app.constants import (
+    REDIS_KEY_CHAT_QUEUE,
+    REDIS_KEY_CHAT_QUEUE_SEND_NOW,
+    REDIS_KEY_USER_STREAMS_LIVE,
+)
 from app.db.session import SessionLocal, engine
 from app.models.db_models.channel import Channel
 from app.models.db_models.chat import Chat, Message, MessageEvent
@@ -1767,7 +1771,7 @@ async def test_idle_queue_does_not_start_a_turn_in_a_deleted_chat(
         await ChatStreamRuntime.process_queue_idle(str(chat.id), SessionLocal)
 
     assert await user_prompts(db_session, chat.id) == []
-    assert await queued_contents(endpoint_cache, chat.id) == ["Queued after delete"]
+    assert await queued_contents(endpoint_cache, chat.id) == []
 
 
 async def test_post_turn_handoff_does_not_start_a_turn_in_a_deleted_chat(
@@ -1827,7 +1831,52 @@ async def test_post_turn_handoff_does_not_start_a_turn_in_a_deleted_chat(
 
     assert ChatStreamRuntime.has_active_chat(str(chat.id)) is False
     assert await user_prompts(db_session, chat.id) == ["First prompt"]
-    assert await queued_contents(endpoint_cache, chat.id) == ["Queued after delete"]
+    assert await queued_contents(endpoint_cache, chat.id) == []
+
+
+async def test_refused_steering_does_not_restore_the_queue_of_a_deleted_chat(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    acp_factory: FakeAcpSessionFactory,
+    endpoint_cache: EndpointCache,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, session_id="deleted-2")
+    acp_session = FakeAcpSession(
+        [[BLOCK_FOREVER]], session_id="deleted-2", steer_outcome="promptRequired"
+    )
+    acp_factory.queue(acp_session)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    await wait_for_steerable_runtime(chat.id)
+    chat.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    queue = QueueService(endpoint_cache.store)
+    queued = await queue.add_message(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Steer", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+    )
+    await queue.mark_send_now(str(chat.id), str(queued.id), frozenset())
+
+    assert await ChatStreamRuntime.steer_send_now(str(chat.id)) is False
+
+    assert len(acp_session.steer_calls) == 1
+    assert await queued_contents(endpoint_cache, chat.id) == []
+    send_now_key = REDIS_KEY_CHAT_QUEUE_SEND_NOW.format(chat_id=chat.id)
+    assert await endpoint_cache.store.get(send_now_key) is None
 
 
 async def test_active_streams_and_status_reflect_running_turn_for_owner_only(

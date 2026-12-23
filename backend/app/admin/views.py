@@ -19,6 +19,7 @@ from app.models.db_models.enums import (
 from markupsafe import Markup
 from app.core.security import get_password_hash
 from app.db.session import SessionLocal
+from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
 from app.services.device_revocation import DeviceRevocationService
 from app.services.queue import ChannelQueueService
@@ -117,6 +118,8 @@ class UserAdmin(ModelView, model=User):
                 await db.scalars(select(Channel.id).where(Channel.user_id == user_id))
             )
         await super().delete_model(request, pk)
+        for channel_id in channel_ids:
+            await channel_engine.discard(channel_id)
         await ChatService.release_deleted_chats(chat_ids)
         await ChannelQueueService.clear_queues([str(id_) for id_ in channel_ids])
 

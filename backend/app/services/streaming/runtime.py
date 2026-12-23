@@ -446,6 +446,9 @@ class ChatStreamRuntime:
                     if not injected:
                         await queue.requeue_message(chat_id, queued)
                         await queue.mark_send_now(chat_id, queued["id"], frozenset())
+                        await cls._clear_queue_if_deleted(
+                            queue, chat_id, runtime.session_factory
+                        )
 
     @classmethod
     async def steer_app_notice(
@@ -770,7 +773,9 @@ class ChatStreamRuntime:
             )
         except Exception as exc:
             logger.error("Failed to process queued message: %s", exc)
-            await self._requeue_message_quietly(self.chat_id, next_msg)
+            await self._requeue_message_quietly(
+                self.chat_id, next_msg, self.session_factory
+            )
             return False
 
         logger.info(
@@ -846,11 +851,7 @@ class ChatStreamRuntime:
                 f"Queued message has unknown model {queued_msg['model_id']}"
             )
         # The chat is held in memory since its turn started; it may be deleted now.
-        async with session_factory() as db:
-            live = await db.scalar(
-                select(Chat.id).where(Chat.id == chat.id, Chat.deleted_at.is_(None))
-            )
-        if live is None:
+        if not await cls._chat_is_live(chat.id, session_factory):
             raise AgentException("Chat deleted")
         user_settings = await UserService(
             session_factory=session_factory
@@ -894,13 +895,35 @@ class ChatStreamRuntime:
             cls.start_background_chat(request)
 
     @staticmethod
+    async def _chat_is_live(chat_id: UUID, session_factory: SessionFactoryType) -> bool:
+        async with session_factory() as db:
+            live = await db.scalar(
+                select(Chat.id).where(Chat.id == chat_id, Chat.deleted_at.is_(None))
+            )
+        return live is not None
+
+    @classmethod
+    async def _clear_queue_if_deleted(
+        cls, queue: QueueService, chat_id: str, session_factory: SessionFactoryType
+    ) -> None:
+        # Call after a requeue, not before: a delete that commits after this check
+        # clears the queue itself.
+        if not await cls._chat_is_live(UUID(chat_id), session_factory):
+            await queue.clear_queue(chat_id)
+
+    @classmethod
     async def _requeue_message_quietly(
-        chat_id: str, queued_msg: dict[str, Any]
+        cls,
+        chat_id: str,
+        queued_msg: dict[str, Any],
+        session_factory: SessionFactoryType,
     ) -> None:
         try:
             async with cache_connection() as cache:
-                await QueueService(cache).requeue_message(chat_id, queued_msg)
+                queue = QueueService(cache)
+                await queue.requeue_message(chat_id, queued_msg)
                 logger.info("Re-queued message %s after failed start", queued_msg["id"])
+                await cls._clear_queue_if_deleted(queue, chat_id, session_factory)
         except Exception as exc:
             logger.error("Failed to re-queue message: %s", exc)
 
@@ -1332,7 +1355,7 @@ class ChatStreamRuntime:
                 return True
 
             except Exception:
-                await cls._requeue_message_quietly(chat_id, queued_msg)
+                await cls._requeue_message_quietly(chat_id, queued_msg, session_factory)
                 raise
 
     @classmethod

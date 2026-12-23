@@ -465,6 +465,7 @@ class ChannelEngine(BaseDbService[Channel]):
         device_ids: frozenset[UUID],
     ) -> ChannelMessage:
         channel_id = str(channel.id)
+        state = self.state(channel)
         item = await queue.delete_message(channel_id, str(message_id))
         if item is None:
             raise ChannelException("Queued message not found", status_code=404)
@@ -478,7 +479,8 @@ class ChannelEngine(BaseDbService[Channel]):
                 report_to_parent=False,
             )
         except Exception:
-            await queue.requeue_message(channel_id, item)
+            if not state.deleted:
+                await queue.requeue_message(channel_id, item)
             raise
         await self.publisher.publish(channel, "channel_queue_sent", {"id": item["id"]})
         return message
@@ -891,13 +893,31 @@ class ChannelEngine(BaseDbService[Channel]):
     async def teardown(self, state: ChannelState, *, parent_deleted: bool) -> None:
         state.deleted = True
         await self.stop_state(state, None if parent_deleted else "deleted")
+        await self.cancel_turn_tasks(state)
+        for member in state.channel.members:
+            await session_registry.terminate(str(member.chat_id))
+
+    @staticmethod
+    async def cancel_turn_tasks(state: ChannelState) -> None:
         tasks = [turn.task for turn in state.turns.values() if turn.task is not None]
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        for member in state.channel.members:
-            await session_registry.terminate(str(member.chat_id))
+
+    async def discard(self, channel_id: UUID) -> None:
+        # The channel's rows are already gone, so unlike teardown this writes none.
+        state = self.states.pop(channel_id, None)
+        if state is None:
+            return
+        state.deleted = True
+        # Waits for a queue drain in flight, which may still requeue its item.
+        async with state.lock:
+            # Only cancels the timer: a deleted state starts no new one.
+            self.schedule(state)
+            for turn in state.turns.values():
+                turn.status = TurnStatus.FINISHED
+        await self.cancel_turn_tasks(state)
 
     async def stop(self, channel: Channel, *, by_parent: bool) -> None:
         state = self.state(channel)
