@@ -42,6 +42,7 @@ export const useLoginMutation = createMutation<AuthResponse, Error, LoginData>(
   async (queryClient) => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    useChannelStore.setState({ activity: {}, completedChannelIds: new Set() });
   },
 );
 
@@ -126,7 +127,7 @@ function clearLocalState(queryClient: QueryClient): void {
   clearAllStreamState();
   usePermissionStore.setState({ pendingRequests: new Map() });
   useElicitationStore.setState({ pendingRequests: new Map() });
-  useChannelStore.setState({ completedChannelIds: new Set() });
+  useChannelStore.setState({ activity: {}, completedChannelIds: new Set() });
   useNewThreadStore.getState().close();
   useNewThreadStore.getState().clearDraft();
   const { attachedFilesByChat, setAttachedFilesForChat } = useChatStore.getState();

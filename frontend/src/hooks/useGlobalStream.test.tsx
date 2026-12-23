@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
 import { ServiceError } from '@/types/errors.types';
+import { authStorage } from '@/utils/storage';
 import { useGlobalStream } from './useGlobalStream';
 
 const { checkChatStatus } = vi.hoisted(() => ({ checkChatStatus: vi.fn() }));
@@ -23,6 +24,7 @@ const completed = () => useStreamStore.getState().completedChatIds;
 beforeEach(() => {
   vi.useFakeTimers();
   checkChatStatus.mockReset();
+  void authStorage.setTokens('access', 'refresh');
   useStreamStore.setState({
     activeStreams: new Map(),
     streamIdByChatMessage: new Map(),

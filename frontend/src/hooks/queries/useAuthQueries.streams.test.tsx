@@ -6,18 +6,24 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
+import { useLoginMutation, useLogoutMutation } from '@/hooks/queries/useAuthQueries';
+import { useGlobalStream } from '@/hooks/useGlobalStream';
 import { useStreamCallbacks } from '@/hooks/useStreamCallbacks';
 import { apiClient } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
+import { syncChatStatus } from '@/services/chatStatusSync';
 import { streamService } from '@/services/streamService';
 import { useChannelStore } from '@/store/channelStore';
 import { useElicitationStore } from '@/store/elicitationStore';
 import { usePermissionStore } from '@/store/permissionStore';
 import { useStreamStore } from '@/store/streamStore';
+import type { Channel } from '@/types/channel.types';
+import type { ChatStatusResponse } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
+import { startChatTurn } from '@/utils/chatTurn';
 import { authStorage } from '@/utils/storage';
 
 const { FakeEventSource } = vi.hoisted(() => {
@@ -69,6 +75,7 @@ function wrapper({ children }: { children: ReactNode }) {
 function renderSession() {
   return renderHook(
     () => ({
+      login: useLoginMutation(),
       logout: useLogoutMutation(),
       callbacks: useStreamCallbacks({
         messages: [],
@@ -238,4 +245,113 @@ it('does not register a turn whose start is answered after sign-out', async () =
 
   expect(useStreamStore.getState().activeStreamMetadata).toEqual([]);
   expect(FakeEventSource.instances).toEqual([]);
+});
+
+it('replays past the checkpoint after signing in again what the ended session had seen', async () => {
+  const onEnvelope = vi.fn();
+  const deliver = (feed: EventTarget, seqs: number[]) =>
+    seqs.forEach((seq) =>
+      feed.dispatchEvent(
+        new MessageEvent('stream', {
+          data: JSON.stringify({
+            ...complete,
+            seq,
+            kind: 'assistant_text',
+            payload: { text: `${seq}` },
+          }),
+        }),
+      ),
+    );
+  const session = renderSession();
+  await streamService.replayStream({ chatId: 'c1', messageId: 'a1', onEnvelope });
+  await settle();
+  deliver(FakeEventSource.instances[0], [1, 2, 3, 4, 5]);
+  await act(() => session.current.logout.mutateAsync());
+  await authStorage.setTokens('access', 'refresh');
+  onEnvelope.mockClear();
+
+  await streamService.replayStream({ chatId: 'c1', messageId: 'a1', afterSeq: 3, onEnvelope });
+  await settle();
+  deliver(FakeEventSource.instances[1], [4, 5, 6]);
+
+  expect(onEnvelope.mock.calls.map(([envelope]) => envelope.seq)).toEqual([4, 5, 6]);
+});
+
+it('gives no Done badge for a channel that was busy before the next sign-in', async () => {
+  const activity = (version: number, memberIds: string[]) => ({
+    epoch: 'e1',
+    version,
+    member_ids: memberIds,
+    waiting_member_ids: [],
+    retrying_member_ids: [],
+  });
+  const session = renderSession();
+  useChannelStore.getState().syncActivity('ch1', activity(1, ['m1']));
+
+  await act(() => session.current.logout.mutateAsync());
+  expect(useChannelStore.getState().activity).toEqual({});
+  useChannelStore.getState().syncActivity('ch1', activity(2, ['m1']));
+  vi.mocked(fetch).mockImplementation(async (url) =>
+    String(url).endsWith('/login')
+      ? Response.json({ access_token: 'access', refresh_token: 'refresh' })
+      : Response.json([
+          { id: 'ch1', members: [], activity: activity(3, []) } as unknown as Channel,
+        ]),
+  );
+  await act(() => session.current.login.mutateAsync({ username: 'ada', password: 'password' }));
+  await channelService.listChannels(LOCAL_MACHINE_ID);
+
+  expect(useChannelStore.getState().activity.ch1.version).toBe(3);
+  expect(useChannelStore.getState().completedChannelIds.size).toBe(0);
+});
+
+it('does not track a background turn whose start is answered after sign-out', async () => {
+  let answer: (started: { messageId: string }) => void = () => {};
+  vi.spyOn(chatService, 'startCompletion').mockReturnValue(
+    new Promise((resolve) => (answer = resolve)),
+  );
+  vi.spyOn(chatService, 'checkChatStatus').mockResolvedValue({ has_active_task: false });
+  const start = startChatTurn({
+    chat_id: 'side1',
+    prompt: 'Hi',
+    model_id: 'm1',
+    permission_mode: 'default',
+    thinking_mode: 'default',
+    selected_persona_name: '',
+  });
+  const session = renderSession();
+  renderHook(() => useGlobalStream());
+
+  await act(() => session.current.logout.mutateAsync());
+  answer({ messageId: 'a1' });
+  await start;
+  expect(useStreamStore.getState().activeStreamMetadata).toEqual([]);
+  await settle();
+
+  expect(useStreamStore.getState().completedChatIds.size).toBe(0);
+});
+
+it('returns a status answered after sign-out without restoring its prompts', async () => {
+  const status: ChatStatusResponse = {
+    has_active_task: true,
+    pending_permissions: [
+      { request_id: 'p1', tool_name: 'Bash', tool_input: {}, options: [], seq: 1 },
+    ],
+    pending_elicitations: [
+      { request_id: 'e1', message: 'Which?', tool_call_id: null, requested_schema: {} },
+    ],
+  };
+  let answer: (status: ChatStatusResponse) => void = () => {};
+  vi.spyOn(chatService, 'checkChatStatus').mockReturnValue(
+    new Promise((resolve) => (answer = resolve)),
+  );
+  const session = renderSession();
+  const synced = syncChatStatus('c1', () => true);
+
+  await act(() => session.current.logout.mutateAsync());
+  answer(status);
+
+  expect(await synced).toBe(status);
+  expect(usePermissionStore.getState().pendingRequests.size).toBe(0);
+  expect(useElicitationStore.getState().pendingRequests.size).toBe(0);
 });

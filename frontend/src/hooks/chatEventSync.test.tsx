@@ -52,6 +52,7 @@ import { CHAT_EVENT_KEYS, makeMessage, readMessagePages, seedMessagePages } from
 import type { Chat, ChatEvent, MessageAttachment } from '@/types/chat.types';
 import { NetworkError } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { authStorage } from '@/utils/storage';
 
 const MACHINE_ID = 'machine-1';
 const OTHER_MACHINE_ID = 'machine-2';
@@ -198,6 +199,7 @@ const trackedStreams = () =>
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  void authStorage.setTokens('access', 'refresh');
   queryClient = new QueryClient();
   chatId = `chat-${++chatCount}`;
   useUIStore.setState({

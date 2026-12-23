@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { usePermissionStore } from './permissionStore';
 import { syncChatStatus } from '@/services/chatStatusSync';
 import { addResolvedPermission } from '@/utils/permissionStorage';
+import { authStorage } from '@/utils/storage';
 import type { PermissionRequest } from '@/types/chat.types';
 
 const { checkChatStatus } = vi.hoisted(() => ({ checkChatStatus: vi.fn() }));
@@ -23,6 +24,7 @@ const idsOf = (chatId: string) => queueOf(chatId)?.map((r) => r.request_id);
 beforeEach(() => {
   usePermissionStore.setState({ pendingRequests: new Map() });
   localStorage.clear();
+  void authStorage.setTokens('access', 'refresh');
 });
 
 describe('enqueuePermissionRequest', () => {

@@ -9,6 +9,7 @@ import { useLogoutMutation } from '@/hooks/queries/useAuthQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { apiClient } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { useChannelStore } from '@/store/channelStore';
 import { useUIStore } from '@/store/uiStore';
 import type { Channel, ChannelEnvelope } from '@/types/channel.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
@@ -124,6 +125,15 @@ it('shows no notification for a channel reply while the stored tokens are being 
     },
   );
   await act(() => vi.advanceTimersByTimeAsync(0));
+  const deliver = (envelope: ChannelEnvelope) =>
+    feeds[0].dispatchEvent(new MessageEvent('stream', { data: JSON.stringify(envelope) }));
+  const activity = { epoch: 'e1', waiting_member_ids: [], retrying_member_ids: [] };
+  deliver({
+    channelId: 'ch1',
+    kind: 'channel_member_activity',
+    payload: { ...activity, version: 1, member_ids: ['m1'] },
+  });
+  expect(useChannelStore.getState().activity.ch1.member_ids).toEqual(['m1']);
   let finishSave = () => {};
   save.mockClear();
   save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
@@ -131,23 +141,21 @@ it('shows no notification for a channel reply while the stored tokens are being 
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(save).toHaveBeenCalled();
 
-  const reply: ChannelEnvelope = {
+  deliver({
     channelId: 'ch1',
     kind: 'channel_member_activity',
     payload: {
-      epoch: 'e1',
-      version: 1,
+      ...activity,
+      version: 2,
       member_ids: [],
-      waiting_member_ids: [],
-      retrying_member_ids: [],
       completed: { title: '#Review', body: 'The secret reply.' },
     },
-  };
-  feeds[0].dispatchEvent(new MessageEvent('stream', { data: JSON.stringify(reply) }));
+  });
   await act(() => vi.advanceTimersByTimeAsync(3_000));
 
   expect(onSuccess).not.toHaveBeenCalled();
   expect(sendNotification.mock.calls).toEqual([]);
+  expect(useChannelStore.getState().completedChannelIds.size).toBe(0);
   finishSave();
   await act(() => loggedOut);
 });

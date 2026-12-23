@@ -10,7 +10,7 @@ import type { ChannelEnvelope, ChannelMember } from '@/types/channel.types';
 import type { MessageAttachment } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { StreamEnvelope } from '@/types/stream.types';
-import { chatStorage } from '@/utils/storage';
+import { authStorage, chatStorage } from '@/utils/storage';
 
 interface Handlers {
   onOpen: (open: { afterGap: boolean }) => void;
@@ -183,6 +183,7 @@ describe('streamService end of an older turn', () => {
   });
 
   beforeEach(() => {
+    void authStorage.setTokens('access', 'refresh');
     useStreamStore.setState({
       activeStreams: new Map(),
       activeStreamMetadata: [],

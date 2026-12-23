@@ -20,6 +20,7 @@ import { useStreamReconnect } from './useStreamReconnect';
 import { assignChatsToMachine } from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
 import { useElicitationStore } from '@/store/elicitationStore';
+import { authStorage } from '@/utils/storage';
 
 const elicitation = (id: string): ElicitationRequest => ({
   request_id: id,
@@ -55,6 +56,7 @@ async function enterChat() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  void authStorage.setTokens('access', 'refresh');
   useElicitationStore.setState({ pendingRequests: new Map([['c1', [elicitation('stale')]]]) });
   checkChatStatus.mockResolvedValue({ has_active_task: false, pending_elicitations: [] });
 });
