@@ -11,14 +11,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import select, update
+from sqlalchemy import event as sa_event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.endpoints import chat as chat_endpoint
 from app.catalog import MODELS
 from app.constants import REDIS_KEY_CHANNEL_QUEUE
 from app.core.security import create_mcp_access_token
-from app.db.session import SessionLocal, begin_immediate
+from app.db.session import SessionLocal, begin_immediate, engine
 from app.models.db_models.channel import (
     Channel,
     ChannelDelivery,
@@ -2060,6 +2060,41 @@ async def test_send_now_overtaken_by_an_account_delete_does_not_requeue(
     key = REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id)
     assert await endpoint_cache.store.get(key) is None
     assert channel_state.timer is None
+
+
+def fail_channel_delete(
+    _conn: Any, _cursor: Any, statement: str, *_args: object
+) -> None:
+    if statement.startswith("DELETE FROM channels"):
+        raise RuntimeError("delete failed")
+
+
+async def test_send_now_after_a_failed_channel_delete_keeps_the_prompt(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    endpoint_cache: EndpointCache,
+) -> None:
+    base = f"/api/v1/channels/{channel_state.channel.id}"
+    queue = ChannelQueueService(endpoint_cache.store)
+    queued = await queue.add_message(
+        str(channel_state.channel.id),
+        QueuedMessageEdit(content="queued", device_ids=frozenset()),
+    )
+    sa_event.listen(engine.sync_engine, "before_cursor_execute", fail_channel_delete)
+    try:
+        with pytest.raises(RuntimeError, match="delete failed"):
+            await client.delete(base, headers=owner[0])
+    finally:
+        sa_event.remove(
+            engine.sync_engine, "before_cursor_execute", fail_channel_delete
+        )
+
+    response = await client.post(f"{base}/queue/{queued.id}/send-now", headers=owner[0])
+
+    assert response.status_code == 404, response.text
+    kept = await client.get(f"{base}/queue", headers=owner[0])
+    assert [item["content"] for item in kept.json()] == ["queued"]
 
 
 async def test_account_delete_ends_an_active_member_turn_without_retries(

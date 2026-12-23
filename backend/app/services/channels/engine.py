@@ -479,7 +479,8 @@ class ChannelEngine(BaseDbService[Channel]):
                 report_to_parent=False,
             )
         except Exception:
-            if not state.deleted:
+            # A failed delete leaves the state registered, though marked deleted.
+            if self.states.get(channel.id) is state:
                 await queue.requeue_message(channel_id, item)
             raise
         await self.publisher.publish(channel, "channel_queue_sent", {"id": item["id"]})
