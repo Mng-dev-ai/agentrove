@@ -248,10 +248,12 @@ describe('ChatPage opening an archived chat', () => {
   });
 
   it('stays on an archived chat opened directly', () => {
+    markChatViewed.mockClear();
     chatData.currentChat = archivedChat;
     renderChat(null);
 
     expect(screen.queryByText('root')).toBeNull();
+    expect(markChatViewed).toHaveBeenCalled();
   });
 
   it('stays on a restored chat archived after its first answer', () => {
