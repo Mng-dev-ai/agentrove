@@ -1,10 +1,19 @@
 import { QueryClient, defaultShouldDehydrateQuery } from '@tanstack/react-query';
 import type { Query } from '@tanstack/react-query';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
-import type { PersistQueryClientOptions } from '@tanstack/react-query-persist-client';
+import type {
+  PersistedClient,
+  Persister,
+  PersistQueryClientOptions,
+} from '@tanstack/react-query-persist-client';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { isHeaderTimeout } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { authStorage } from '@/utils/storage';
+
+interface AccountPersistedClient extends PersistedClient {
+  accountId: string | null;
+}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,12 +39,48 @@ function shouldPersistQuery(query: Query): boolean {
   return key[2] === 'chats' && key[3] === 'page';
 }
 
+const storagePersister = createSyncStoragePersister({
+  storage: {
+    getItem: (key) => window.localStorage.getItem(key),
+    removeItem: (key) => window.localStorage.removeItem(key),
+    // Checked at the throttled write: another tab may have signed out or switched accounts since.
+    setItem: (key, value) => {
+      authStorage.reload();
+      if (!authStorage.getToken() || authStorage.hasAccountChanged()) return;
+      window.localStorage.setItem(key, value);
+    },
+  },
+  key: 'agentrove-query-cache',
+});
+
+const accountPersister: Persister = {
+  persistClient: (client) => {
+    const stamped: AccountPersistedClient = {
+      ...client,
+      accountId: authStorage.getPageAccountId(),
+    };
+    return storagePersister.persistClient(stamped);
+  },
+  restoreClient: async () => {
+    const [stored] = await Promise.all([
+      storagePersister.restoreClient() as AccountPersistedClient | undefined,
+      authStorage.hydrate(),
+    ]);
+    const accountId = authStorage.getPageAccountId();
+    if (!stored || (accountId && stored.accountId === accountId)) return stored;
+    await storagePersister.removeClient();
+    return undefined;
+  },
+  removeClient: storagePersister.removeClient,
+};
+
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
-  persister: createSyncStoragePersister({
-    storage: window.localStorage,
-    key: 'agentrove-query-cache',
-  }),
-  dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+  persister: accountPersister,
+  dehydrateOptions: {
+    shouldDehydrateQuery: shouldPersistQuery,
+    // An action paused offline carries its variables, which can be a password.
+    shouldDehydrateMutation: () => false,
+  },
   // Bump on response-shape or key changes. v2 purges v1 that briefly cached settings (secrets).
   buster: 'v4',
 };

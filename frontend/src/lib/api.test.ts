@@ -5,11 +5,14 @@ const { onSessionExpired } = vi.hoisted(() => ({ onSessionExpired: vi.fn() }));
 
 vi.mock('@/utils/authSession', () => ({ invalidateSessionAndRedirect: onSessionExpired }));
 
+import { authService } from '@/services/authService';
 import { sandboxService } from '@/services/sandboxService';
 import { apiClient, getMachineClient } from './api';
 import { withAuth } from '@/services/base/BaseService';
 import { NetworkError } from '@/types/errors.types';
-import { MachineUnavailableError } from '@/services/machineSession';
+import { MachineUnavailableError, storeMachineAccess } from '@/services/machineSession';
+import { machineVault } from '@/services/machineVault';
+import { useMachineStore } from '@/store/machineStore';
 import { authStorage } from '@/utils/storage';
 
 const json = (body: unknown, status = 200) =>
@@ -400,6 +403,669 @@ describe('refresh racing another tab', () => {
     expect(authStorage.getToken()).toBe(otherAccess);
     expect(authStorage.getRefreshToken()).toBe('other-refresh');
     expect(bearerOf(fetchMock.mock.lastCall?.[1])).toBe(`Bearer ${otherAccess}`);
+  });
+});
+
+describe('a 401 answered after another sign-in', () => {
+  const jwtFor = (sub: string, id = '') =>
+    `h.${btoa(JSON.stringify({ sub, id, exp: Math.floor(Date.now() / 1000) + 3600 }))}.s`;
+  const accountA = jwtFor('user-A');
+  const accountB = jwtFor('user-B');
+  const answers: { refresh?: (response: Response) => void; mutation?: () => void } = {};
+
+  const sentMutations = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/chat/chats/all'))
+      .map(([, init]) => bearerOf(init));
+
+  const storeFromOtherTab = (access: string, refresh: string) => {
+    localStorage.setItem('auth_token', access);
+    localStorage.setItem('refresh_token', refresh);
+  };
+
+  const startRefresh = async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
+      if (isRefresh(url)) return new Promise((resolve) => (answers.refresh = resolve));
+      return Promise.resolve(
+        bearerOf(init) === `Bearer ${accountA}` ? json({ detail: 'expired' }, 401) : json({}),
+      );
+    });
+    return apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+  };
+
+  const expectAccountBUntouched = () => {
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('auth_token')).toBe(accountB);
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-B');
+    expect(authStorage.getToken()).toBe(accountB);
+  };
+
+  beforeEach(() => {
+    answers.refresh = undefined;
+    answers.mutation = undefined;
+  });
+
+  it.each([
+    { seen: 'nothing', events: [] },
+    { seen: 'only the sign-out', events: ['auth_token', 'refresh_token'] },
+  ])('does not retry as the new account when the tab has seen $seen', async ({ events }) => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    for (const key of events) {
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }));
+    }
+    storeFromOtherTab(accountB, 'refresh-B');
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it('does not retry a request sent before a sign-out and sign-in in this tab', async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockImplementation((url) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
+      if (sentMutations().length > 1) return Promise.resolve(json({}));
+      return new Promise((resolve) => {
+        answers.mutation = () => resolve(json({ detail: 'expired' }, 401));
+      });
+    });
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    await authService.logout(() => {});
+    await authService.login({ username: 'b@example.com', password: 'password' });
+
+    answers.mutation!();
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it('does not retry when the refresh outlives a sign-out and sign-in in this tab', async () => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    await authService.logout(() => {});
+    await authService.login({ username: 'b@example.com', password: 'password' });
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expectAccountBUntouched();
+  });
+
+  it.each([
+    { renewedAs: 'remote-user', resends: true },
+    { renewedAs: 'other-remote-user', resends: false },
+  ])('re-sends a machine request renewed as $renewedAs: $resends', async (row) => {
+    await signIn(accountA, 'refresh-A');
+    await signIn(accountB, 'refresh-B');
+    expect(authStorage.hasAccountChanged()).toBe(true);
+    const paired = jwtFor('remote-user');
+    const renewed = jwtFor(row.renewedAs, 'renewed');
+    const grant = { expires_at: Math.floor(Date.now() / 1000) + 3600 };
+    useMachineStore.setState({
+      machines: [{ id: 'm1', name: 'Remote', url: 'https://remote.test', pairing: null }],
+      connections: { m1: { status: 'online' } },
+    });
+    storeMachineAccess('m1', { ...grant, access_token: paired });
+    vi.spyOn(machineVault, 'refresh').mockResolvedValue({ ...grant, access_token: renewed });
+    fetchMock.mockImplementation((_url, init) =>
+      Promise.resolve(bearerOf(init) === `Bearer ${paired}` ? json(null, 401) : json({})),
+    );
+
+    const result = await getMachineClient('m1')
+      .delete('/chat/chats/all')
+      .catch((error: unknown) => error);
+
+    expect(result).toEqual(row.resends ? {} : expect.objectContaining({ status: 0 }));
+    expect(sentMutations()).toEqual(
+      row.resends ? [`Bearer ${paired}`, `Bearer ${renewed}`] : [`Bearer ${paired}`],
+    );
+  });
+
+  it.each([
+    { stored: 'a newer sign-in of the same account', pair: [jwtFor('user-A', 'newer'), 'newer-A'] },
+    { stored: 'a sign-in of another account', pair: [accountB, 'refresh-B'] },
+    { stored: 'the rejected token', pair: null },
+  ])('ends the session on a rejected retry only when $stored is stored', async ({ pair }) => {
+    for (const send of [
+      () => apiClient.delete('/chat/chats/all'),
+      () => apiClient.getBlob('/chat/chats/all'),
+    ]) {
+      onSessionExpired.mockClear();
+      fetchMock.mockClear();
+      const renewed = jwtFor('user-A', 'renewed');
+      await signIn(accountA, 'refresh-A');
+      fetchMock.mockImplementation(async (url) => {
+        if (isRefresh(url)) return tokens(renewed, 'renewed-A');
+        if (sentMutations().length > 1 && pair) storeFromOtherTab(pair[0], pair[1]);
+        return json({ detail: 'revoked' }, 401);
+      });
+
+      await expect(withAuth(send)).rejects.toThrow();
+
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`, `Bearer ${renewed}`]);
+      expect(onSessionExpired).toHaveBeenCalledTimes(pair ? 0 : 1);
+      expect([localStorage.getItem('auth_token'), localStorage.getItem('refresh_token')]).toEqual(
+        pair ?? [renewed, 'renewed-A'],
+      );
+    }
+  });
+
+  it('keeps a sign-in stored while the body of a second 401 is still arriving', async () => {
+    const renewed = jwtFor('user-A', 'renewed');
+    await signIn(accountA, 'refresh-A');
+    let secondBody: ReadableStreamDefaultController<Uint8Array> | undefined;
+    fetchMock.mockImplementation(async (url) => {
+      if (isRefresh(url)) return tokens(renewed, 'renewed-A');
+      if (sentMutations().length === 1) return json({ detail: 'expired' }, 401);
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => void (secondBody = controller),
+      });
+      return new Response(stream, { status: 401 });
+    });
+    const pending = withAuth(() => apiClient.delete('/chat/chats/all')).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(secondBody).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve));
+
+    storeFromOtherTab(accountB, 'refresh-B');
+    secondBody!.close();
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expectAccountBUntouched();
+  });
+
+  it('reports the 404 of a GET that was pending while the token was renewed', async () => {
+    await signIn(accountA, 'refresh-A');
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const pending = apiClient.get('/thing');
+    await signIn(jwtFor('user-A', 'renewed'), 'renewed-A');
+
+    answer(json({ detail: 'missing' }, 404));
+
+    await expect(pending).rejects.toMatchObject({ status: 404, message: 'missing' });
+  });
+
+  it.each([
+    { name: 'request', send: () => apiClient.patch('/chat/chats/all', { value: 'A' }) },
+    { name: 'getBlob', send: () => apiClient.getBlob('/chat/chats/all') },
+    {
+      name: 'openStream',
+      send: () => apiClient.openStream('/chat/chats/all', new AbortController().signal),
+    },
+    { name: 'getValidToken', send: () => apiClient.getValidToken() },
+  ])('refuses $name while another account is stored', async ({ send }) => {
+    await signIn(accountA, 'refresh-A');
+    await signIn(accountB, 'refresh-B');
+    fetchMock.mockImplementation(async () => json({}));
+
+    await expect(send()).rejects.toMatchObject({ status: 0 });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses the token of another account that getValidToken finds after a refresh', async () => {
+    await signIn(`h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`, 'refresh-A');
+    fetchMock.mockImplementation(async () => tokens(accountB, 'refresh-B'));
+
+    await expect(apiClient.getValidToken()).rejects.toMatchObject({ status: 0 });
+  });
+
+  it('signs in and up without a token while another account is stored', async () => {
+    await signIn(accountA, 'refresh-A');
+    await signIn(accountB, 'refresh-B');
+    const accountC = jwtFor('user-C');
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/auth/register') ? json({ id: 'c' }) : tokens(accountC, 'refresh-C'),
+    );
+
+    await authService.signup({
+      email: 'c@example.com',
+      username: 'account_c',
+      password: 'password',
+    });
+
+    expect(fetchMock.mock.calls.map(([, init]) => bearerOf(init))).toEqual([undefined, undefined]);
+    expect(localStorage.getItem('auth_token')).toBe(accountC);
+  });
+
+  it.each([
+    { name: 'request', send: (client: typeof apiClient) => client.delete('/file') },
+    { name: 'getBlob', send: (client: typeof apiClient) => client.getBlob('/file') },
+    {
+      name: 'openStream',
+      send: (client: typeof apiClient) => client.openStream('/file', new AbortController().signal),
+    },
+  ])('does not replay a $name sent before the first sign-in of a page', async ({ send }) => {
+    localStorage.clear();
+    vi.resetModules();
+    const fresh = await import('./api');
+    const { authStorage: freshStorage } = await import('@/utils/storage');
+    const answer = holdFirst('/file');
+    const pending = send(fresh.apiClient).catch((error: unknown) => error);
+    await freshStorage.setTokens(accountA, 'refresh-A');
+
+    answer(json({ detail: 'missing' }, 401));
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentTo('/file')).toEqual([undefined]);
+  });
+
+  it('ends the session without a refresh request when the lock finds no tokens', async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockResolvedValue(json({ detail: 'expired' }, 401));
+    vi.spyOn(navigator.locks, 'request').mockImplementation((async (
+      _name: string,
+      callback: () => unknown,
+    ) => {
+      localStorage.clear();
+      return callback();
+    }) as typeof navigator.locks.request);
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toThrow('Session expired');
+
+    expect(fetchMock.mock.calls.filter(([url]) => isRefresh(url))).toEqual([]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a session whose refresh token was replaced during a failed refresh', async () => {
+    const expired = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
+    await signIn(expired, 'refresh-A');
+    fetchMock.mockImplementation(async (url) => {
+      if (isRefresh(url)) localStorage.setItem('refresh_token', 'other-refresh');
+      return json({ detail: 'expired' }, 401);
+    });
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toMatchObject({ status: 0 });
+
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('refresh_token')).toBe('other-refresh');
+  });
+
+  it("does not spend another account's refresh token once the lock is held", async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockImplementation(async (url) =>
+      isRefresh(url) ? tokens(accountB, 'spent') : json({ detail: 'expired' }, 401),
+    );
+    vi.spyOn(navigator.locks, 'request').mockImplementation((async (
+      _name: string,
+      callback: () => unknown,
+    ) => {
+      storeFromOtherTab(`h.${btoa(JSON.stringify({ sub: 'user-B', exp: 1 }))}.s`, 'refresh-B');
+      return callback();
+    }) as typeof navigator.locks.request);
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toMatchObject({ status: 0 });
+
+    expect(fetchMock.mock.calls.filter(([url]) => isRefresh(url))).toEqual([]);
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-B');
+  });
+
+  it('does not write a refreshed pair over the access token of another sign-in', async () => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    localStorage.setItem('auth_token', accountB);
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ status: 0 });
+    expect(localStorage.getItem('auth_token')).toBe(accountB);
+  });
+
+  const storageEvent = (key: string, newValue: string | null) =>
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+
+  const holdFirst = (path: string) => {
+    let answer!: (response: Response) => void;
+    let held = false;
+    fetchMock.mockImplementation((url) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
+      if (held || !String(url).endsWith(path)) return Promise.resolve(json({}));
+      held = true;
+      return new Promise((resolve) => (answer = resolve));
+    });
+    return (response: Response) => answer(response);
+  };
+
+  const sentTo = (path: string) =>
+    fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith(path))
+      .map(([, init]) => bearerOf(init));
+
+  it.each([
+    { events: 'have arrived', arrived: true },
+    { events: 'are still pending', arrived: false },
+  ])('does not replay a tokenless request when the sign-in events $events', async ({ arrived }) => {
+    await signIn(accountA, 'refresh-A');
+    const answer = holdFirst('/chat/chats/all');
+    storageEvent('auth_token', null);
+    storageEvent('refresh_token', null);
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    storeFromOtherTab(accountB, 'refresh-B');
+    if (arrived) {
+      storageEvent('auth_token', accountB);
+      storageEvent('refresh_token', 'refresh-B');
+    }
+
+    answer(json({ detail: 'missing' }, 401));
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([undefined]);
+    expectAccountBUntouched();
+  });
+
+  it('ends the session on a tokenless 401 after another tab signed out', async () => {
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockResolvedValue(json({ detail: 'missing' }, 401));
+    localStorage.clear();
+    storageEvent('auth_token', null);
+    storageEvent('refresh_token', null);
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toThrow('Session expired');
+
+    expect(sentMutations()).toEqual([undefined]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the session when another tab signs out during a refresh', async () => {
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    localStorage.clear();
+
+    answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+    expect(await started).toMatchObject({ message: 'Session expired' });
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('auth_token')).toBeNull();
+  });
+
+  it('ends the session at once when a revoked token has no refresh token', async () => {
+    await signIn(accountA);
+    fetchMock.mockResolvedValue(json({ detail: 'revoked' }, 401));
+    const lock = vi.spyOn(navigator.locks, 'request');
+
+    await expect(apiClient.delete('/chat/chats/all')).rejects.toThrow('Session expired');
+
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(lock).not.toHaveBeenCalled();
+  });
+
+  describe('when another tab has stored only the first of its new tokens', () => {
+    // A fast device clock reads the new token as expired; a fresh one would hide a missing guard.
+    const halfOfAccountB = `h.${btoa(JSON.stringify({ sub: 'user-B', exp: 1 }))}.s`;
+
+    const storeHalfOfAccountB = () => {
+      localStorage.setItem('auth_token', halfOfAccountB);
+      localStorage.removeItem('refresh_token');
+    };
+
+    const expectHalfOfAccountBKept = () => {
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(halfOfAccountB);
+    };
+
+    const holdRefreshLock = () => {
+      let grantLock!: () => void;
+      const lock = new Promise<void>((resolve) => (grantLock = resolve));
+      const request = vi
+        .spyOn(navigator.locks, 'request')
+        .mockImplementation(((_name: string, callback: () => unknown) =>
+          lock.then(callback)) as typeof navigator.locks.request);
+      return { request, grantLock };
+    };
+
+    it.each([
+      { after: 'no sign-out', signOut: async () => {} },
+      { after: 'a sign-out in this tab', signOut: () => authService.logout(() => {}) },
+    ])('keeps them when a refresh is answered after $after', async ({ signOut }) => {
+      const started = startRefresh();
+      await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+      await signOut();
+      storeHalfOfAccountB();
+
+      answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+
+      expect(await started).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it.each([
+      { name: 'getBlob', send: () => apiClient.getBlob('/file') },
+      {
+        name: 'openStream',
+        send: () => apiClient.openStream('/file', new AbortController().signal),
+      },
+    ])('keeps them and does not retry $name', async ({ send }) => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst('/file');
+      const pending = send().catch((error: unknown) => error);
+      storeHalfOfAccountB();
+
+      answer(json({ detail: 'expired' }, 401));
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentTo('/file')).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it('keeps them when a refresh gets the lock after a sign-out in this tab', async () => {
+      const { request, grantLock } = holdRefreshLock();
+      const started = startRefresh();
+      await vi.waitFor(() => expect(request).toHaveBeenCalled());
+      await authService.logout(() => {});
+      storeHalfOfAccountB();
+
+      grantLock();
+
+      expect(await started).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it('keeps them when an old 401 arrives between a removal of both tokens', async () => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst('/chat/chats/all');
+      const { grantLock } = holdRefreshLock();
+      const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+      await authService.logout(() => {});
+      localStorage.removeItem('auth_token');
+      localStorage.setItem('refresh_token', 'refresh-B');
+
+      answer(json({ detail: 'expired' }, 401));
+      await new Promise((resolve) => setTimeout(resolve));
+      storeHalfOfAccountB();
+      grantLock();
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it.each([
+      { moment: 'the 401 arrives' },
+      { moment: 'the refresh is answered' },
+      { moment: 'the refresh gets the lock' },
+    ])('retries with a new sign-in as the same account when $moment', async ({ moment }) => {
+      const signedInAgain = jwtFor('user-A', 'signed-in-again');
+      const storeHalf = () => {
+        localStorage.setItem('auth_token', signedInAgain);
+        localStorage.removeItem('refresh_token');
+      };
+      let pending: Promise<unknown>;
+      if (moment === 'the 401 arrives') {
+        await signIn(accountA, 'refresh-A');
+        const answer = holdFirst('/chat/chats/all');
+        const { grantLock } = holdRefreshLock();
+        pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+        storeHalf();
+        answer(json({ detail: 'expired' }, 401));
+        await new Promise((resolve) => setTimeout(resolve));
+        localStorage.setItem('refresh_token', 'refresh-again');
+        grantLock();
+      } else if (moment === 'the refresh is answered') {
+        pending = startRefresh();
+        await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+        storeHalf();
+        answers.refresh!(tokens(jwtFor('user-A', 'late'), 'late-refresh-A'));
+      } else {
+        const { request, grantLock } = holdRefreshLock();
+        pending = startRefresh();
+        await vi.waitFor(() => expect(request).toHaveBeenCalled());
+        storeHalf();
+        grantLock();
+      }
+
+      expect(await pending).toEqual({});
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`, `Bearer ${signedInAgain}`]);
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(signedInAgain);
+      expect(localStorage.getItem('refresh_token')).not.toBe('late-refresh-A');
+    });
+
+    it.each([
+      { name: 'request', send: () => apiClient.delete('/chat/chats/all') },
+      { name: 'getValidToken', send: () => apiClient.getValidToken() },
+    ])('keeps those of the same account read as expired by $name', async ({ send }) => {
+      const expiredFor = (id: string) =>
+        `h.${btoa(JSON.stringify({ sub: 'user-A', id, exp: 1 }))}.s`;
+      const signedInAgain = expiredFor('signed-in-again');
+      await signIn(expiredFor('old'), 'refresh-A');
+      fetchMock.mockImplementation(async (url) => {
+        if (isRefresh(url)) {
+          localStorage.setItem('auth_token', signedInAgain);
+          localStorage.removeItem('refresh_token');
+        }
+        return json({ detail: 'expired' }, 401);
+      });
+
+      await expect(send()).rejects.toMatchObject({ status: 0 });
+
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(signedInAgain);
+    });
+
+    it('keeps those of the same account when the rejected request had no token', async () => {
+      const halfOfAccountA = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst('/chat/chats/all');
+      await authService.logout(() => {});
+      const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+      localStorage.setItem('auth_token', halfOfAccountA);
+
+      answer(json({ detail: 'missing' }, 401));
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('auth_token')).toBe(halfOfAccountA);
+    });
+
+    it('keeps them when getValidToken gets the refresh lock', async () => {
+      const expired = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
+      await signIn(expired, 'refresh-A');
+      const { grantLock } = holdRefreshLock();
+      const pending = apiClient.getValidToken().catch((error: unknown) => error);
+      storeHalfOfAccountB();
+
+      grantLock();
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expectHalfOfAccountBKept();
+    });
+  });
+
+  it('keeps the new tokens when only the first of their storage events has arrived', async () => {
+    await signIn(accountA, 'refresh-A');
+    const answer = holdFirst('/chat/chats/all');
+    const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+    storageEvent('auth_token', null);
+    storageEvent('refresh_token', null);
+    localStorage.removeItem('refresh_token');
+    localStorage.setItem('auth_token', accountB);
+    storageEvent('auth_token', accountB);
+
+    answer(json({ detail: 'expired' }, 401));
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('auth_token')).toBe(accountB);
+  });
+
+  describe('during the transient backoff', () => {
+    const SEARCH = '/chat/chats/search?q=secret';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('does not repeat a GET as the account another tab signed in', async () => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst(SEARCH);
+      const pending = apiClient.get(SEARCH).catch((error: unknown) => error);
+      answer(json({ detail: 'down' }, 503));
+      await vi.advanceTimersByTimeAsync(500);
+      storeFromOtherTab(accountB, 'refresh-B');
+      storageEvent('auth_token', accountB);
+      storageEvent('refresh_token', 'refresh-B');
+
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentTo(SEARCH)).toEqual([`Bearer ${accountA}`]);
+      expectAccountBUntouched();
+    });
+
+    it('repeats a GET without a token after a sign-out in this tab', async () => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst(SEARCH);
+      const pending = apiClient.get(SEARCH).catch((error: unknown) => error);
+      answer(json({ detail: 'down' }, 503));
+      await vi.advanceTimersByTimeAsync(500);
+      await authService.logout(() => {});
+      await vi.advanceTimersByTimeAsync(1000);
+      await authService.login({ username: 'b@example.com', password: 'password' });
+
+      expect(await pending).toEqual({});
+      expect(sentTo(SEARCH)).toEqual([`Bearer ${accountA}`, undefined]);
+      expectAccountBUntouched();
+    });
+  });
+
+  it('retries once with the token another tab rotated for the same account', async () => {
+    const rotated = jwtFor('user-A', 'rotated');
+    const started = startRefresh();
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    storeFromOtherTab(rotated, 'rotated-refresh-A');
+
+    answers.refresh!(json({ detail: 'invalid' }, 401));
+
+    expect(await started).toEqual({});
+    expect(sentMutations()).toEqual([`Bearer ${accountA}`, `Bearer ${rotated}`]);
+    expect(localStorage.getItem('refresh_token')).toBe('rotated-refresh-A');
   });
 });
 
