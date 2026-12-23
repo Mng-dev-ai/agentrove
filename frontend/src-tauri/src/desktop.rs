@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
@@ -28,6 +28,21 @@ fn data_dir() -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("com.agentrove.app")
+}
+
+fn acquire_instance_lock(data_dir: &std::path::Path, wait: Duration) -> Result<File, TryLockError> {
+    let file = fs::create_dir_all(data_dir)
+        .and_then(|()| File::create(data_dir.join(".instance.lock")))
+        .map_err(TryLockError::Error)?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            result => return result.map(|()| file),
+        }
+    }
 }
 
 fn ensure_secret_key(data_dir: &std::path::Path) -> String {
@@ -210,6 +225,20 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     let context = tauri::generate_context!();
     let data_dir = data_dir();
+    // Debug builds skip the lock so `desktop:dev` can run beside the installed app.
+    let mut instance_lock = if cfg!(debug_assertions) {
+        None
+    } else {
+        // An updater restart starts the new process before the old one has exited.
+        match acquire_instance_lock(&data_dir, Duration::from_secs(2)) {
+            Ok(lock) => Some(lock),
+            Err(TryLockError::WouldBlock) => std::process::exit(0),
+            Err(TryLockError::Error(error)) => {
+                eprintln!("[instance] lock unavailable: {error}");
+                None
+            }
+        }
+    };
     let secret_key = ensure_secret_key(&data_dir);
     let port = pick_available_port();
     let backend_port: Arc<OnceLock<Result<u16, String>>> = Arc::new(OnceLock::new());
@@ -305,5 +334,55 @@ pub fn run() {
             ) {
                 terminate_backend_process(&backend_for_exit);
             }
+            // The auth store is saved by now: plugins handle Exit before this callback.
+            if matches!(event, tauri::RunEvent::Exit) {
+                drop(instance_lock.take());
+            }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_data_dir(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("agentrove-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn instance_lock_admits_one_holder_at_a_time() {
+        let dir = temp_data_dir("instance-lock");
+        let wait = Duration::from_millis(10);
+
+        let first = acquire_instance_lock(&dir, wait).unwrap();
+        assert!(matches!(
+            acquire_instance_lock(&dir, wait),
+            Err(TryLockError::WouldBlock)
+        ));
+        drop(first);
+        assert!(acquire_instance_lock(&dir, wait).is_ok());
+
+        let not_a_directory = dir.join(".instance.lock");
+        assert!(matches!(
+            acquire_instance_lock(&not_a_directory, wait),
+            Err(TryLockError::Error(_))
+        ));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn instance_lock_released_during_the_wait_is_acquired() {
+        let dir = temp_data_dir("instance-lock-wait");
+        let held = acquire_instance_lock(&dir, Duration::ZERO).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+        });
+
+        assert!(acquire_instance_lock(&dir, Duration::from_secs(1)).is_ok());
+
+        release.join().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
