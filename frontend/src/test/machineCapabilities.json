@@ -7,5 +7,6 @@
   "chat_auto_archive",
   "provider_toggles",
   "outside_files",
-  "video_attachments"
+  "video_attachments",
+  "send_ids"
 ]

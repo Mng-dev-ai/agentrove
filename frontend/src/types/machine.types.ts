@@ -46,7 +46,8 @@ export type MachineCapability =
   | 'chat_auto_archive'
   | 'provider_toggles'
   | 'outside_files'
-  | 'video_attachments';
+  | 'video_attachments'
+  | 'send_ids';
 
 export interface InstanceInfo {
   instance_id: string;

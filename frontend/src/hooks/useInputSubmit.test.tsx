@@ -30,7 +30,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { queryClient as appQueryClient } from '@/lib/queryClient';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
-import { useDraftStore } from '@/store/draftStore';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { forgetChat } from '@/store/forgetChat';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
@@ -166,7 +166,7 @@ beforeEach(() => {
   queueMessage.mockResolvedValue({ id: 'queued-id', send_now_failed: false, started: false });
   useMessageQueueStore.setState({ queues: new Map() });
   useUIStore.setState({ composerSelectionsByChat: {} });
-  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
+  useDraftStore.setState({ drafts: {}, resends: {}, returnTickets: new Set() });
   useChatSettingsStore.setState({ worktreeByChat: {}, worktreeBaseBranchByChat: {} });
 });
 
@@ -270,6 +270,19 @@ describe('useInputSubmit — submitOrStop queue path', () => {
 
     expect(result.current.inputMessage).toBe('failed');
     expect(result.current.inputFiles.map((file) => file.name)).toEqual(['sent.png']);
+  });
+
+  it('drops the message id of a returned draft when it is queued instead', async () => {
+    returnDraft(
+      'chat-1',
+      { text: '', files: [], selections: [selection] },
+      { id: 'u1', prompt: 'quoted' },
+    );
+    const { result } = render({ isStreaming: true, attachedSelections: [selection] });
+    act(() => result.current.submitOrStop());
+
+    await waitFor(() => expect(queueMessage).toHaveBeenCalledTimes(1));
+    expect(useDraftStore.getState().resends).toEqual({});
   });
 });
 

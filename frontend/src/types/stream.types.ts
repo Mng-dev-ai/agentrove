@@ -147,6 +147,8 @@ export interface ApiStreamResponse {
   checkpointId: string | null;
   // Set server-side on send when this turn binds a worktree (before stream events).
   worktreeCwd: string | null;
+  // The message id was sent before: its turn may be running or finished.
+  alreadyStarted: boolean;
 }
 
 // Multiplexed via streamConnection + envelope.chatId (no per-stream socket).

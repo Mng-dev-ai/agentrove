@@ -1,20 +1,26 @@
 import { useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
+import type { QueryClient } from '@tanstack/react-query';
 import { logger } from '@/utils/logger';
 import { createInitialMessage } from '@/utils/message';
+import { isMessageIdInUse } from '@/types/errors.types';
+import { findMessageInCache } from '@/hooks/stream/cachePatch';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { MAX_MESSAGE_SIZE_BYTES } from '@/config/constants';
 import { useChatSettings } from '@/hooks/useChatSettings';
 import { buildAgentChatFields } from '@/utils/chatRequest';
 import { useChatContext } from '@/hooks/useChatContext';
 import { useModelMap } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
+import { useStreamStore } from '@/store/streamStore';
 import type { ChatRequest, Message } from '@/types/chat.types';
-import type { StreamState } from '@/types/stream.types';
+import type { ApiStreamResponse, StreamState } from '@/types/stream.types';
 
 const textEncoder = new TextEncoder();
 
 interface UseMessageActionsParams {
   chatId: string | undefined;
+  queryClient: QueryClient;
   selectedModelId: string | null | undefined;
   worktree: boolean;
   baseBranch: string | undefined;
@@ -24,10 +30,7 @@ interface UseMessageActionsParams {
   setWasAborted: (aborted: boolean) => void;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   addMessageToCache: (message: Message, userMessage?: Message) => void;
-  startStream: (
-    request: ChatRequest,
-    signal?: AbortSignal,
-  ) => Promise<{ messageId: string; checkpointId: string | null }>;
+  startStream: (request: ChatRequest, signal?: AbortSignal) => Promise<ApiStreamResponse>;
   setPendingUserMessageId: (id: string | null) => void;
   isLoading: boolean;
   isStreaming: boolean;
@@ -44,6 +47,7 @@ const isEmptyBotPlaceholder = (msg?: Message) =>
 // `handleMessageSend` validates, optimistically inserts the user message, and rolls back on failure.
 export function useMessageActions({
   chatId,
+  queryClient,
   selectedModelId,
   worktree,
   baseBranch,
@@ -62,6 +66,15 @@ export function useMessageActions({
   const modelMap = useModelMap({ machineId: useChatMachineId(chatId) });
   const { permissionMode, thinkingMode, persona } = useChatSettings(chatId);
   const pendingStartControllerRef = useRef<AbortController | null>(null);
+
+  // The cache holds a sent message only once the server has confirmed it.
+  const removeUnconfirmed = useCallback(
+    (messageId: string) => {
+      if (chatId && findMessageInCache(queryClient, chatId, messageId)) return;
+      setMessages((prev) => prev.filter((message) => message.id !== messageId));
+    },
+    [chatId, queryClient, setMessages],
+  );
 
   const sendMessage = useCallback(
     async (
@@ -111,7 +124,22 @@ export function useMessageActions({
           ),
         };
 
-        const { messageId, checkpointId } = await startStream(request, startController.signal);
+        const { messageId, checkpointId, alreadyStarted } = await startStream(
+          request,
+          startController.signal,
+        );
+        if (alreadyStarted) {
+          await queryClient.invalidateQueries({ queryKey: queryKeys.messages(chatId) });
+          if (userMessage) removeUnconfirmed(userMessage.id);
+          if (startController.signal.aborted) return;
+          pendingStartControllerRef.current = null;
+          setPendingUserMessageId(null);
+          // The turn may be over; useStreamReconnect attaches to it if it still runs.
+          const attached = chatId && useStreamStore.getState().getStreamByChat(chatId);
+          setCurrentMessageId(attached ? attached.messageId : null);
+          setStreamState(attached ? 'streaming' : 'idle');
+          return;
+        }
         pendingStartControllerRef.current = null;
 
         setCurrentMessageId(messageId);
@@ -154,6 +182,7 @@ export function useMessageActions({
         if (startController.signal.aborted) {
           return;
         }
+        if (userMessage) removeUnconfirmed(userMessage.id);
         const error =
           streamStartError instanceof Error
             ? streamStartError
@@ -180,6 +209,8 @@ export function useMessageActions({
       setWasAborted,
       setMessages,
       setPendingUserMessageId,
+      queryClient,
+      removeUnconfirmed,
     ],
   );
 
@@ -191,7 +222,7 @@ export function useMessageActions({
   }, []);
 
   const handleMessageSend = useCallback(
-    async (inputMessage: string, inputFiles: File[]) => {
+    async (inputMessage: string, inputFiles: File[], messageId: string) => {
       const hasContent = inputMessage.trim();
 
       if (!hasContent || isLoading || isStreaming) return;
@@ -210,9 +241,17 @@ export function useMessageActions({
         return;
       }
 
-      const newMessage = createInitialMessage(prompt, inputFiles, selectedModelId, chatId ?? '');
+      const newMessage = createInitialMessage(
+        prompt,
+        inputFiles,
+        selectedModelId,
+        chatId ?? '',
+        messageId,
+      );
 
-      setMessages((prev) => [...prev, newMessage]);
+      setMessages((prev) =>
+        prev.some((message) => message.id === messageId) ? prev : [...prev, newMessage],
+      );
       setPendingUserMessageId(newMessage.id);
 
       try {
@@ -220,9 +259,8 @@ export function useMessageActions({
         return { success: true };
       } catch (error) {
         logger.error('Failed to send message', 'useMessageActions', error);
-        setMessages((prev) => prev.filter((msg) => msg.id !== newMessage.id));
         setPendingUserMessageId(null);
-        return { success: false };
+        return { success: false, discardSendId: isMessageIdInUse(error) };
       }
     },
     [

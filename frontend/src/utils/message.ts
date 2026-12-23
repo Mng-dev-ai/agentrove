@@ -42,9 +42,10 @@ export function createInitialMessage(
   attachedFiles: File[] | null,
   modelId: string,
   chatId: string,
+  id: string = crypto.randomUUID(),
 ): Message {
   return {
-    id: crypto.randomUUID(),
+    id,
     chat_id: chatId,
     content_text: prompt,
     content_render: {

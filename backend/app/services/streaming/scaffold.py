@@ -19,6 +19,7 @@ from app.services.git import GitService
 from app.services.message import MessageService
 from app.services.sandbox import SandboxService
 from app.services.sandbox_providers.registry import sandbox_provider_registry
+from app.services.send_id import assistant_id_for
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,9 @@ class TurnScaffold:
                 model_id=model_id,
                 agent_kind=MODELS[model_id].agent_kind.value,
                 stream_status=MessageStreamStatus.IN_PROGRESS,
+                message_id=assistant_id_for(user_message_id)
+                if user_message_id
+                else None,
             )
             checkpoint_id = None
             if not channel_member:

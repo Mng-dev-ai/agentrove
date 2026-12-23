@@ -61,6 +61,7 @@ class ChatCompletionResult(TypedDict):
     last_seq: int
     checkpoint_id: str | None
     worktree_cwd: str | None
+    already_started: bool
 
 
 RateLimitStatus = Literal["allowed", "allowed_warning", "rejected"]

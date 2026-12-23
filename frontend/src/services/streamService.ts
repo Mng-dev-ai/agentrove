@@ -353,12 +353,11 @@ class StreamService {
   }
 
   async startStream(options: StreamOptions): Promise<ApiStreamResponse> {
-    const { messageId, checkpointId, worktreeCwd } = await chatService.createCompletion(
-      options.request,
-      options.signal,
-    );
-    this.registerAndReplay(options.chatId, messageId, options);
-    return { messageId, checkpointId, worktreeCwd };
+    const response = await chatService.createCompletion(options.request, options.signal);
+    if (!response.alreadyStarted) {
+      this.registerAndReplay(options.chatId, response.messageId, options);
+    }
+    return response;
   }
 
   async stopStreamByMessage(chatId: string, messageId: string): Promise<boolean> {

@@ -15,11 +15,13 @@ import { streamService, type ChannelNotice } from '@/services/streamService';
 import { useChannelStore } from '@/store/channelStore';
 import { useChatSettingsStore, type PermissionMode } from '@/store/chatSettingsStore';
 import { useDraftStore } from '@/store/draftStore';
+import { forgetChat } from '@/store/forgetChat';
 import { useChannelQueueStore } from '@/store/messageQueueStore';
 import { useStreamStore } from '@/store/streamStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import type { ChannelEnvelope } from '@/types/channel.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { ServiceError } from '@/types/errors.types';
 import type { Chat, Message, PermissionOption } from '@/types/chat.types';
 import type { QueueProcessingData, StreamEnvelope } from '@/types/stream.types';
 import { makeMessage, readMessagePages, seedMessagePages, wireEnvelope } from '@/test/fixtures';
@@ -131,7 +133,7 @@ function renderCallbacks(initialMessages: Message[] = [makeMessage('a1')]) {
 function renderChatStreaming() {
   const fetchedMessages: Message[] = [];
   return renderHook(
-    () =>
+    (props) =>
       useChatStreaming({
         chatId: 'c1',
         currentChat: undefined,
@@ -139,12 +141,13 @@ function renderChatStreaming() {
         hasFetchedMessages: false,
         isInitialLoading: true,
         queryClient,
-        selectedModelId: 'm1',
+        selectedModelId: props.selectedModelId,
         worktree: false,
         baseBranch: undefined,
         fastMode: false,
       }),
     {
+      initialProps: { selectedModelId: 'm1' },
       wrapper: ({ children }) => (
         <QueryClientProvider client={queryClient}>
           <MemoryRouter>
@@ -184,7 +187,7 @@ beforeEach(() => {
   seedCache('c1', [makeMessage('a1')]);
   vi.spyOn(chatService, 'markChatViewed').mockResolvedValue();
   useChatSettingsStore.setState({ permissionModeByChat: {} });
-  useDraftStore.setState({ drafts: {}, returnTickets: new Set() });
+  useDraftStore.setState({ drafts: {}, resends: {}, returnTickets: new Set() });
   useUIStore.setState({ composerSelectionsByChat: {} });
 });
 
@@ -852,6 +855,205 @@ describe('useChatStreaming drafts while a turn is starting', () => {
     expect(stopStream).toHaveBeenCalledWith('c1');
     expect(result.current.isLoading).toBe(false);
     expect(result.current.inputFiles.map((file) => file.name)).toEqual(['added.mp3']);
+  });
+});
+
+describe('useChatStreaming resending a returned draft', () => {
+  const shot = new File(['a'], 'shot.png', { type: 'image/png' });
+  const chip: ComposerSelection = { kind: 'chat', text: 'quoted' };
+  type Streaming = { current: ReturnType<typeof useChatStreaming> };
+
+  const send = (result: Streaming) =>
+    act(() =>
+      result.current.handleMessageSend({ preventDefault: vi.fn() } as unknown as FormEvent),
+    );
+
+  const advertise = (capabilities: string[]) =>
+    queryClient.setQueryData(queryKeys.machine.instance(LOCAL_MACHINE_ID), {
+      instance_id: 'i1',
+      capabilities,
+    });
+
+  async function failSend(error = new Error('Failed to fetch')) {
+    const startStream = vi.spyOn(streamService, 'startStream').mockRejectedValue(error);
+    const { result, rerender } = renderChatStreaming();
+    act(() => {
+      result.current.setInputMessage('Send once');
+      result.current.setInputFiles([shot]);
+      useUIStore.getState().addComposerSelection('c1', chip);
+    });
+    await send(result);
+    expect(result.current.inputMessage).toBe('Send once');
+    expect(result.current.messages).toEqual([]);
+    const sentIds = () => startStream.mock.calls.map(([{ request }]) => request.user_message_id);
+    return { result, rerender, startStream, sentIds };
+  }
+
+  beforeEach(() => {
+    advertise(['send_ids']);
+  });
+
+  afterEach(() => {
+    const { activeStreams, removeStream } = useStreamStore.getState();
+    act(() => activeStreams.forEach((stream) => removeStream(stream.id)));
+  });
+
+  it('reuses the id of an untouched draft whose answer was lost, also with another model', async () => {
+    const { result, rerender, startStream, sentIds } = await failSend();
+    rerender({ selectedModelId: 'm2' });
+    act(() => result.current.setInputFiles((current) => [...current]));
+    await send(result);
+
+    expect(sentIds()).toEqual([expect.any(String), sentIds()[0]]);
+    expect(startStream.mock.calls[1][0].request.model_id).toBe('m2');
+  });
+
+  it.each<[string, (result: Streaming) => void]>([
+    [
+      'text was edited and typed back',
+      (result) => {
+        result.current.setInputMessage('Send once!');
+        result.current.setInputMessage('Send once');
+      },
+    ],
+    ['selection was removed', () => useUIStore.setState({ composerSelectionsByChat: { c1: [] } })],
+    [
+      'file was replaced by one with the same name',
+      (result) => result.current.setInputFiles([new File(['b'], 'shot.png')]),
+    ],
+  ])('uses a new id when the %s', async (_, edit) => {
+    const { result, sentIds } = await failSend();
+    act(() => edit(result));
+    await send(result);
+
+    expect(sentIds()).toHaveLength(2);
+    expect(sentIds()[1]).not.toBe(sentIds()[0]);
+  });
+
+  it('uses a new id when a file was added while the send was pending', async () => {
+    let failStart!: (error: Error) => void;
+    const startStream = vi.spyOn(streamService, 'startStream').mockReturnValue(
+      new Promise((_, reject) => {
+        failStart = reject;
+      }),
+    );
+    const { result } = renderChatStreaming();
+    act(() => result.current.setInputMessage('Send once'));
+    act(
+      () =>
+        void result.current.handleMessageSend({
+          preventDefault: vi.fn(),
+        } as unknown as FormEvent),
+    );
+    act(() => result.current.setInputFiles([shot]));
+    await act(async () => failStart(new Error('Failed to fetch')));
+    startStream.mockRejectedValue(new Error('Failed to fetch'));
+    await send(result);
+
+    const requests = startStream.mock.calls.map(([{ request }]) => request);
+    expect(requests).toHaveLength(2);
+    expect(requests[1].attached_files).toEqual([shot]);
+    expect(requests[1].user_message_id).not.toBe(requests[0].user_message_id);
+  });
+
+  it('uses a new id for a machine that does not recognise repeated ones', async () => {
+    advertise([]);
+    const { result, sentIds } = await failSend();
+    await send(result);
+
+    expect(sentIds()).toHaveLength(2);
+    expect(sentIds()[1]).not.toBe(sentIds()[0]);
+  });
+
+  it('uses a new id after the server refused the old one', async () => {
+    const { result, sentIds } = await failSend(
+      new ServiceError('This message id is already in use.', 'MESSAGE_ID_IN_USE', undefined, 409),
+    );
+    await send(result);
+
+    expect(sentIds()).toHaveLength(2);
+    expect(sentIds()[1]).not.toBe(sentIds()[0]);
+  });
+
+  it('keeps a message the server announced before the request failed', async () => {
+    const startStream = vi
+      .spyOn(streamService, 'startStream')
+      .mockImplementation(async ({ request }) => {
+        seedCache('c1', [makeMessage(request.user_message_id!, { role: 'user' })]);
+        throw new Error('Failed to fetch');
+      });
+    const { result } = renderChatStreaming();
+    act(() => result.current.setInputMessage('Send once'));
+    await send(result);
+    const id = startStream.mock.calls[0][0].request.user_message_id;
+    expect(result.current.messages.map((message) => message.id)).toEqual([id]);
+    expect(result.current.inputMessage).toBe('Send once');
+
+    await send(result);
+    expect(startStream.mock.calls[1][0].request.user_message_id).toBe(id);
+    expect(result.current.messages.map((message) => message.id)).toEqual([id]);
+  });
+
+  it('forgets the id with its chat', async () => {
+    await failSend();
+    act(() => forgetChat('c1'));
+
+    expect(useDraftStore.getState().resends).toEqual({});
+  });
+
+  it('leaves a newer send alone when a stopped repeat is answered', async () => {
+    vi.spyOn(chatService, 'stopStream').mockResolvedValue(undefined);
+    const { result, startStream } = await failSend();
+    let finishRefetch!: () => void;
+    vi.spyOn(queryClient, 'invalidateQueries').mockReturnValue(
+      new Promise((resolve) => {
+        finishRefetch = resolve;
+      }),
+    );
+    startStream.mockResolvedValueOnce({
+      messageId: 'a9',
+      checkpointId: null,
+      worktreeCwd: null,
+      alreadyStarted: true,
+    });
+    startStream.mockReturnValueOnce(new Promise(() => {}));
+    const submit = () =>
+      act(
+        async () =>
+          void result.current.handleMessageSend({
+            preventDefault: vi.fn(),
+          } as unknown as FormEvent),
+      );
+    await submit();
+    await act(async () => result.current.handleStop());
+    act(() => result.current.setInputMessage('Newer'));
+    await submit();
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => finishRefetch());
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it('stays on the stream that attached while a repeated message was sent', async () => {
+    const { result, startStream } = await failSend();
+    startStream.mockImplementation(async () => {
+      await streamService.replayStream({
+        chatId: 'c1',
+        messageId: 'running',
+        onEnvelope: vi.fn(),
+        onComplete: vi.fn(),
+        onError: vi.fn(),
+        onQueueProcess: vi.fn(),
+      });
+      return { messageId: 'running', checkpointId: null, worktreeCwd: null, alreadyStarted: true };
+    });
+    await send(result);
+
+    expect(result.current.isStreaming).toBe(true);
+    expect(result.current.currentMessageId).toBe('running');
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.pendingUserMessageId).toBeNull();
+    expect(result.current.inputMessage).toBe('');
   });
 });
 
