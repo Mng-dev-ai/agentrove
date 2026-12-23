@@ -152,9 +152,10 @@ export function ChatPage() {
   }, [chatId, isMobile, splitChatIds, isWorkspaceLoaded]);
 
   // Marks seen (last_viewed_at + clears sidebar unread).
+  const isRestoreUnopened = isRestored && (!currentChat || !!currentChat.archived_at);
   useEffect(() => {
-    if (chatId) void markChatViewed(queryClient, chatId);
-  }, [chatId, queryClient]);
+    if (chatId && !isRestoreUnopened) void markChatViewed(queryClient, chatId);
+  }, [chatId, isRestoreUnopened, queryClient]);
   useEffect(() => {
     // Mobile keeps split ids but doesn't show panes — don't mark those seen.
     if (!isMobile) {
