@@ -505,18 +505,18 @@ describe('APIClient GET header timeout', () => {
   });
 
   // Answers with headers at once; like a real body, it errors when the request is aborted
-  const streamBody = () => {
+  const streamBody = (status = 200) => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    let sent!: AbortSignal;
+    let sent: AbortSignal | null | undefined;
     const cancelled = vi.fn();
     fetchMock.mockImplementationOnce(async (_url, init) => {
-      sent = init!.signal!;
+      sent = init?.signal;
       const stream = new ReadableStream<Uint8Array>({
         start: (controller) => (body = controller),
         cancel: cancelled,
       });
-      sent.addEventListener('abort', () => body.error(sent.reason));
-      return new Response(stream);
+      sent?.addEventListener('abort', () => body.error(sent?.reason));
+      return new Response(stream, { status });
     });
     const encoder = new TextEncoder();
     return {
@@ -524,7 +524,7 @@ describe('APIClient GET header timeout', () => {
         body.enqueue(typeof bytes === 'string' ? encoder.encode(bytes) : bytes),
       end: () => body.close(),
       cancelled,
-      isAborted: () => sent.aborted,
+      isAborted: () => sent?.aborted,
     };
   };
 
@@ -574,5 +574,29 @@ describe('APIClient GET header timeout', () => {
     caller.abort();
     expect(aborted.isAborted()).toBe(true);
     await rejected;
+  });
+
+  it('leaves a POST whose body is silent pending until the body finishes', async () => {
+    const { send, end } = streamBody();
+    const settled = vi.fn();
+    const result = apiClient.post('/thing', {});
+    void result.then(settled, settled);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).not.toHaveBeenCalled();
+    send('{"id":7}');
+    end();
+    await expect(result).resolves.toEqual({ id: 7 });
+  });
+
+  it('fails a GET whose error body is silent for 20 s with the timeout, not the status', async () => {
+    streamBody(404);
+    const settled: string[] = [];
+    void apiClient.get('/thing').catch((error: { code: string }) => settled.push(error.code));
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual(['HEADER_TIMEOUT']);
   });
 });
