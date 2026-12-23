@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useMountEffect } from '@/hooks/useMountEffect';
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { logger } from '@/utils/logger';
 import { QueryClient } from '@tanstack/react-query';
@@ -13,7 +12,6 @@ import type {
   PermissionRequest,
 } from '@/types/chat.types';
 import type { StreamState } from '@/types/stream.types';
-import { chatStorage } from '@/utils/storage';
 import { useMessageActions } from '@/hooks/useMessageActions';
 import { useInputState } from '@/hooks/useInputState';
 import { useClipboard } from '@/hooks/useClipboard';
@@ -317,10 +315,6 @@ export function useChatStreaming({
     }
     void stopActiveStreams(currentMessageIdRef.current || undefined);
   }, [cancelPendingStart, chatId, markStreamIdleAfterAbort, stopActiveStreams, streamState]);
-
-  useMountEffect(() => {
-    chatStorage.pruneStaleEntries();
-  });
 
   const handleMessageSend = useCallback(
     async (event: FormEvent) => {
