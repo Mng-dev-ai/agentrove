@@ -489,6 +489,21 @@ describe('APIClient GET header timeout', () => {
     await expect(read).resolves.toEqual({ content: 'text' });
   });
 
+  it('fails an attachment download without headers after 20 s, but not a workspace zip', async () => {
+    fetchMock.mockImplementation(hang);
+    const settled: string[] = [];
+    void apiClient
+      .getBlob('/attachments/a1/download')
+      .catch((error: { code: string }) => settled.push(error.code));
+    void sandboxService.downloadZip('s').catch(() => settled.push('zip'));
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(settled).toEqual(['HEADER_TIMEOUT']);
+  });
+
   it('leaves a slow body alone, and still lets the caller abort it', async () => {
     let sent!: AbortSignal;
     let finishBody!: (chunk: string) => void;

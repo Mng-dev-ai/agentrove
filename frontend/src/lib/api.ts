@@ -424,18 +424,27 @@ class APIClient {
     return this.request<T>(endpoint, 'DELETE', { signal });
   }
 
-  async getBlob(endpoint: string, signal?: AbortSignal, isRetry = false): Promise<Blob> {
+  async getBlob(
+    endpoint: string,
+    signal?: AbortSignal,
+    headerTimeoutMs: number | null = HEADER_TIMEOUT_MS,
+    isRetry = false,
+  ): Promise<Blob> {
     const token = this.auth.getToken();
-    const response = await fetch(`${this.resolveBaseUrl()}${endpoint}`, {
+    const url = `${this.resolveBaseUrl()}${endpoint}`;
+    const config: RequestInit = {
       method: 'GET',
       headers: this.authHeaders(token, false),
       redirect: this.redirect,
       signal,
-    });
+    };
+    const response = await (headerTimeoutMs === null
+      ? fetch(url, config)
+      : fetchWithHeaderTimeout(url, config, headerTimeoutMs));
 
     if (response.status === 401 && !isRetry) {
       if (await this.recoverFromUnauthorized(token)) {
-        return this.getBlob(endpoint, signal, true);
+        return this.getBlob(endpoint, signal, headerTimeoutMs, true);
       }
       throw new Error('Session expired');
     }
