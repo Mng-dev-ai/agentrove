@@ -563,6 +563,43 @@ describe('a 401 answered after another sign-in', () => {
     }
   });
 
+  it('keeps a sign-in stored while the body of a second 401 is still arriving', async () => {
+    const renewed = jwtFor('user-A', 'renewed');
+    await signIn(accountA, 'refresh-A');
+    let secondBody: ReadableStreamDefaultController<Uint8Array> | undefined;
+    fetchMock.mockImplementation(async (url) => {
+      if (isRefresh(url)) return tokens(renewed, 'renewed-A');
+      if (sentMutations().length === 1) return json({ detail: 'expired' }, 401);
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => void (secondBody = controller),
+      });
+      return new Response(stream, { status: 401 });
+    });
+    const pending = withAuth(() => apiClient.delete('/chat/chats/all')).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(secondBody).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve));
+
+    storeFromOtherTab(accountB, 'refresh-B');
+    secondBody!.close();
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expectAccountBUntouched();
+  });
+
+  it('reports the 404 of a GET that was pending while the token was renewed', async () => {
+    await signIn(accountA, 'refresh-A');
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const pending = apiClient.get('/thing');
+    await signIn(jwtFor('user-A', 'renewed'), 'renewed-A');
+
+    answer(json({ detail: 'missing' }, 404));
+
+    await expect(pending).rejects.toMatchObject({ status: 404, message: 'missing' });
+  });
+
   it.each([
     { name: 'request', send: () => apiClient.patch('/chat/chats/all', { value: 'A' }) },
     { name: 'getBlob', send: () => apiClient.getBlob('/chat/chats/all') },

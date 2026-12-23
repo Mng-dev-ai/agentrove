@@ -13,7 +13,24 @@ import type { TileId } from '@/types/ui.types';
 import type { UserSettings } from '@/types/user.types';
 import type { Chat } from '@/types/chat.types';
 import { chatService } from '@/services/chatService';
-import type { NotifyOptions } from '@/utils/notifications';
+import { settingsService } from '@/services/settingsService';
+import { notifyStreamComplete, type NotifyOptions } from '@/utils/notifications';
+import { authStorage } from '@/utils/storage';
+
+const { isTauri, sendNotification } = vi.hoisted(() => ({
+  isTauri: vi.fn(() => false),
+  sendNotification: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+  isTauri,
+}));
+vi.mock('@tauri-apps/plugin-notification', () => ({
+  isPermissionGranted: async () => true,
+  requestPermission: async () => 'granted',
+  sendNotification,
+}));
 
 const setAppBadge = vi.fn(async () => {});
 Object.defineProperty(navigator, 'setAppBadge', { value: setAppBadge, configurable: true });
@@ -290,4 +307,54 @@ describe('useBackgroundNotify', () => {
     await flush();
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { path: 'web', tauri: false, signedInAs: 'user-A', shown: 1 },
+    { path: 'web', tauri: false, signedInAs: 'user-B', shown: 0 },
+    { path: 'desktop', tauri: true, signedInAs: 'user-A', shown: 1 },
+    { path: 'desktop', tauri: true, signedInAs: 'user-B', shown: 0 },
+  ])(
+    "shows $shown $path notifications of user-A's reply once $signedInAs is signed in",
+    async (row) => {
+      const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+      vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      const showWeb = vi.fn();
+      vi.stubGlobal(
+        'Notification',
+        class {
+          static permission = 'granted';
+          constructor(title: string) {
+            showWeb(title);
+          }
+        },
+      );
+      isTauri.mockReturnValue(false);
+      await authStorage.setTokens(jwt('user-A'), 'refresh-A');
+      isTauri.mockReturnValue(row.tauri);
+      const settingsKey = queryKeys.machine.settings(LOCAL_MACHINE_ID);
+      const settings = queryClient.getQueryData<UserSettings>(settingsKey)!;
+      queryClient.removeQueries({ queryKey: settingsKey });
+      let answerSettings!: (settings: UserSettings) => void;
+      vi.spyOn(settingsService, 'getSettings').mockReturnValue(
+        new Promise((resolve) => (answerSettings = resolve)),
+      );
+      const { result } = renderNotify();
+
+      try {
+        result.current.notifyBackground('/chat/chat-2', 'notify_completions', (options) =>
+          notifyStreamComplete({ ...options, title: "A's channel", message: "A's reply" }),
+        );
+        await flush();
+        const newValue = jwt(row.signedInAs);
+        window.dispatchEvent(new StorageEvent('storage', { key: 'auth_token', newValue }));
+        answerSettings(settings);
+        await flush();
+
+        expect(row.tauri ? sendNotification : showWeb).toHaveBeenCalledTimes(row.shown);
+      } finally {
+        isTauri.mockReturnValue(false);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });

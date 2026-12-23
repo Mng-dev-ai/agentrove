@@ -61,7 +61,11 @@ async function sendWebNotification(
   }
 
   // Prompting here would be ignored outside a user gesture — useNotificationPermissionPrompt asks.
-  if (Notification.permission !== 'granted' || !authStorage.getToken()) {
+  if (
+    Notification.permission !== 'granted' ||
+    !authStorage.getToken() ||
+    authStorage.hasAccountChanged()
+  ) {
     return false;
   }
 
@@ -80,7 +84,7 @@ async function sendTauriNotification(title: string, body: string): Promise<boole
     permissionGranted = (await requestPermission()) === 'granted';
   }
 
-  if (!permissionGranted || !authStorage.getToken()) {
+  if (!permissionGranted || !authStorage.getToken() || authStorage.hasAccountChanged()) {
     return false;
   }
   sendNotification({ title, body });

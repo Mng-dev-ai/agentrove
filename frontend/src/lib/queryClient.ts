@@ -76,7 +76,11 @@ const accountPersister: Persister = {
 
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister: accountPersister,
-  dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+  dehydrateOptions: {
+    shouldDehydrateQuery: shouldPersistQuery,
+    // An action paused offline carries its variables, which can be a password.
+    shouldDehydrateMutation: () => false,
+  },
   // Bump on response-shape or key changes. v2 purges v1 that briefly cached settings (secrets).
   buster: 'v4',
 };
