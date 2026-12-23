@@ -88,6 +88,88 @@ describe('thread retry', () => {
     await act(() => result.current.chat.threadRead.retry());
     expect(getModels).toHaveBeenCalledTimes(2);
   });
+
+  it('replaces a hung refetch of an answered thread and nothing else', async () => {
+    const getChat = vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    const reads = held<typeof page>();
+    const getMessages = vi
+      .spyOn(chatService, 'getMessages')
+      .mockResolvedValueOnce(page)
+      .mockImplementation(reads.request);
+    const { result } = renderHook(() => useChatData('c'), { wrapper });
+    await waitFor(() => expect(result.current.threadRead.status).toBe('answered'));
+    act(() => void client.invalidateQueries({ queryKey: queryKeys.messages('c') }));
+    expect(getMessages).toHaveBeenCalledTimes(2);
+
+    act(() => void result.current.threadRead.retry());
+    await settle(() => reads.calls[1].resolve(page));
+    expect(getMessages).toHaveBeenCalledTimes(3);
+    expect(getChat).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(queryKeys.messages('c'))?.fetchStatus).toBe('idle');
+  });
+});
+
+describe('a messages read that starts after live output', () => {
+  const reply = (text: string, lastSeq: number, overrides: Partial<Message> = {}) =>
+    makeMessage('reply', {
+      stream_status: 'in_progress',
+      content_text: text,
+      last_seq: lastSeq,
+      ...overrides,
+    });
+  const replyPage = (row: Message) => ({ ...page, items: [row, ...page.items] });
+  const goLive = async () => {
+    vi.spyOn(chatService, 'getChat').mockResolvedValue({ id: 'c' } as Chat);
+    const getMessages = vi
+      .spyOn(chatService, 'getMessages')
+      .mockResolvedValue(replyPage(reply('saved', 5)));
+    const pane = renderHook(() => useChatData('c'), { wrapper });
+    await waitFor(() => expect(pane.result.current.threadRead.status).toBe('answered'));
+    pane.unmount();
+    updateMessageInCacheForChat(client, 'c', 'reply', (message) => ({
+      ...message,
+      content_text: 'saved and live',
+      last_seq: 9,
+    }));
+    return getMessages;
+  };
+  const reopen = async () => {
+    const pane = renderHook(() => useChatData('c'), { wrapper });
+    await settle(() => {});
+    return pane.result.current.fetchedMessages.find(({ id }) => id === 'reply');
+  };
+
+  it('keeps the live text after a handoff off screen', async () => {
+    const getMessages = await goLive();
+    await client.invalidateQueries({ queryKey: queryKeys.messages('c') });
+    expect(await reopen()).toMatchObject({ content_text: 'saved and live', last_seq: 9 });
+    expect(getMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the live text once the page is stale', async () => {
+    const getMessages = await goLive();
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60_000);
+    expect(await reopen()).toMatchObject({ content_text: 'saved and live', last_seq: 9 });
+    expect(getMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the ended row though its seq is below that of the terminal event', async () => {
+    const getMessages = await goLive();
+    getMessages.mockResolvedValue(replyPage(reply('final', 8, { stream_status: 'completed' })));
+    await client.invalidateQueries({ queryKey: queryKeys.messages('c') });
+    expect(await reopen()).toMatchObject({ content_text: 'final', stream_status: 'completed' });
+  });
+
+  it('takes the running row over a reply that a lost connection marked as failed', async () => {
+    await goLive();
+    updateMessageInCacheForChat(client, 'c', 'reply', (message) => ({
+      ...message,
+      stream_status: 'failed',
+    }));
+    await client.invalidateQueries({ queryKey: queryKeys.messages('c') });
+    expect(await reopen()).toMatchObject({ content_text: 'saved', stream_status: 'in_progress' });
+  });
 });
 
 describe('a messages read in flight during a turn', () => {

@@ -12,18 +12,29 @@ import {
   isUploadedVideoFile,
   isUploadedXlsxFile,
 } from '@/utils/fileTypes';
-import { retryVideoUpload, subscribeToVideoUploads, videoUploadState } from '@/utils/videoUpload';
+import { useUploadLimitsQuery } from '@/hooks/queries/useMachineQueries';
+import { retryVideoUpload, subscribeToVideoUploads, videoUploadStateOn } from '@/utils/videoUpload';
 import styles from './FilePreviewList.module.scss';
 
 interface FilePreviewItemProps {
+  machineId: string;
   file: File;
   previewUrl: string;
   onRemove: () => void;
   onEdit?: () => void;
 }
 
-function VideoPreview({ file, removeButton }: { file: File; removeButton: ReactNode }) {
-  const upload = useSyncExternalStore(subscribeToVideoUploads, () => videoUploadState(file));
+interface VideoPreviewProps {
+  file: File;
+  machineId: string;
+  removeButton: ReactNode;
+}
+
+function VideoPreview({ file, machineId, removeButton }: VideoPreviewProps) {
+  const upload = useSyncExternalStore(subscribeToVideoUploads, () =>
+    videoUploadStateOn(file, machineId),
+  );
+  const { isLoadingError, refetch } = useUploadLimitsQuery(machineId);
   return (
     <VideoAttachment
       source={file}
@@ -43,12 +54,19 @@ function VideoPreview({ file, removeButton }: { file: File; removeButton: ReactN
           action={{ label: 'Retry', onClick: () => retryVideoUpload(file) }}
         />
       )}
+      {!upload && isLoadingError && (
+        <MediaChipError
+          message="Couldn't reach this machine"
+          action={{ label: 'Retry', onClick: () => void refetch() }}
+        />
+      )}
       {upload?.status === 'rejected' && <MediaChipError message={upload.error} />}
     </VideoAttachment>
   );
 }
 
 const FilePreviewItem = memo(function FilePreviewItem({
+  machineId,
   file,
   previewUrl,
   onRemove,
@@ -97,7 +115,7 @@ const FilePreviewItem = memo(function FilePreviewItem({
   );
 
   if (isUploadedVideoFile(file)) {
-    return <VideoPreview file={file} removeButton={removeButton} />;
+    return <VideoPreview file={file} machineId={machineId} removeButton={removeButton} />;
   }
 
   if (isUploadedAudioFile(file)) {
@@ -111,6 +129,7 @@ const FilePreviewItem = memo(function FilePreviewItem({
 });
 
 interface FilePreviewListProps {
+  machineId: string;
   files: File[];
   previewUrls: string[];
   onRemoveFile: (index: number) => void;
@@ -118,6 +137,7 @@ interface FilePreviewListProps {
 }
 
 export const FilePreviewList = memo(function FilePreviewList({
+  machineId,
   files,
   previewUrls,
   onRemoveFile,
@@ -132,6 +152,7 @@ export const FilePreviewList = memo(function FilePreviewList({
       {files.map((file, index) => (
         <FilePreviewItem
           key={`${file.name}-${index}`}
+          machineId={machineId}
           file={file}
           previewUrl={previewUrls[index]}
           onRemove={() => onRemoveFile(index)}

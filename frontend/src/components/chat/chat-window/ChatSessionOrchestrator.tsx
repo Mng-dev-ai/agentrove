@@ -208,13 +208,13 @@ export function ChatSessionOrchestrator({
     () => ({
       status: checkFailed && threadRead.status === 'answered' ? 'outdated' : threadRead.status,
       retry: () => {
-        retryCheck();
+        if (checkFailed) retryCheck();
         return threadRead.retry();
       },
     }),
     [checkFailed, retryCheck, threadRead],
   );
-  const isAwaitingMessages = !messagesQuery.data && threadRead.status === 'waiting';
+  const isAwaitingMessages = threadRead.status === 'waiting';
   const chatSessionState = useMemo<ChatSessionState>(
     () => ({
       messages,

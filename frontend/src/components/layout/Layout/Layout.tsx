@@ -6,7 +6,7 @@ import { TitleBar } from '@/components/layout/TitleBar/TitleBar';
 import { NewThreadModal } from '@/components/layout/NewThreadModal/NewThreadModal';
 import { Link } from '@/components/ui/primitives/Link/Link';
 import { Button } from '@/components/ui/primitives/Button/Button';
-import { restartActiveQueries } from '@/hooks/queries/restartQueries';
+import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
 import { useServerReachability } from '@/hooks/queries/useAuthQueries';
 import { LayoutContext, type LayoutContextValue } from './layoutState';
 import { useUIStore } from '@/store/uiStore';
@@ -53,7 +53,7 @@ function ServerUnreachableBanner() {
         variant="outline"
         size="sm"
         isLoading={isFetching}
-        onClick={() => void restartActiveQueries(queryClient)}
+        onClick={() => void restartUnansweredQueries(queryClient)}
       >
         Retry
       </Button>

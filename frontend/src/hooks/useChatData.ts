@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { restartActiveQueries } from '@/hooks/queries/restartQueries';
+import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
 import { useInfiniteMessagesQuery, useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
@@ -12,8 +12,9 @@ type ThreadReadStatus =
   | 'answered'
   // The chat answered but its models failed, so nothing can be sent
   | 'modelless'
+  // The first read is in flight
   | 'waiting'
-  // Nothing is being fetched and the chat shows outdated data or nothing
+  // The last read failed, so the chat shows outdated data or nothing
   | 'outdated'
   | 'unloaded';
 
@@ -35,15 +36,14 @@ function threadReadStatus(
   chatQuery: ReturnType<typeof useChatQuery>,
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>,
 ): ThreadReadStatus {
-  const isReadingMessages = messagesQuery.isFetching && !messagesQuery.isFetchingNextPage;
-  if (chatQuery.isFetching || isReadingMessages) return 'waiting';
-  if (!messagesQuery.data) return 'unloaded';
-  const isUnanswered =
-    chatQuery.isError ||
-    chatQuery.isPaused ||
-    messagesQuery.isRefetchError ||
-    messagesQuery.isPaused;
-  return isUnanswered ? 'outdated' : 'answered';
+  if (!messagesQuery.data) {
+    return chatQuery.isFetching || messagesQuery.isFetching ? 'waiting' : 'unloaded';
+  }
+  // A refetch of an answered thread stays silent until it ends
+  const chatFailed = !chatQuery.isFetching && (chatQuery.isError || chatQuery.isPaused);
+  const messagesFailed =
+    !messagesQuery.isRefetching && (messagesQuery.isRefetchError || messagesQuery.isPaused);
+  return chatFailed || messagesFailed ? 'outdated' : 'answered';
 }
 
 export function useChatData(chatId: string | undefined): UseChatDataResult {
@@ -74,13 +74,13 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   }, [messagesQuery.data?.pages]);
 
   const retry = useCallback(() => {
-    const thread = [queryKeys.chat(chatId), queryKeys.messages(chatId)].map(hashKey);
-    const shared = [[queryKeys.auth.user], queryKeys.machine.models(machineId)].map(hashKey);
-    return restartActiveQueries(
-      queryClient,
-      ({ queryHash, state }) =>
-        thread.includes(queryHash) || (shared.includes(queryHash) && state.status !== 'success'),
-    );
+    const hashes = [
+      queryKeys.chat(chatId),
+      queryKeys.messages(chatId),
+      queryKeys.machine.models(machineId),
+      [queryKeys.auth.user],
+    ].map(hashKey);
+    return restartUnansweredQueries(queryClient, ({ queryHash }) => hashes.includes(queryHash));
   }, [chatId, machineId, queryClient]);
   const chatStatus = threadReadStatus(chatQuery, messagesQuery);
   const { isLoadingError: hasNoModels } = useModelsQuery({ machineId });

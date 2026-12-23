@@ -144,9 +144,14 @@ export function videoUploadState(file: File): VideoUploadState | undefined {
   return uploads.get(file)?.state;
 }
 
-export function isVideoUploaded(file: File, machineId: string): boolean {
+// Undefined while the file's record still belongs to another machine
+export function videoUploadStateOn(file: File, machineId: string): VideoUploadState | undefined {
   const upload = uploads.get(file);
-  return upload?.machineId === machineId && upload.state.status === 'complete';
+  return upload?.machineId === machineId ? upload.state : undefined;
+}
+
+export function isVideoUploaded(file: File, machineId: string): boolean {
+  return videoUploadStateOn(file, machineId)?.status === 'complete';
 }
 
 export function appendFiles(formData: FormData, files: readonly File[]): void {

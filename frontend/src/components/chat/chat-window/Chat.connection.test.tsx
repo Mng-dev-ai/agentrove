@@ -264,6 +264,65 @@ describe('Chat without an answer from the server', () => {
     expect(paths.map((path) => requests(path).length)).toEqual([2, 2, 2]);
   });
 
+  it('re-requests only what hangs on the Retry of the banner', async () => {
+    let isServerBack = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/auth/me')) {
+        return isServerBack ? Response.json({ id: 'a' }) : new Response('{}', { status: 503 });
+      }
+      if (String(url).endsWith('/models/') && !isServerBack) return hang(url, init);
+      return serve(url);
+    });
+    openChat(
+      <Layout>
+        <UserQuery />
+      </Layout>,
+    );
+    await advance(5_000);
+    const paths = ['/chats/c1', '/chats/c1/messages', '/models/'];
+    expect(paths.map((path) => requests(path).length)).toEqual([1, 1, 1]);
+
+    isServerBack = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(100);
+    expect(screen.queryByText("Can't connect to the server")).toBeNull();
+    expect(paths.map((path) => requests(path).length)).toEqual([1, 1, 2]);
+  });
+
+  it('shows no notice while ten loaded pages are read again', async () => {
+    const lastPage = 10;
+    fetchMock.mockImplementation(async (url) => {
+      const { pathname, searchParams } = new URL(String(url), location.href);
+      if (!pathname.endsWith('/chats/c1/messages')) return serve(url);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const index = Number(searchParams.get('cursor') ?? 1);
+      return Response.json({
+        items: [makeMessage(`m${index}`, { stream_status: 'completed' })],
+        next_cursor: index < lastPage ? String(index + 1) : null,
+        has_more: index < lastPage,
+      });
+    });
+    let messagesQuery!: ReturnType<typeof useChatData>['messagesQuery'];
+    function Probe() {
+      messagesQuery = useChatData('c1').messagesQuery;
+      return null;
+    }
+    openChat(<Probe />);
+    await advance(300);
+    while (messagesQuery.hasNextPage) {
+      act(() => void messagesQuery.fetchNextPage());
+      await advance(300);
+    }
+    expect(messageRequests()).toHaveLength(lastPage);
+
+    act(() => void messagesQuery.refetch());
+    for (let elapsed = 0; elapsed < 3_000; elapsed += 100) {
+      await advance(100);
+      expect(screen.queryByRole('status')).toBeNull();
+    }
+    expect(messageRequests()).toHaveLength(2 * lastPage);
+  });
+
   it('offers Retry when only the models failed, and recovers', async () => {
     let modelsFail = true;
     fetchMock.mockImplementation(async (url) =>
@@ -277,11 +336,15 @@ describe('Chat without an answer from the server', () => {
     expect(screen.getByText("Couldn't load the models")).toBeTruthy();
 
     modelsFail = false;
+    const others = ['/chats/c1', '/chats/c1/messages', '/chats/c1/status'];
+    expect(others.map((path) => requests(path).length)).toEqual([1, 1, 1]);
     const failed = requests('/models/').length;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await advance(100);
     expect(requests('/models/')).toHaveLength(failed + 1);
     expect(screen.queryByText("Couldn't load the models")).toBeNull();
+    await advance(5_000);
+    expect(others.map((path) => requests(path).length)).toEqual([1, 1, 1]);
   });
 
   it('offers Retry when only the check for a running turn got no answer, and attaches to the turn', async () => {
@@ -306,6 +369,8 @@ describe('Chat without an answer from the server', () => {
     await advance(1_000);
     expect(screen.queryByText("Couldn't refresh this chat")).toBeNull();
     expect(requests('/chats/c1/status')).toHaveLength(2);
+    const others = ['/chats/c1', '/chats/c1/messages', '/models/'];
+    expect(others.map((path) => requests(path).length)).toEqual([1, 1, 1]);
     expect(replayStream).toHaveBeenCalledTimes(1);
   });
 

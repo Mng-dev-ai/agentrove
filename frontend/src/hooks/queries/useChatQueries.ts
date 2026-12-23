@@ -1,12 +1,13 @@
 import {
   infiniteQueryOptions,
   keepPreviousData,
+  replaceEqualDeep,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { UseQueryOptions, QueryClient } from '@tanstack/react-query';
+import type { InfiniteData, UseQueryOptions, QueryClient } from '@tanstack/react-query';
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { retryTransientOnce } from '@/hooks/queries/listLoad';
@@ -16,6 +17,7 @@ import { chatMachineId, useChatMachineId } from '@/store/machineOrigin';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { forgetChat, forgetChatsForMachine } from '@/store/forgetChat';
 import type { ComposerSelection } from '@/store/uiStore';
+import type { PaginatedMessages } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
 import { logger } from '@/utils/logger';
@@ -116,6 +118,31 @@ export const useSearchChatsQuery = (
   });
 };
 
+// The server checkpoints a running reply behind its stream, so a read can answer with less
+// than the cache holds. An ended row is final even below the seq of its terminal event.
+function keepLiveReplies(cached: unknown, answer: unknown): unknown {
+  const live = new Map(
+    (cached as InfiniteData<PaginatedMessages> | undefined)?.pages
+      .flatMap((page) => page.items)
+      .filter((message) => message.stream_status === 'in_progress')
+      .map((message) => [message.id, message]),
+  );
+  const data = answer as InfiniteData<PaginatedMessages>;
+  const merged = {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      items: page.items.map((message) => {
+        const reply = live.get(message.id);
+        return reply && message.stream_status === 'in_progress' && reply.last_seq > message.last_seq
+          ? reply
+          : message;
+      }),
+    })),
+  };
+  return replaceEqualDeep(cached, merged);
+}
+
 const messagesQuery = (chatId: string | undefined, limit: number = MESSAGE_PAGE_SIZE) =>
   infiniteQueryOptions({
     queryKey: queryKeys.messages(chatId),
@@ -127,6 +154,7 @@ const messagesQuery = (chatId: string | undefined, limit: number = MESSAGE_PAGE_
     },
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     initialPageParam: undefined as string | undefined,
+    structuralSharing: keepLiveReplies,
     // Pages are small once tool results are omitted, so switching back to a
     // recent chat can skip the download.
     gcTime: 1000 * 60 * 10,
