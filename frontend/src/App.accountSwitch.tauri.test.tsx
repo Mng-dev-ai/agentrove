@@ -28,6 +28,7 @@ const CLIENT = { timestamp: 1, buster: '', clientState: { queries: [], mutations
 
 beforeEach(() => {
   vi.resetModules();
+  store.save.mockClear();
   localStorage.clear();
   store.tokens = new Map([['auth_token', jwt('user-A')]]);
 });
@@ -36,15 +37,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('waits for the stored token before it decides whose cache was persisted', async () => {
-  const stored = { ...CLIENT, accountId: 'user-A' };
-  localStorage.setItem('agentrove-query-cache', JSON.stringify(stored));
-  const { persistOptions } = await import('@/lib/queryClient');
-
-  expect(await persistOptions.persister.restoreClient()).toEqual(stored);
-});
-
-it('starts a new page for another account only after its tokens are saved', async () => {
+async function launchApp() {
   const replace = vi.fn();
   const { origin, protocol, host, pathname } = window.location;
   vi.stubGlobal('location', { origin, protocol, host, pathname, search: '', hash: '', replace });
@@ -58,6 +51,19 @@ it('starts a new page for another account only after its tokens are saved', asyn
     );
   });
   await vi.waitFor(() => expect(authStorage.getPageAccountId()).toBe('user-A'));
+  return { authStorage, replace };
+}
+
+it('waits for the stored token before it decides whose cache was persisted', async () => {
+  const stored = { ...CLIENT, accountId: 'user-A' };
+  localStorage.setItem('agentrove-query-cache', JSON.stringify(stored));
+  const { persistOptions } = await import('@/lib/queryClient');
+
+  expect(await persistOptions.persister.restoreClient()).toEqual(stored);
+});
+
+it('starts a new page for another account only after its tokens are saved', async () => {
+  const { authStorage, replace } = await launchApp();
 
   let finishSave = () => {};
   store.save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
@@ -68,5 +74,26 @@ it('starts a new page for another account only after its tokens are saved', asyn
   expect(replace).not.toHaveBeenCalled();
 
   await act(async () => finishSave());
+  expect(replace).toHaveBeenCalledWith('/');
+}, 20_000);
+
+it('waits for a token write queued while an earlier one is pending', async () => {
+  const { authStorage, replace } = await launchApp();
+  const finishSaves: (() => void)[] = [];
+  const pendingSave = () => new Promise<void>((resolve) => finishSaves.push(resolve));
+  store.save.mockImplementationOnce(pendingSave).mockImplementationOnce(pendingSave);
+
+  await act(async () => {
+    void authStorage.setTokens(jwt('user-B'), 'refresh-B');
+    await vi.waitFor(() => expect(finishSaves).toHaveLength(1));
+  });
+  await act(async () => {
+    void authStorage.setTokens(jwt('user-C'), 'refresh-C');
+    finishSaves[0]();
+    await vi.waitFor(() => expect(finishSaves).toHaveLength(2));
+  });
+  expect(replace).not.toHaveBeenCalled();
+
+  await act(async () => finishSaves[1]());
   expect(replace).toHaveBeenCalledWith('/');
 }, 20_000);

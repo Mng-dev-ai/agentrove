@@ -222,7 +222,13 @@ export const authStorage = {
     tokenListeners.add(listener);
     return () => tokenListeners.delete(listener);
   },
-  whenPersisted: (): Promise<unknown> => lastDesktopWrite,
+  whenPersisted: async (): Promise<void> => {
+    let write: Promise<boolean>;
+    do {
+      write = lastDesktopWrite;
+      await write;
+    } while (write !== lastDesktopWrite);
+  },
   reload: (): void => {
     if (isTauri() || !getStorage()) {
       return;
