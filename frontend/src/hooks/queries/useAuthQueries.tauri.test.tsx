@@ -183,6 +183,42 @@ describe('while the token store is slow', () => {
     expect(authStorage.hasAccountChanged()).toBe(row.replacesPage);
   });
 
+  it.each([
+    { then: 'user-B signs in', signsIn: true, pageAccount: 'user-A' },
+    { then: 'nobody signs in', signsIn: false, pageAccount: null },
+  ])(
+    'ends a removal that outlasted the wait with page account $pageAccount when $then',
+    async (row) => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) =>
+          url.endsWith('/auth/jwt/login')
+            ? pair(jwt('user-B'))
+            : new Response(null, { status: 204 }),
+        ),
+      );
+      authStorage.releaseAccount();
+      await authStorage.setTokens(jwt('user-A'), 'refresh-A');
+      const finishSave = holdSave();
+      const loggedOut = authService.logout(() => {});
+      await vi.advanceTimersByTimeAsync(5_000);
+      await loggedOut;
+
+      const loggedIn = row.signsIn
+        ? authService.login({ username: 'b@example.com', password: 'password' })
+        : undefined;
+      await vi.advanceTimersByTimeAsync(0);
+      const replacesPageAtSignIn = authStorage.hasAccountChanged();
+      finishSave();
+      await loggedIn;
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(replacesPageAtSignIn).toBe(row.signsIn);
+      expect(authStorage.getPageAccountId()).toBe(row.pageAccount);
+    },
+  );
+
   it('does not re-send a request whose refreshed token is saved after a sign-out', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith('/auth/jwt/refresh')) return pair(jwt('user-A', 'renewed'));
@@ -208,6 +244,23 @@ describe('while the token store is slow', () => {
     expect(await pending).toMatchObject({ status: 0 });
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/chats/all'))).toHaveLength(1);
   });
+});
+
+it('keeps the page account when the local state was not cleared', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  authStorage.releaseAccount();
+  await authStorage.setTokens(`h.${btoa(JSON.stringify({ sub: 'user-A' }))}.s`, 'refresh-A');
+
+  await authService.logout(() => {
+    throw new Error('storage blocked');
+  });
+
+  expect(authStorage.getToken()).toBeNull();
+  expect(authStorage.getPageAccountId()).toBe('user-A');
 });
 
 it('shows no notification for a channel reply while the stored tokens are being removed', async () => {

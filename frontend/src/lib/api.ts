@@ -355,7 +355,8 @@ class APIClient {
   ): Promise<boolean> {
     this.auth.reload();
     const sentWithoutSession = !sentToken && !ownerId && this.auth.getPageAccountId() !== null;
-    if (sentWithoutSession || isOtherAccount(ownerId, this.auth.getToken())) {
+    const pageLeftOwner = ownerId !== null && ownerId !== this.auth.getPageAccountId();
+    if (sentWithoutSession || pageLeftOwner || isOtherAccount(ownerId, this.auth.getToken())) {
       throw new RefreshTokenError(0);
     }
     if (!this.auth.canRefresh()) {

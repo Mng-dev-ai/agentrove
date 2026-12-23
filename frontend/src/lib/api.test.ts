@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 
 const { onSessionExpired } = vi.hoisted(() => ({ onSessionExpired: vi.fn() }));
 
@@ -580,6 +580,7 @@ describe('a 401 answered after another sign-in', () => {
     await signIn(accountA, 'refresh-A');
     const answer = holdFirst('/chat/chats/all');
     await authService.logout(() => {});
+    expect(authStorage.getPageAccountId()).toBeNull();
     const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
     await authService.login({ username: 'b@example.com', password: 'password' });
 
@@ -660,6 +661,57 @@ describe('a 401 answered after another sign-in', () => {
       expectHalfOfAccountBKept();
     });
 
+    it.each([
+      {
+        owner: 'account B',
+        signInAgain: () => authService.login({ username: 'b@example.com', password: 'password' }),
+      },
+      { owner: 'nobody', signInAgain: async () => {} },
+    ])('keeps them when an old 401 arrives on a page of $owner', async ({ signInAgain }) => {
+      await signIn(accountA, 'refresh-A');
+      const answer = holdFirst('/chat/chats/all');
+      const { grantLock } = holdRefreshLock();
+      const pending = apiClient.delete('/chat/chats/all').catch((error: unknown) => error);
+      await authService.logout(() => {});
+      await signInAgain();
+      localStorage.removeItem('auth_token');
+      localStorage.setItem('refresh_token', 'refresh-B');
+
+      answer(json({ detail: 'expired' }, 401));
+      await new Promise((resolve) => setTimeout(resolve));
+      storeHalfOfAccountB();
+      grantLock();
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentMutations()).toEqual([`Bearer ${accountA}`]);
+      expectHalfOfAccountBKept();
+    });
+
+    it('keeps them when a GET repeated after a 503 gets an old 401', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const renewed = jwtFor('user-A', 'renewed');
+      await signIn(accountA, 'refresh-A');
+      const answerFirst = holdFirst('/chat/chats');
+      const pending = apiClient.get('/chat/chats').catch((error: unknown) => error);
+      answerFirst(json({ detail: 'down' }, 503));
+      await vi.advanceTimersByTimeAsync(500);
+      await authService.logout(() => {});
+      await authService.login({ username: 'b@example.com', password: 'password' });
+      storeFromOtherTab(renewed, 'renewed-refresh-A');
+      storageEvent('auth_token', renewed);
+      storageEvent('refresh_token', 'renewed-refresh-A');
+      const answerRepeated = holdFirst('/chat/chats');
+      await vi.advanceTimersByTimeAsync(1000);
+      storeHalfOfAccountB();
+
+      answerRepeated(json({ detail: 'expired' }, 401));
+
+      expect(await pending).toMatchObject({ status: 0 });
+      expect(sentTo('/chat/chats')).toEqual([`Bearer ${accountA}`, `Bearer ${renewed}`]);
+      expectHalfOfAccountBKept();
+    });
+
     it('keeps them when getValidToken gets the refresh lock', async () => {
       const expired = `h.${btoa(JSON.stringify({ sub: 'user-A', exp: 1 }))}.s`;
       await signIn(expired, 'refresh-A');
@@ -735,6 +787,38 @@ describe('a 401 answered after another sign-in', () => {
       expect(sentTo(SEARCH)).toEqual([`Bearer ${accountA}`]);
       expectAccountBUntouched();
     });
+  });
+
+  it('keeps the first owner when a retry after a refresh is itself retried', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const SEARCH = '/chat/chats/search?q=secret';
+    const renewed = jwtFor('user-A', 'renewed');
+    await signIn(accountA, 'refresh-A');
+    fetchMock.mockImplementation((url) => {
+      if (String(url).endsWith('/auth/jwt/logout')) return Promise.resolve(json(null));
+      if (String(url).endsWith('/auth/jwt/login')) {
+        return Promise.resolve(tokens(accountB, 'refresh-B'));
+      }
+      if (isRefresh(url)) return new Promise((resolve) => (answers.refresh = resolve));
+      return Promise.resolve(json({}, [401, 503][sentTo(SEARCH).length - 1]));
+    });
+    const pending = apiClient.get(SEARCH).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(answers.refresh).toBeDefined());
+    await authService.logout(() => {});
+    await authService.login({ username: 'b@example.com', password: 'password' });
+    storeFromOtherTab(renewed, 'renewed-refresh-A');
+    answers.refresh!(json({ detail: 'invalid' }, 401));
+    await vi.advanceTimersByTimeAsync(500);
+    storeFromOtherTab(accountB, 'refresh-B');
+    storageEvent('auth_token', accountB);
+    storageEvent('refresh_token', 'refresh-B');
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sentTo(SEARCH)).toEqual([`Bearer ${accountA}`, `Bearer ${renewed}`]);
+    expectAccountBUntouched();
   });
 
   it('retries once with the token another tab rotated for the same account', async () => {
