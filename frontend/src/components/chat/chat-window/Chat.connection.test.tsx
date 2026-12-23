@@ -42,6 +42,8 @@ const hang = (_url: unknown, init?: RequestInit) =>
     );
   });
 
+const stallBody = () => new Response(new ReadableStream<Uint8Array>());
+
 const serveText = (text: string) => async (url: unknown) => {
   const path = String(url);
   if (path.includes('/chats/c1/messages')) {
@@ -414,6 +416,46 @@ describe('Chat without an answer from the server', () => {
     isDetailHung = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await advance(100);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('server text')).toBeTruthy();
+  });
+
+  it('fails a first read whose body stalls, and recovers on Retry', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes('/chats/c1/messages') ? stallBody() : serve(url),
+    );
+    openChat();
+    await advance(19_900);
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+    await advance(200);
+    expect(screen.getByText("Couldn't load this chat")).toBeTruthy();
+    expect(messageRequests()).toHaveLength(1);
+
+    fetchMock.mockImplementation(serve);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await advance(100);
+    expect(messageRequests()).toHaveLength(2);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+  });
+
+  it('keeps the messages in view when the body of the detail stalls, and recovers on Retry', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/chats/c1') ? stallBody() : serve(url),
+    );
+    openChat();
+    await advance(19_900);
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    await advance(200);
+    expect(screen.getByText("Couldn't refresh this chat")).toBeTruthy();
+    expect(screen.getByText('server text')).toBeTruthy();
+    expect(requests('/chats/c1')).toHaveLength(1);
+
+    fetchMock.mockImplementation(serve);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(100);
+    expect(requests('/chats/c1')).toHaveLength(2);
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByText('server text')).toBeTruthy();
   });
