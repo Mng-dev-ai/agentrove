@@ -77,12 +77,21 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   }, [chatId, machineId, queryClient]);
 
   // The error of an older page stays on the query while a later refetch runs
-  const olderPageErrorRef = useRef<Error>(undefined);
-  if (messagesQuery.isFetchNextPageError) olderPageErrorRef.current = messagesQuery.error;
+  const olderPageFailureRef = useRef<{ chatId?: string; error: Error; loadedPages: number }>(
+    undefined,
+  );
+  if (olderPageFailureRef.current?.chatId !== chatId) olderPageFailureRef.current = undefined;
+  if (messagesQuery.isFetchNextPageError) {
+    const { error, data } = messagesQuery;
+    olderPageFailureRef.current = { chatId, error, loadedPages: data.pages.length };
+  }
+  const olderPageFailure = olderPageFailureRef.current;
   const olderPageFailed =
-    lastReadFailed(messagesQuery) && messagesQuery.error === olderPageErrorRef.current;
+    !!olderPageFailure &&
+    messagesQuery.hasNextPage &&
+    messagesQuery.data?.pages.length === olderPageFailure.loadedPages;
   const outdatedReadAtRef = useRef<number>(undefined);
-  if (lastReadFailed(messagesQuery) && !olderPageFailed) {
+  if (lastReadFailed(messagesQuery) && messagesQuery.error !== olderPageFailure?.error) {
     outdatedReadAtRef.current = messagesQuery.dataUpdatedAt;
   }
   const modelsQuery = useModelsQuery({ machineId });
