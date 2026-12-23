@@ -1,13 +1,14 @@
 import ast
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.main as main_module
@@ -313,6 +314,8 @@ async def test_admin_delete_user_clears_the_cache_of_every_chat_and_channel(
     chat = await create_chat_row(db_session, user, workspace)
     member_chat = await create_chat_row(db_session, user, workspace)
     member_chat.channel_id = channel.id
+    deleted_chat = await create_chat_row(db_session, user, workspace)
+    deleted_chat.deleted_at = datetime.now(timezone.utc)
     await db_session.commit()
     store = endpoint_cache.store
     await ChannelQueueService(store).add_message(
@@ -321,6 +324,7 @@ async def test_admin_delete_user_clears_the_cache_of_every_chat_and_channel(
     keys = [
         *await fill_chat_cache(store, chat.id),
         *await fill_chat_cache(store, member_chat.id),
+        *await fill_chat_cache(store, deleted_chat.id),
         REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id),
     ]
     await create_superuser(db_session, "delete-admin@example.com")
@@ -383,6 +387,36 @@ async def test_admin_delete_user_survives_a_cache_failure(
     assert await db_session.scalar(select(User.id).where(User.id == user.id)) is None
     assert f"Failed to clear queues ['{chat.id}']" in caplog.text
     assert f"Failed to clear context usage of chats ['{chat.id}']" in caplog.text
+
+
+def fail_delete(*_args: object) -> None:
+    raise RuntimeError("delete failed")
+
+
+async def test_admin_delete_user_that_fails_keeps_the_cache(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    keys = await fill_chat_cache(endpoint_cache.store, chat.id)
+    await create_superuser(db_session, "delete-admin@example.com")
+    await admin_login(client, "delete-admin@example.com")
+
+    event.listen(User, "before_delete", fail_delete)
+    try:
+        with pytest.raises(RuntimeError, match="delete failed"):
+            await client.delete(f"/admin/user/delete?pks={user.id}")
+    finally:
+        event.remove(User, "before_delete", fail_delete)
+
+    assert await db_session.scalar(select(Chat.id).where(Chat.id == chat.id))
+    assert await remaining_keys(endpoint_cache.store, keys) == keys
 
 
 class AsyncCallRecorder:
