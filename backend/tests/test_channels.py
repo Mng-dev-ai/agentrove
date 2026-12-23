@@ -11,13 +11,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import select, update
+from sqlalchemy import event as sa_event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.endpoints import chat as chat_endpoint
 from app.catalog import MODELS
+from app.constants import REDIS_KEY_CHANNEL_QUEUE
 from app.core.security import create_mcp_access_token
-from app.db.session import SessionLocal, begin_immediate
+from app.db.session import SessionLocal, begin_immediate, engine
 from app.models.db_models.channel import (
     Channel,
     ChannelDelivery,
@@ -34,6 +35,7 @@ from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.schemas.channel import ChannelCreate, ChannelMemberCreate
 from app.models.schemas.chat import ChatRequest
+from app.models.schemas.queue import QueuedMessageEdit
 from app.models.schemas.sandbox import GitCheckoutResponse
 from app.models.types import AgentKind
 from app.services.agent import AgentService
@@ -51,7 +53,9 @@ from app.services.channels.service import channel_service
 from app.services.channels.engine import MAX_ATTEMPTS, ChannelEngine, channel_engine
 from app.services.chat import ChatService
 from app.services.chat_events import ChatEventPublisher
+from app.services.exceptions import ChannelException
 from app.services.message import MessageService
+from app.services.queue import ChannelQueueService
 from app.services.sandbox_providers.base import SandboxProvider
 from app.services.streaming.recovery import DeadStreamRecovery
 from app.services.streaming.runtime import ChatStreamRuntime
@@ -60,11 +64,15 @@ from app.services.subthread_wake import SubThreadWake
 
 from tests.conftest import LoginClient, UserFactory
 from tests.test_chat_events import CHAT_EVENTS, event_of
+from tests.test_infra import admin_login, create_superuser
 from tests.helpers import (
     RACE_WINDOW_SECONDS,
+    EndpointCache,
     FakeProviderFactory,
     create_authenticated_workspace,
     create_chat_row,
+    fill_chat_cache,
+    remaining_keys,
 )
 
 
@@ -1936,6 +1944,185 @@ async def test_owner_can_read_rename_and_delete_channel(
         await db_session.scalars(select(Chat).where(Chat.id.in_(chat_ids)))
     ).all() == []
     assert channel_id not in channel_engine.states
+
+
+async def test_deleting_a_channel_clears_the_cache_of_its_member_chats(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    endpoint_cache: EndpointCache,
+) -> None:
+    keys = [
+        key
+        for member in channel_state.channel.members
+        for key in await fill_chat_cache(endpoint_cache.store, member.chat_id)
+    ]
+
+    response = await client.delete(
+        f"/api/v1/channels/{channel_state.channel.id}", headers=owner[0]
+    )
+
+    assert response.status_code == 204, response.text
+    assert await remaining_keys(endpoint_cache.store, keys) == []
+
+
+async def admin_delete_user(
+    client: AsyncClient, db_session: AsyncSession, user_id: UUID
+) -> Response:
+    await create_superuser(db_session, "delete-admin@example.com")
+    await admin_login(client, "delete-admin@example.com")
+    return await client.delete(f"/admin/user/delete?pks={user_id}")
+
+
+class HeldCall:
+    # Stops a call before it runs, until released.
+    def __init__(self, call: Callable[..., Awaitable[Any]]) -> None:
+        self.call = call
+        self.reached = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        self.reached.set()
+        await self.release.wait()
+        return await self.call(*args, **kwargs)
+
+
+async def test_account_delete_during_a_queue_drain_leaves_no_prompt_or_retry(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel_id = channel_state.channel.id
+    await ChannelQueueService(endpoint_cache.store).add_message(
+        str(channel_id), QueuedMessageEdit(content="queued", device_ids=frozenset())
+    )
+    insert = HeldCall(channel_engine.messages.new_message)
+    monkeypatch.setattr(channel_engine.messages, "new_message", insert)
+    channel_state.paused = False
+    drain = asyncio.create_task(channel_engine.dispatch_queued(channel_state.channel))
+    await insert.reached.wait()
+
+    delete = asyncio.create_task(admin_delete_user(client, db_session, owner[1].id))
+    async with asyncio.timeout(5):
+        while await channel_exists(channel_id):
+            await asyncio.sleep(0.01)
+    # A delete that does not wait for the drain finishes its cleanup here.
+    await asyncio.wait({delete}, timeout=RACE_WINDOW_SECONDS)
+    insert.release.set()
+    await drain
+    response = await delete
+
+    assert response.status_code == 200, response.text
+    key = REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel_id)
+    assert await endpoint_cache.store.get(key) is None
+    assert channel_state.timer is None
+    assert channel_id not in channel_engine.states
+
+
+async def channel_exists(channel_id: UUID) -> bool:
+    async with SessionLocal() as db:
+        return await db.get(Channel, channel_id) is not None
+
+
+async def test_send_now_overtaken_by_an_account_delete_does_not_requeue(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = channel_state.channel
+    queue = ChannelQueueService(endpoint_cache.store)
+    queued = await queue.add_message(
+        str(channel.id), QueuedMessageEdit(content="queued", device_ids=frozenset())
+    )
+    post = HeldCall(channel_engine.post)
+    monkeypatch.setattr(channel_engine, "post", post)
+    send = asyncio.create_task(
+        channel_engine.send_queued_now(channel, queue, queued.id, frozenset())
+    )
+    await post.reached.wait()
+    channel_state.paused = False
+    channel_engine.schedule(channel_state, asyncio.get_running_loop().time() + 60)
+
+    response = await admin_delete_user(client, db_session, owner[1].id)
+    post.release.set()
+    with pytest.raises(ChannelException, match="Channel not found"):
+        await send
+
+    assert response.status_code == 200, response.text
+    key = REDIS_KEY_CHANNEL_QUEUE.format(queue_id=channel.id)
+    assert await endpoint_cache.store.get(key) is None
+    assert channel_state.timer is None
+
+
+def fail_channel_delete(
+    _conn: Any, _cursor: Any, statement: str, *_args: object
+) -> None:
+    if statement.startswith("DELETE FROM channels"):
+        raise RuntimeError("delete failed")
+
+
+async def test_send_now_after_a_failed_channel_delete_keeps_the_prompt(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    endpoint_cache: EndpointCache,
+) -> None:
+    base = f"/api/v1/channels/{channel_state.channel.id}"
+    queue = ChannelQueueService(endpoint_cache.store)
+    queued = await queue.add_message(
+        str(channel_state.channel.id),
+        QueuedMessageEdit(content="queued", device_ids=frozenset()),
+    )
+    sa_event.listen(engine.sync_engine, "before_cursor_execute", fail_channel_delete)
+    try:
+        with pytest.raises(RuntimeError, match="delete failed"):
+            await client.delete(base, headers=owner[0])
+    finally:
+        sa_event.remove(
+            engine.sync_engine, "before_cursor_execute", fail_channel_delete
+        )
+
+    response = await client.post(f"{base}/queue/{queued.id}/send-now", headers=owner[0])
+
+    assert response.status_code == 404, response.text
+    kept = await client.get(f"{base}/queue", headers=owner[0])
+    assert [item["content"] for item in kept.json()] == ["queued"]
+
+
+async def test_account_delete_ends_an_active_member_turn_without_retries(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+) -> None:
+    channel_runtime.events = [("assistant_text", {"text": "Working on it"})]
+    channel_runtime.gate = asyncio.Event()
+    await channel_engine.messages.new_message(
+        channel_state, "Please start", device_ids=frozenset()
+    )
+    channel_state.paused = False
+    await channel_engine.wake(channel_state)
+    await channel_runtime.emitted.wait()
+    (turn,) = channel_state.turns.values()
+    assert turn.message is not None
+    assert turn.task is not None
+
+    response = await admin_delete_user(client, db_session, owner[1].id)
+
+    assert response.status_code == 200, response.text
+    assert turn.task.done()
+    assert channel_state.retries == {}
+    assert channel_state.timer is None
+    await channel_engine.shutdown()
 
 
 async def test_first_post_with_generate_title_names_the_channel_and_announces_it(

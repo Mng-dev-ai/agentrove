@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Generic, TypeVar, cast
 from uuid import UUID, uuid4
@@ -180,10 +181,16 @@ class BaseQueueService(Generic[ItemT]):
             return next_msg
 
     async def requeue_message(
-        self, queue_id: str, message_data: dict[str, Any]
-    ) -> None:
+        self,
+        queue_id: str,
+        message_data: dict[str, Any],
+        only_if: Callable[[], Awaitable[bool]] | None = None,
+    ) -> bool:
         # Front of queue so a failed process is retried next.
         async with self._lock(queue_id):
+            # Checked under the lock: a delete committing later clears after the write.
+            if only_if is not None and not await only_if():
+                return False
             key = self._queue_key(queue_id)
             queue = await self._read_queue(key)
             automation_id = message_data.get("automation_id")
@@ -194,6 +201,7 @@ class BaseQueueService(Generic[ItemT]):
                 ]
             queue.insert(0, message_data)
             await self._write_queue(key, queue)
+            return True
 
 
 class QueueService(BaseQueueService[QueuedMessage]):

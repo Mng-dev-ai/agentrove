@@ -15,6 +15,11 @@ from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import (
+    REDIS_KEY_CHAT_CONTEXT_USAGE,
+    REDIS_KEY_CHAT_QUEUE,
+    REDIS_KEY_CHAT_QUEUE_SEND_NOW,
+)
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.models.db_models.chat import Chat
@@ -22,8 +27,10 @@ from app.models.db_models.push import PushDelivery
 from app.models.db_models.refresh_token import RefreshToken
 from app.models.db_models.user import User, UserSettings
 from app.models.db_models.workspace import Workspace
+from app.models.schemas.queue import QueuedMessageBase
 from app.services.fork import ForkService
 from app.services.message import MessageService
+from app.services.queue import QueueService
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.utils.cache import CachePubSub, CacheStore, MemoryStore
 from app.services.sandbox_providers.base import SandboxProvider
@@ -608,3 +615,26 @@ async def advertised_names(
     return [
         command["value"] for command in response.json()["builtin_slash_commands"][kind]
     ]
+
+
+async def fill_chat_cache(store: CacheStore, chat_id: UUID) -> list[str]:
+    queue_id = str(chat_id)
+    queue = QueueService(store)
+    queued = await queue.add_message(
+        queue_id,
+        QueuedMessageBase(content="queued", device_ids=frozenset(), model_id="sonnet"),
+    )
+    await queue.mark_send_now(queue_id, str(queued.id), frozenset())
+    context_usage_key = REDIS_KEY_CHAT_CONTEXT_USAGE.format(chat_id=queue_id)
+    await store.set(context_usage_key, "{}")
+    keys = [
+        REDIS_KEY_CHAT_QUEUE.format(queue_id=queue_id),
+        REDIS_KEY_CHAT_QUEUE_SEND_NOW.format(chat_id=queue_id),
+        context_usage_key,
+    ]
+    assert await remaining_keys(store, keys) == keys
+    return keys
+
+
+async def remaining_keys(store: CacheStore, keys: list[str]) -> list[str]:
+    return [key for key in keys if await store.get(key) is not None]

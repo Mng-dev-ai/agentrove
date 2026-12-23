@@ -777,9 +777,14 @@ class ChannelService(BaseDbService[Channel]):
                     self.chats.sandbox_for_workspace(chat.workspace)
                 ).remove_worktree(chat.sandbox_id, chat.worktree_cwd)
         async with self.session_factory() as db:
-            await db.execute(delete(Chat).where(Chat.channel_id == channel.id))
+            chat_ids = list(
+                await db.scalars(
+                    delete(Chat).where(Chat.channel_id == channel.id).returning(Chat.id)
+                )
+            )
             await db.execute(delete(Channel).where(Channel.id == channel.id))
             await db.commit()
+        await self.chats.release_deleted_chats(chat_ids)
         await ChannelQueueService.clear_queues([str(channel.id)])
         self.engine.drop(channel)
 
