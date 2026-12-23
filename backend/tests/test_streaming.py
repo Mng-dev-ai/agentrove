@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from acp.schema import PermissionOption, ToolCallStart, ToolCallUpdate, UsageUpd
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import event as sa_event, select, text, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import MODELS
@@ -60,6 +62,7 @@ from app.services.subthread_wake import SubThreadWake
 
 from tests.conftest import LoginClient, UserFactory
 from tests.helpers import (
+    RACE_WINDOW_SECONDS,
     EndpointCache,
     FakeProviderFactory,
     FakeSandboxProvider,
@@ -1832,6 +1835,131 @@ async def test_post_turn_handoff_does_not_start_a_turn_in_a_deleted_chat(
     assert ChatStreamRuntime.has_active_chat(str(chat.id)) is False
     assert await user_prompts(db_session, chat.id) == ["First prompt"]
     assert await queued_contents(endpoint_cache, chat.id) == []
+
+
+@asynccontextmanager
+async def failing_session() -> AsyncIterator[AsyncSession]:
+    raise SQLAlchemyError("database unavailable")
+    yield  # unreachable: makes this a generator
+
+
+async def queue_and_pop(cache: EndpointCache, chat_id: UUID) -> dict[str, Any]:
+    queue = QueueService(cache.store)
+    await queue.add_message(
+        str(chat_id),
+        QueuedMessageBase(
+            content="Popped", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+    )
+    popped = await queue.pop_next_message(str(chat_id))
+    assert popped is not None
+    return popped
+
+
+async def test_post_turn_requeue_cancelled_by_a_chat_delete_leaves_no_prompt(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    acp_factory: FakeAcpSessionFactory,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace, session_id="deleted-3")
+    acp_factory.queue(
+        FakeAcpSession(
+            [[StreamEvent(type="assistant_text", text="Done")]], session_id="deleted-3"
+        )
+    )
+    await QueueService(endpoint_cache.store).add_message(
+        str(chat.id),
+        QueuedMessageBase(
+            content="Queued", model_id=TEST_MODEL_ID, device_ids=frozenset()
+        ),
+    )
+    requeue_check = asyncio.Event()
+    start_checked = False
+
+    async def chat_is_deleted(*_args: object) -> bool:
+        # The first check refuses the queued turn, the second guards the requeue.
+        nonlocal start_checked
+        if start_checked:
+            requeue_check.set()
+            await asyncio.Event().wait()
+        start_checked = True
+        return False
+
+    monkeypatch.setattr(ChatStreamRuntime, "_chat_is_live", chat_is_deleted)
+    sent = await send_message(
+        client,
+        headers,
+        chat_id=str(chat.id),
+        model_id=TEST_MODEL_ID,
+        prompt="First prompt",
+        permission_mode="bypassPermissions",
+    )
+    assert sent.status_code == 200
+    turn = find_background_task(chat.id)
+    await asyncio.wait_for(requeue_check.wait(), timeout=5)
+
+    await session_registry.terminate(str(chat.id))
+
+    assert turn.cancelled()
+    assert await queued_contents(endpoint_cache, chat.id) == []
+
+
+async def test_requeue_checks_the_chat_and_writes_under_the_queue_lock(
+    db_session: AsyncSession,
+    create_user: UserFactory,
+    login: LoginClient,
+    endpoint_cache: EndpointCache,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, user, workspace = await create_authenticated_workspace(
+        db_session, create_user, login
+    )
+    chat = await create_chat_row(db_session, user, workspace)
+    popped = await queue_and_pop(endpoint_cache, chat.id)
+    chat_is_live = ChatStreamRuntime._chat_is_live
+    checked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def held_check(*args: Any) -> bool:
+        live = await chat_is_live(*args)
+        checked.set()
+        await release.wait()
+        return live
+
+    monkeypatch.setattr(ChatStreamRuntime, "_chat_is_live", held_check)
+    requeue = asyncio.create_task(
+        ChatStreamRuntime._requeue_message_quietly(str(chat.id), popped, SessionLocal)
+    )
+    await checked.wait()
+    assert await queued_contents(endpoint_cache, chat.id) == []
+
+    # The chat is deleted after the check saw it live.
+    clear = asyncio.create_task(QueueService.clear_queues([str(chat.id)]))
+    await asyncio.wait({clear}, timeout=RACE_WINDOW_SECONDS)
+    release.set()
+    await asyncio.gather(requeue, clear)
+
+    assert await queued_contents(endpoint_cache, chat.id) == []
+
+
+async def test_requeue_keeps_the_prompt_when_the_chat_check_fails(
+    endpoint_cache: EndpointCache,
+) -> None:
+    chat_id = uuid4()
+    popped = await queue_and_pop(endpoint_cache, chat_id)
+
+    await ChatStreamRuntime._requeue_message_quietly(
+        str(chat_id), popped, failing_session
+    )
+
+    assert await queued_contents(endpoint_cache, chat_id) == ["Popped"]
 
 
 async def test_refused_steering_does_not_restore_the_queue_of_a_deleted_chat(

@@ -444,11 +444,12 @@ class ChatStreamRuntime:
                     return True
                 finally:
                     if not injected:
-                        await queue.requeue_message(chat_id, queued)
-                        await queue.mark_send_now(chat_id, queued["id"], frozenset())
-                        await cls._clear_queue_if_deleted(
-                            queue, chat_id, runtime.session_factory
+                        await queue.requeue_message(
+                            chat_id,
+                            queued,
+                            partial(cls._may_requeue, chat_id, runtime.session_factory),
                         )
+                        await queue.mark_send_now(chat_id, queued["id"], frozenset())
 
     @classmethod
     async def steer_app_notice(
@@ -903,13 +904,14 @@ class ChatStreamRuntime:
         return live is not None
 
     @classmethod
-    async def _clear_queue_if_deleted(
-        cls, queue: QueueService, chat_id: str, session_factory: SessionFactoryType
-    ) -> None:
-        # Call after a requeue, not before: a delete that commits after this check
-        # clears the queue itself.
-        if not await cls._chat_is_live(UUID(chat_id), session_factory):
-            await queue.clear_queue(chat_id)
+    async def _may_requeue(
+        cls, chat_id: str, session_factory: SessionFactoryType
+    ) -> bool:
+        try:
+            return await cls._chat_is_live(UUID(chat_id), session_factory)
+        except SQLAlchemyError:
+            # The start may have failed on the same error; don't lose the prompt.
+            return True
 
     @classmethod
     async def _requeue_message_quietly(
@@ -920,10 +922,14 @@ class ChatStreamRuntime:
     ) -> None:
         try:
             async with cache_connection() as cache:
-                queue = QueueService(cache)
-                await queue.requeue_message(chat_id, queued_msg)
-                logger.info("Re-queued message %s after failed start", queued_msg["id"])
-                await cls._clear_queue_if_deleted(queue, chat_id, session_factory)
+                if await QueueService(cache).requeue_message(
+                    chat_id,
+                    queued_msg,
+                    partial(cls._may_requeue, chat_id, session_factory),
+                ):
+                    logger.info(
+                        "Re-queued message %s after failed start", queued_msg["id"]
+                    )
         except Exception as exc:
             logger.error("Failed to re-queue message: %s", exc)
 
