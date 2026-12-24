@@ -29,7 +29,7 @@ import { followMachinesFromOtherTabs } from '@/services/machineActions';
 import { authService } from '@/services/authService';
 import { toasterConfig } from '@/config/toaster';
 import { AuthRoute } from '@/components/routes/AuthRoute/AuthRoute';
-import { setApiPort } from '@/lib/api';
+import { apiClient, setApiPort } from '@/lib/api';
 import { isTauri, invoke } from '@tauri-apps/api/core';
 import { isDesktopApp, isMobileApp } from '@/utils/platform';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -287,6 +287,7 @@ export default function App() {
       .finally(() => {
         if (cancelled) return;
         useAuthStore.getState().setAuthenticated(!!authStorage.getToken());
+        if (isMobileApp()) apiClient.renewTokenAtLaunch();
         setAuthHydrated(true);
       });
 

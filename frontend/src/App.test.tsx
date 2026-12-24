@@ -10,6 +10,7 @@ import type { User } from '@/types/user.types';
 
 const tauri = vi.hoisted(() => ({
   isTauri: true,
+  isMobileApp: false,
   token: null as string | null,
   invoke: vi.fn(),
   show: vi.fn(),
@@ -40,6 +41,11 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ show: tauri.show }),
 }));
 
+vi.mock('@/utils/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/platform')>()),
+  isMobileApp: () => tauri.isMobileApp,
+}));
+
 vi.mock('@/utils/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/storage')>();
   return {
@@ -47,7 +53,7 @@ vi.mock('@/utils/storage', async (importOriginal) => {
     authStorage: {
       ...actual.authStorage,
       hydrate: () => Promise.resolve(),
-      getToken: () => tauri.token,
+      getToken: () => tauri.token ?? actual.authStorage.getToken(),
     },
   };
 });
@@ -314,5 +320,115 @@ describe('App signed-in web launch', () => {
       await vi.waitFor(async () => expect(await isSettled()).toBe(true));
       expect(getActiveStreams).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('App phone launch', () => {
+  const token = (id: string, exp: number) =>
+    `h.${btoa(JSON.stringify({ sub: 'user-a', id, exp }))}.s`;
+  const expired = token('stored', 1);
+  const fresh = token('renewed', 4_102_444_800);
+  let accepted: string[];
+  let refresh: () => Promise<Response>;
+
+  const requests = (path: string) =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith(path))
+      .map(([, init]) => new Headers(init?.headers).get('Authorization')?.slice('Bearer '.length));
+
+  async function openHome() {
+    await renderApp();
+    await vi.waitFor(() => expect(pages.rendered.has('HomePage')).toBe(true));
+  }
+
+  // The mocked storage module outlives vi.resetModules, and so does its token cache.
+  async function storeTokens(access: string | null) {
+    localStorage.clear();
+    if (access) {
+      localStorage.setItem('auth_token', access);
+      localStorage.setItem('refresh_token', 'refresh-a');
+    }
+    const { authStorage } = await import('@/utils/storage');
+    authStorage.reload();
+  }
+
+  beforeEach(async () => {
+    await vi.dynamicImportSettled();
+    vi.resetModules();
+    mockPage('HomePage');
+    pages.rendered.clear();
+    tauri.isTauri = false;
+    tauri.isMobileApp = true;
+    tauri.token = null;
+    await storeTokens(expired);
+    tauri.show.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: (_name: string, callback: () => unknown) => callback() },
+    });
+    accepted = [fresh];
+    refresh = async () => Response.json({ access_token: fresh, refresh_token: 'next-a' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/auth/jwt/refresh')) return refresh();
+      const sent = new Headers(init?.headers).get('Authorization');
+      if (!accepted.some((value) => sent === `Bearer ${value}`)) {
+        return Response.json({ detail: 'expired' }, { status: 401 });
+      }
+      if (String(url).endsWith('/auth/me')) return Response.json({ id: 'user-a' });
+      if (String(url).endsWith('/active-streams')) return Response.json([]);
+      return new Promise<Response>(() => {});
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await storeTokens(null);
+    tauri.isMobileApp = false;
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('renews an expired token once and sends the first GETs with the new one', async () => {
+    await openHome();
+
+    expect(requests('/auth/jwt/refresh')).toHaveLength(1);
+    expect(requests('/auth/me')).toEqual([fresh]);
+    expect(requests('/active-streams')).toEqual([fresh]);
+  });
+
+  it('refreshes once when a fast clock makes every token look expired', async () => {
+    const minutesAgo = Math.floor(Date.now() / 1000) - 5 * 60;
+    const stored = token('stored', minutesAgo);
+    const renewed = token('renewed', minutesAgo);
+    await storeTokens(stored);
+    accepted = [stored, renewed];
+    refresh = async () => Response.json({ access_token: renewed, refresh_token: 'next-a' });
+    await openHome();
+    const { apiClient } = await import('@/lib/api');
+    await Promise.all([apiClient.get('/auth/me'), apiClient.get('/auth/me')]);
+
+    expect(requests('/auth/me')).toEqual([renewed, renewed, renewed]);
+    expect(requests('/auth/jwt/refresh')).toHaveLength(1);
+  });
+
+  it('sends nothing when signed out', async () => {
+    await storeTokens(null);
+    await renderApp();
+
+    expect(await screen.findByText('login form')).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('opens and stays signed in when the refresh cannot reach the server', async () => {
+    let failRefresh!: (error: Error) => void;
+    refresh = () => new Promise((_, reject) => (failRefresh = reject));
+    accepted = [expired];
+    await renderApp();
+    failRefresh(new TypeError('Load failed'));
+    await vi.waitFor(() => expect(pages.rendered.has('HomePage')).toBe(true));
+
+    expect(requests('/auth/me')).toEqual([expired]);
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-a');
+    expect(screen.queryByText('login form')).toBeNull();
   });
 });
