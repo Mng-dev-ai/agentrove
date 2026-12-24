@@ -7,7 +7,7 @@ import {
   patchQueryData,
 } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
-import { chatQuery } from '@/hooks/queries/useChatQueries';
+import { chatQuery, dropArchivedCopies } from '@/hooks/queries/useChatQueries';
 import { addAttachmentInCache, insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { chatMachineId } from '@/store/machineOrigin';
@@ -16,7 +16,6 @@ import { useUIStore } from '@/store/uiStore';
 import { resyncActiveStreams } from '@/utils/activeStreams';
 import { subscribeChatEventsFeed } from '@/utils/chatEventsFeed';
 import { logger } from '@/utils/logger';
-import { dropSavedChats } from '@/utils/savedChats';
 import type { Chat, ChatEvent } from '@/types/chat.types';
 import type { ActiveStreamSnapshot } from '@/types/stream.types';
 
@@ -90,7 +89,7 @@ function applyChatEvent(
   }
 
   if (parsed.kind === 'chat_archived' || parsed.kind === 'chat_unarchived') {
-    if (parsed.kind === 'chat_archived') dropSavedChats((id) => id === parsed.chat_id);
+    if (parsed.kind === 'chat_archived') dropArchivedCopies(queryClient, parsed.chat_id);
     void invalidateMachineChatLists(queryClient, origin.machineId);
     // Through chatQuery: mutation-seeded details have no queryFn, and the home redirect
     // reads unobserved ones

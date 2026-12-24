@@ -11,15 +11,23 @@ import {
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { checkChatStatus, getChat, localSource, localStreams, machineSource, machineStreams } =
-  vi.hoisted(() => ({
-    checkChatStatus: vi.fn(),
-    getChat: vi.fn(),
-    localSource: vi.fn(),
-    localStreams: vi.fn(),
-    machineSource: vi.fn(),
-    machineStreams: vi.fn(),
-  }));
+const {
+  checkChatStatus,
+  getChat,
+  getSubThreads,
+  localSource,
+  localStreams,
+  machineSource,
+  machineStreams,
+} = vi.hoisted(() => ({
+  checkChatStatus: vi.fn(),
+  getChat: vi.fn(),
+  getSubThreads: vi.fn(),
+  localSource: vi.fn(),
+  localStreams: vi.fn(),
+  machineSource: vi.fn(),
+  machineStreams: vi.fn(),
+}));
 
 vi.mock('@/services/chatService', () => ({
   chatService: {
@@ -28,6 +36,7 @@ vi.mock('@/services/chatService', () => ({
     getActiveStreams: (machineId: string) =>
       machineId === 'local' ? localStreams() : machineStreams(),
     getChat: (chatId: string) => getChat(chatId),
+    getSubThreads: (chatId: string) => getSubThreads(chatId),
     checkChatStatus: (chatId: string) => checkChatStatus(chatId),
   },
 }));
@@ -326,19 +335,6 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     },
   );
 
-  it('removes the saved copy of an archived chat that has no cached detail', async () => {
-    vi.spyOn(platform, 'isMobileApp').mockReturnValue(true);
-    savedChatsStorage.write([
-      { id: 'uncached', savedAt: Date.now(), items: [] },
-      { id: 'other', savedAt: Date.now(), items: [] },
-    ]);
-    const source = await mount(origin);
-    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: 'uncached' }));
-    expect(savedChatsStorage.read().map(({ id }) => id)).toEqual(['other']);
-    savedChatsStorage.clear();
-    vi.mocked(platform.isMobileApp).mockRestore();
-  });
-
   it('ends on the later event when an unarchive overlaps the archive fetch', async () => {
     const rootId = `root-${chatId}`;
     const archived = makeChat(rootId, { archived_at: '2024-01-02T00:00:00Z' });
@@ -589,6 +585,21 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     );
     expect(useUIStore.getState().chatTabs).toEqual([]);
     expect(trackedStreams()).toEqual([]);
+  });
+});
+
+describe('chat events from the local origin', () => {
+  it('removes the saved copies of an archived chat and of its sub-thread, neither cached', async () => {
+    vi.spyOn(platform, 'isMobileApp').mockReturnValue(true);
+    getSubThreads.mockResolvedValue([makeChat('child')]);
+    savedChatsStorage.write(
+      ['uncached', 'child', 'other'].map((id) => ({ id, savedAt: Date.now(), items: [] })),
+    );
+    const source = await mount(ORIGINS[0]);
+    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: 'uncached' }));
+    await waitFor(() => expect(savedChatsStorage.read().map(({ id }) => id)).toEqual(['other']));
+    savedChatsStorage.clear();
+    vi.mocked(platform.isMobileApp).mockRestore();
   });
 });
 
