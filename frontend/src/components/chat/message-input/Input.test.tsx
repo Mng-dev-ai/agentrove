@@ -49,6 +49,7 @@ function Composer({
   isLoading = false,
   selectedModelId = 'claude-x',
   attachedFiles = null,
+  sendHeld,
   onSubmit,
   onStopStream,
 }: {
@@ -56,6 +57,7 @@ function Composer({
   isLoading?: boolean;
   selectedModelId?: string;
   attachedFiles?: File[] | null;
+  sendHeld?: boolean;
   onSubmit: (e: FormEvent) => void;
   onStopStream: () => void;
 }) {
@@ -74,6 +76,7 @@ function Composer({
           onModelChange={vi.fn()}
           chatId="chat-1"
           attachedFiles={attachedFiles}
+          sendHeld={sendHeld}
         />
       </ChatProvider>
       <Toaster />
@@ -86,6 +89,7 @@ function renderComposer(props: {
   isLoading?: boolean;
   selectedModelId?: string;
   attachedFiles?: File[];
+  sendHeld?: boolean;
 }) {
   const onSubmit = vi.fn((e: FormEvent) => e.preventDefault());
   const onStopStream = vi.fn();
@@ -262,6 +266,17 @@ describe('Input send/queue path', () => {
     expect(onStopStream).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Stop generating'));
     expect(onStopStream).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops a running turn while Send is held, and neither sends nor queues', () => {
+    const { onSubmit, onStopStream, send } = renderComposer({ isStreaming: true, sendHeld: true });
+    fireEvent.click(screen.getByLabelText('Stop generating'));
+    expect(onStopStream).toHaveBeenCalledTimes(1);
+
+    send('hello');
+    expect(screen.getByLabelText<HTMLButtonElement>('Send message').disabled).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(queueService.queueMessage).not.toHaveBeenCalled();
   });
 
   it('does not stop the starting turn on a second Enter right after sending', () => {

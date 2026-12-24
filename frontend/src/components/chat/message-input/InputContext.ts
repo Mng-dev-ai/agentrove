@@ -90,7 +90,7 @@ export function isSendDisabled(state: InputState): boolean {
     sendStatus === 'idle' ||
     state.isEnhancing ||
     state.isDisabled ||
-    state.isSendHeld ||
-    ((state.recorder.state.status !== 'idle' || !state.videosReady) && sendStatus === 'ready')
+    ((state.isSendHeld || state.recorder.state.status !== 'idle' || !state.videosReady) &&
+      sendStatus === 'ready')
   );
 }
