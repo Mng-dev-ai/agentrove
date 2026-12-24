@@ -170,10 +170,10 @@ describe('reading and writing copies', () => {
     expect(savedIds()).toEqual([]);
   });
 
-  it('shows no copy outside the phone layout', () => {
+  it('shows the copy at tablet width too', () => {
     savedChatsStorage.write([copyOf('c1')]);
-    vi.stubGlobal('innerWidth', 768);
-    expect(openMessages('c1').result.current.data).toBeUndefined();
+    vi.stubGlobal('innerWidth', 1024);
+    expect(openMessages('c1').result.current.data?.pages[0].items[0].content_text).toBe('text');
   });
 
   it('loads the messages when the storage refuses the copy', async () => {

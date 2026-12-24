@@ -444,3 +444,38 @@ describe('a messages read in flight during a turn', () => {
     expect(client.getQueryState(queryKeys.messages('c'))?.isInvalidated).toBe(true);
   });
 });
+
+describe('a chat opened from its saved copy', () => {
+  it('holds Send through a remount until its detail answers, and no other chat', async () => {
+    const chats = held<Chat>();
+    const pages = held<PaginatedMessages>();
+    vi.spyOn(chatService, 'getChat').mockImplementation(chats.request);
+    vi.spyOn(chatService, 'getMessages').mockImplementation(pages.request);
+    const open = (chatId: string) => renderHook(() => useChatData(chatId), { wrapper });
+    const isHeld = ({ result }: ReturnType<typeof open>) => result.current.threadRead.sendHeld;
+    client.setQueryData(
+      queryKeys.messages('c'),
+      { pages: [page], pageParams: [undefined] },
+      { updatedAt: 0 },
+    );
+
+    const first = open('c');
+    await settle(() => pages.calls[0].resolve(page));
+    expect(first.result.current.threadRead.messagesUnconfirmed).toBe(false);
+    expect(isHeld(first)).toBe(true);
+    first.unmount();
+
+    const other = open('d');
+    await settle(() => pages.calls[1].resolve(page));
+    expect(isHeld(other)).toBe(false);
+
+    const second = open('c');
+    expect(isHeld(second)).toBe(true);
+    await settle(() => chats.calls[0].resolve({ id: 'c' } as Chat));
+    expect(isHeld(second)).toBe(false);
+    second.unmount();
+
+    client.removeQueries({ queryKey: queryKeys.chat('c'), exact: true });
+    expect(isHeld(open('c'))).toBe(false);
+  });
+});

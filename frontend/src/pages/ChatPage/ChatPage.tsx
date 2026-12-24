@@ -15,6 +15,7 @@ import { AgentPane } from '@/components/chat/chat-window/AgentPane';
 import { useChatData } from '@/hooks/useChatData';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useChatQuery, markChatViewed } from '@/hooks/queries/useChatQueries';
 import { useSandboxFiles } from '@/hooks/useSandboxFiles';
 import { useWorkspacesList, useWorkspaceResourcesQuery } from '@/hooks/queries/useWorkspaceQueries';
@@ -30,6 +31,7 @@ import {
 import { evictThread } from '@/hooks/queries/chatListCache';
 import { isNotFoundError } from '@/pages/HomePage/rootTarget';
 import { isChatRefused } from '@/types/errors.types';
+import { readSavedChat } from '@/utils/savedChats';
 import { SubThreadDialog } from './SubThreadDialog';
 
 export function ChatPage() {
@@ -156,15 +158,35 @@ export function ChatPage() {
 
   // Marks seen (last_viewed_at + clears sidebar unread).
   const isUnopened =
-    threadRead.unconfirmed || (isRestored && (!currentChat || !!currentChat.archived_at));
+    threadRead.messagesUnconfirmed || (isRestored && (!currentChat || !!currentChat.archived_at));
   useEffect(() => {
     if (chatId && !isUnopened) void markChatViewed(queryClient, chatId);
   }, [chatId, isUnopened, queryClient]);
   useEffect(() => {
     // Mobile keeps split ids but doesn't show panes — don't mark those seen.
-    if (!isMobile) {
-      for (const splitChatId of splitChatIds) void markChatViewed(queryClient, splitChatId);
+    if (isMobile) return;
+    const readMessages = (id: string) => queryClient.getQueryState(queryKeys.messages(id));
+    // A split's pane may not have created its query yet
+    const waitingIds = new Set(
+      splitChatIds.filter((id) => {
+        const messages = readMessages(id);
+        return messages?.data ? messages.dataUpdatedAt === 0 : !!readSavedChat(id);
+      }),
+    );
+    for (const splitChatId of splitChatIds) {
+      if (!waitingIds.has(splitChatId)) void markChatViewed(queryClient, splitChatId);
     }
+    if (waitingIds.size === 0) return;
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      for (const id of waitingIds) {
+        if (!readMessages(id)?.dataUpdatedAt) continue;
+        // First: marking writes to the cache
+        waitingIds.delete(id);
+        if (waitingIds.size === 0) unsubscribe();
+        void markChatViewed(queryClient, id);
+      }
+    });
+    return unsubscribe;
   }, [splitChatIds, isMobile, queryClient]);
 
   const { fileStructure, refetchFilesMetadata } = useSandboxFiles(

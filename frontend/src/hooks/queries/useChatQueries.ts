@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -245,18 +244,6 @@ export const useChatQuery = (
     ...options,
   });
 };
-
-// True from showing a saved copy until the server has answered both the messages and the detail
-export function useIsCopyUnconfirmed(
-  chatId: string | undefined,
-  messagesUnconfirmed: boolean,
-  chat: Chat | undefined,
-): boolean {
-  const copiedChatIdRef = useRef<string>(undefined);
-  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
-  else if (copiedChatIdRef.current !== chatId) copiedChatIdRef.current = undefined;
-  return messagesUnconfirmed || (!!copiedChatIdRef.current && !chat);
-}
 
 // Remote chats throw until their machine is online, which it never is at launch.
 export async function prefetchChatOpen(queryClient: QueryClient, chatId: string): Promise<void> {

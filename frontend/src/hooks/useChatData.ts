@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { hashKey, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQueryClient, type Query } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
-import {
-  useChatQuery,
-  useInfiniteMessagesQuery,
-  useIsCopyUnconfirmed,
-} from '@/hooks/queries/useChatQueries';
+import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
@@ -30,7 +26,7 @@ export interface ThreadRead {
   // The messages are a saved copy the server hasn't answered yet
   messagesUnconfirmed: boolean;
   // A saved copy was shown, and the messages or the detail haven't answered yet
-  unconfirmed: boolean;
+  sendHeld: boolean;
   retry: () => Promise<unknown>;
 }
 
@@ -42,6 +38,10 @@ interface UseChatDataResult {
   threadRead: ThreadRead;
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>;
 }
+
+// Messages queries that showed a saved copy, until the chat's detail answers. Outside the hook:
+// a pane can remount before then.
+const copiedQueries = new WeakSet<Query>();
 
 // Not the query's status: without data that goes back to pending as soon as a retry starts
 const lastReadFailed = (query: { errorUpdatedAt: number; dataUpdatedAt: number }): boolean =>
@@ -124,17 +124,21 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
   const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
-  const unconfirmed = useIsCopyUnconfirmed(chatId, messagesUnconfirmed, chatQuery.data);
+  const cachedQuery = queryClient.getQueryCache().find({ queryKey: queryKeys.messages(chatId) });
+  if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
+  const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
+  const sendHeld = messagesUnconfirmed || (copyShown && !chatQuery.data);
+  if (cachedQuery && !sendHeld) copiedQueries.delete(cachedQuery);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
       status,
       isRetrying,
       messagesUnconfirmed,
-      unconfirmed,
+      sendHeld,
       retry: status === 'truncated' ? fetchNextPage : retry,
     }),
-    [status, isRetrying, messagesUnconfirmed, unconfirmed, fetchNextPage, retry],
+    [status, isRetrying, messagesUnconfirmed, sendHeld, fetchNextPage, retry],
   );
 
   return {

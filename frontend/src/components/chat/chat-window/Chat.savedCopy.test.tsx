@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneTitle } from '@/components/layout/TitleBar/PhoneTitle';
 import { ChatProvider } from '@/contexts/ChatContext';
@@ -94,13 +94,14 @@ function CommitLog() {
   return null;
 }
 
-function Pane() {
+function Pane({ chatId }: { chatId: string }) {
   const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
-    useChatData('c1');
+    useChatData(chatId);
   return (
-    <ChatProvider chatId="c1">
+    <ChatProvider chatId={chatId}>
       <ChatSessionOrchestrator
-        chatId="c1"
+        key={chatId}
+        chatId={chatId}
         currentChat={currentChat}
         fetchedMessages={fetchedMessages}
         hasFetchedMessages={hasFetchedMessages}
@@ -114,17 +115,19 @@ function Pane() {
   );
 }
 
-const openChat = () =>
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: productionClient.getDefaultOptions() })}
-    >
+function openChat() {
+  const client = new QueryClient({ defaultOptions: productionClient.getDefaultOptions() });
+  const page = (chatId: string) => (
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/chat/c1']}>
         <PhoneTitle />
-        <Pane />
+        <Pane chatId={chatId} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(page('c1'));
+  return { switchTo: (chatId: string) => rerender(page(chatId)) };
+}
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const composer = () => screen.getByLabelText<HTMLTextAreaElement>('Message input');
@@ -172,39 +175,54 @@ describe('a chat opened from its saved copy', () => {
     { order: 'messages first', first: MESSAGES, second: DETAIL, items: [reply('server text', 9)] },
     { order: 'detail first', first: DETAIL, second: MESSAGES, items: [reply('server text', 9)] },
     { order: 'a page identical to the copy', first: DETAIL, second: MESSAGES, items: [COPY] },
-  ])('waits for both answers: $order', async ({ first, second, items }) => {
-    const answer = holdReads({
-      ...ANSWERS,
-      [MESSAGES]: () => ({ items, next_cursor: null, has_more: false }),
-    });
+  ])(
+    'reconnects after the messages and sends after both answers: $order',
+    async ({ first, second, items }) => {
+      const answer = holdReads({
+        ...ANSWERS,
+        [MESSAGES]: () => ({ items, next_cursor: null, has_more: false }),
+      });
+      openChat();
+      await advance(200);
+      expect(screen.getByText('copy text')).toBeTruthy();
+      fireEvent.change(composer(), { target: { value: 'hello' } });
+
+      const expectHeld = () => {
+        expect(isHeld()).toBe(true);
+        fireEvent.keyDown(composer(), { key: 'Enter' });
+        expect(requests('/chat/chat')).toHaveLength(0);
+        expect(composer().value).toBe('hello');
+      };
+      const expectAttached = (attached: boolean) => {
+        expect(requests('/status')).toHaveLength(attached ? 1 : 0);
+        expect(chatStorage.getEventId('c1')).toBe(attached ? String(items[0].last_seq) : null);
+      };
+      expectHeld();
+      expectAttached(false);
+      await answer(first);
+      expectHeld();
+      expectAttached(first === MESSAGES);
+      await answer(second);
+
+      expect(screen.getByText('The title')).toBeTruthy();
+      expect(isHeld()).toBe(false);
+      expect(composer().value).toBe('hello');
+      expectAttached(true);
+      fireEvent.keyDown(composer(), { key: 'Enter' });
+      await advance(0);
+      expect(requests('/chat/chat')).toHaveLength(1);
+    },
+  );
+
+  it('has no title or menu until its detail answers', async () => {
+    const answer = holdReads();
     openChat();
     await advance(200);
     expect(screen.getByText('copy text')).toBeTruthy();
-    fireEvent.change(composer(), { target: { value: 'hello' } });
-
-    const expectHeld = () => {
-      expect(screen.getByText('Updating…')).toBeTruthy();
-      expect(isHeld()).toBe(true);
-      fireEvent.keyDown(composer(), { key: 'Enter' });
-      expect(requests('/chat/chat')).toHaveLength(0);
-      expect(composer().value).toBe('hello');
-      expect(requests('/status')).toHaveLength(0);
-      expect(chatStorage.getEventId('c1')).toBeNull();
-    };
-    expectHeld();
-    await answer(first);
-    expectHeld();
-    await answer(second);
-
     expect(screen.queryByText('Updating…')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chat menu' })).toBeNull();
+    await answer(DETAIL);
     expect(screen.getByText('The title')).toBeTruthy();
-    expect(isHeld()).toBe(false);
-    expect(composer().value).toBe('hello');
-    expect(requests('/status')).toHaveLength(1);
-    expect(chatStorage.getEventId('c1')).toBe(String(items[0].last_seq));
-    fireEvent.keyDown(composer(), { key: 'Enter' });
-    await advance(0);
-    expect(requests('/chat/chat')).toHaveLength(1);
   });
 
   it('mounts nothing above the copy before the commit that replaces it', async () => {
@@ -275,25 +293,20 @@ describe('a chat opened from its saved copy', () => {
 });
 
 describe('a chat without a copy', () => {
-  it('is not titled as updating after a chat opened from one', async () => {
+  it('can send while its detail is pending after a chat opened from one', async () => {
     fetchMock.mockImplementation((url) =>
       String(url).includes('/chats/c2/messages')
         ? Promise.resolve(Response.json(ANSWERS[MESSAGES]()))
         : new Promise(() => {}),
     );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={['/chat/c1']}>
-          <PhoneTitle />
-          <Link to="/chat/c2">next chat</Link>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(screen.getByText('Updating…')).toBeTruthy();
-    fireEvent.click(screen.getByText('next chat'));
+    const { switchTo } = openChat();
     await advance(200);
-    expect(requests('/chats/c2/messages')).toHaveLength(1);
-    expect(screen.queryByText('Updating…')).toBeNull();
+    fireEvent.change(composer(), { target: { value: 'hello' } });
+    expect(isHeld()).toBe(true);
+    switchTo('c2');
+    await advance(200);
+    fireEvent.change(composer(), { target: { value: 'hello' } });
+    expect(isHeld()).toBe(false);
   });
 
   it('has no title or menu until its detail answers', async () => {
@@ -301,7 +314,6 @@ describe('a chat without a copy', () => {
     const answer = holdReads();
     openChat();
     await answer(MESSAGES);
-    expect(screen.queryByText('Updating…')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chat menu' })).toBeNull();
     await answer(DETAIL);
     expect(screen.getByText('The title')).toBeTruthy();

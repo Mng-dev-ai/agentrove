@@ -107,7 +107,7 @@ export function ChatSessionOrchestrator({
     currentChat,
     fetchedMessages,
     hasFetchedMessages,
-    isInitialLoading: messagesQuery.isLoading || threadRead.unconfirmed,
+    isInitialLoading: messagesQuery.isLoading || threadRead.messagesUnconfirmed,
     queryClient,
     onContextUsageUpdate: updateContextUsage,
     selectedModelId,
@@ -125,7 +125,6 @@ export function ChatSessionOrchestrator({
   useMessageInitialization({
     fetchedMessages,
     messagesUnconfirmed: threadRead.messagesUnconfirmed,
-    unconfirmed: threadRead.unconfirmed,
     chatId,
     selectedModelId,
     initialPromptFromRoute: effectiveInitialPromptFromRoute,

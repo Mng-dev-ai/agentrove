@@ -4,14 +4,9 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { ChannelHeader } from '@/components/channels/ChannelHeader';
 import { ChatMenuTrigger, ChatStatus } from '@/components/layout/PaneHeader/PaneHeader';
 import { useChannelQuery } from '@/hooks/queries/useChannelQueries';
-import {
-  useChatQuery,
-  useInfiniteMessagesQuery,
-  useIsCopyUnconfirmed,
-} from '@/hooks/queries/useChatQueries';
+import { useChatQuery } from '@/hooks/queries/useChatQueries';
 import { useUIStore } from '@/store/uiStore';
 import { stripMarkdownTitle } from '@/utils/format';
-import { isMobileApp } from '@/utils/platform';
 import { agentTileFor, paintedLayout, tileChatId, tileIdToViewType } from '@/utils/tileHelpers';
 import channelStyles from '@/components/channels/ChannelHeader.module.scss';
 import styles from './TitleBar.module.scss';
@@ -22,14 +17,7 @@ export function PhoneTitle() {
   const tile = useUIStore((s) => paintedLayout(s.visibleLayout, s.focusedTile, true)[0]?.[0]);
   const panelOpen = useUIStore((s) => s.mobileSessionPanelOpen);
   const chatId = useUIStore((s) => tile && tileChatId(tile, s.splitChatIds, routedChatId));
-  const { data: chat, isFetching: isChatFetching } = useChatQuery(chatId);
-  const messagesQuery = useInfiniteMessagesQuery(isMobileApp() ? chatId : undefined);
-  const isUnconfirmed = useIsCopyUnconfirmed(
-    chatId,
-    !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0,
-    chat,
-  );
-  const isUpdating = isUnconfirmed && (messagesQuery.isFetching || isChatFetching);
+  const { data: chat } = useChatQuery(chatId);
   const channel = useChannelQuery(channelId).data;
   const title = channel ? `#${channel.name}` : chat && stripMarkdownTitle(chat.title);
   const view = tile && tileIdToViewType(tile);
@@ -49,11 +37,11 @@ export function PhoneTitle() {
     );
   }
   if (channelId) return <ChannelHeader />;
-  if (!chatId || (!chat && !isUpdating)) return null;
+  if (!chatId || !chat) return null;
   return (
     <div className={channelStyles.header}>
       <ChatStatus chatId={chatId} />
-      <span className={channelStyles.title}>{isUpdating ? 'Updating…' : title}</span>
+      <span className={channelStyles.title}>{title}</span>
       <ChatMenuTrigger chatId={chatId} />
     </div>
   );
