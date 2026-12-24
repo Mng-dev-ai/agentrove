@@ -168,7 +168,7 @@ describe('Chat without an answer from the server', () => {
                 status: 'outdated',
                 isRetrying: false,
                 messagesUnconfirmed: false,
-                unconfirmed: false,
+                sendHeld: false,
                 retry: () => Promise.resolve(),
               }}
               hasMessages

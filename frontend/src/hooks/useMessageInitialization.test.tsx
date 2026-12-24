@@ -14,7 +14,6 @@ type Props = Omit<Params, 'setMessages' | 'setMessagesConfirmed' | 'setInitialPr
 const defaults: Props = {
   fetchedMessages: [],
   messagesUnconfirmed: false,
-  unconfirmed: false,
   chatId: 'c1',
   selectedModelId: 'model-1',
   initialPromptFromRoute: null,

@@ -2,11 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
-import {
-  useChatQuery,
-  useInfiniteMessagesQuery,
-  useIsCopyUnconfirmed,
-} from '@/hooks/queries/useChatQueries';
+import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
@@ -30,7 +26,7 @@ export interface ThreadRead {
   // The messages are a saved copy the server hasn't answered yet
   messagesUnconfirmed: boolean;
   // A saved copy was shown, and the messages or the detail haven't answered yet
-  unconfirmed: boolean;
+  sendHeld: boolean;
   retry: () => Promise<unknown>;
 }
 
@@ -124,17 +120,21 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
   const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
-  const unconfirmed = useIsCopyUnconfirmed(chatId, messagesUnconfirmed, chatQuery.data);
+  const copiedChatIdRef = useRef<string>(undefined);
+  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
+  else if (copiedChatIdRef.current !== chatId) copiedChatIdRef.current = undefined;
+  const copyShown = !!copiedChatIdRef.current;
+  const sendHeld = messagesUnconfirmed || (copyShown && !chatQuery.data);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
       status,
       isRetrying,
       messagesUnconfirmed,
-      unconfirmed,
+      sendHeld,
       retry: status === 'truncated' ? fetchNextPage : retry,
     }),
-    [status, isRetrying, messagesUnconfirmed, unconfirmed, fetchNextPage, retry],
+    [status, isRetrying, messagesUnconfirmed, sendHeld, fetchNextPage, retry],
   );
 
   return {

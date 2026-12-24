@@ -8,7 +8,6 @@ import type { Message } from '@/types/chat.types';
 interface UseMessageInitializationParams {
   fetchedMessages: Message[];
   messagesUnconfirmed: boolean;
-  unconfirmed: boolean;
   chatId: string | undefined;
   selectedModelId: string | null | undefined;
   initialPromptFromRoute: string | null;
@@ -90,7 +89,6 @@ function addFetchedAttachments(local: Message[], fetched: Message[]): Message[] 
 export function useMessageInitialization({
   fetchedMessages,
   messagesUnconfirmed,
-  unconfirmed,
   chatId,
   selectedModelId,
   initialPromptFromRoute,
@@ -152,7 +150,7 @@ export function useMessageInitialization({
       const seq = Number(message.last_seq);
       return Number.isFinite(seq) && seq > maxSeq ? seq : maxSeq;
     }, 0);
-    if (latestKnownSeq > 0 && !unconfirmed) {
+    if (latestKnownSeq > 0 && !messagesUnconfirmed) {
       chatStorage.setEventId(chatId, String(latestKnownSeq));
     }
 
@@ -195,7 +193,6 @@ export function useMessageInitialization({
   }, [
     fetchedMessages,
     messagesUnconfirmed,
-    unconfirmed,
     chatId,
     selectedModelId,
     initialPromptSent,

@@ -27,7 +27,7 @@ vi.mock('@/hooks/useChatData', () => ({
     chatError: null,
     fetchedMessages: [],
     hasFetchedMessages: true,
-    threadRead: { messagesUnconfirmed: false, unconfirmed: false },
+    threadRead: { messagesUnconfirmed: false, sendHeld: false },
     messagesQuery: {},
   }),
 }));
