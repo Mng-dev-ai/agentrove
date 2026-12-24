@@ -29,8 +29,7 @@ import {
   WorkspaceTile,
 } from '@/components/layout/WorkspaceSurface/WorkspaceSurface';
 import { evictThread } from '@/hooks/queries/chatListCache';
-import { isNotFoundError } from '@/pages/HomePage/rootTarget';
-import { isChatRefused } from '@/types/errors.types';
+import { isNotFoundError } from '@/types/errors.types';
 import { readSavedChat } from '@/utils/savedChats';
 import { SubThreadDialog } from './SubThreadDialog';
 
@@ -47,19 +46,17 @@ export function ChatPage() {
   const launchSettled = useLaunchSettled();
   const isWorkspaceLoaded = useUIStore((s) => s.currentWorkspaceChatId === chatId);
 
-  const { currentChat, chatError, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
+  const { currentChat, fetchedMessages, hasFetchedMessages, threadRead, messagesQuery } =
     useChatData(chatId);
 
   // Evicted from the lists before /, so / can't offer it again while they are stale
   const queryClient = useQueryClient();
-  // failureReason is set before the automatic retry
-  const isCopyGone = threadRead.messagesUnconfirmed && isChatRefused(messagesQuery.failureReason);
-  const isChatGone = isNotFoundError(chatError) || isCopyGone;
+  const { isGone } = threadRead;
   useEffect(() => {
-    if (!isChatGone || !chatId) return;
+    if (!isGone || !chatId) return;
     evictThread(queryClient, { kind: 'chat', id: chatId });
     navigate('/', { replace: true });
-  }, [isChatGone, chatId, queryClient, navigate]);
+  }, [isGone, chatId, queryClient, navigate]);
 
   // Only the first answer counts: archiving the open chat later must not close it
   const isRestored = (location.state as { restored?: boolean } | null)?.restored === true;

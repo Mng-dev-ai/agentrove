@@ -38,6 +38,7 @@ import { canAskSideQuestion, withSideQuestionCommand } from '@/utils/sideQuestio
 const NO_SELECTIONS: ComposerSelection[] = [];
 const NO_CHATS: Chat[] = [];
 const NO_MODELS: Model[] = [];
+const ALWAYS_READY = () => true;
 
 export function InputProvider({
   message,
@@ -58,6 +59,9 @@ export function InputProvider({
   showLoadingSpinner = false,
   disabled = false,
   sendHeld = false,
+  sendFailure = null,
+  prepareSend = ALWAYS_READY,
+  isReplying = false,
   children,
 }: InputProps & { children: ReactNode }) {
   const { fileStructure, builtinSlashCommands, personas } = useChatContext();
@@ -176,34 +180,44 @@ export function InputProvider({
     agentKind,
   });
 
-  const { handleSubmit, submitOrStop, handleRemoveSelection, handleKeyDown, handleSendClick } =
-    useInputSubmit({
-      disabled: disabled || sendHeld,
-      hasContent,
-      onSubmit,
-      isEnhancing,
-      isRecording: recorder.state.status !== 'idle',
-      videosReady,
-      isStreaming,
-      onStopStream,
-      isLoading,
-      chatId,
-      chat,
-      chatModel,
-      selectedModelId,
-      selectedModel,
-      agentKind,
-      personas,
-      attachedSelections,
-      attachedFiles,
-      messageRef,
-      setMessage,
-      onAttach,
-      formRef,
-      textareaRef,
-      handleMentionKeyDown,
-      handleSlashCommandKeyDown,
-    });
+  const {
+    isSending,
+    handleSubmit,
+    submitOrStop,
+    handleRemoveSelection,
+    handleKeyDown,
+    handleSendClick,
+  } = useInputSubmit({
+    disabled,
+    sendHeld,
+    sendFailure,
+    prepareSend,
+    isReplying,
+    hasContent,
+    onSubmit,
+    isEnhancing,
+    isRecording: recorder.state.status !== 'idle',
+    videosReady,
+    isStreaming,
+    onStopStream,
+    isLoading,
+    chatId,
+    chat,
+    chatModel,
+    selectedModelId,
+    selectedModel,
+    agentKind,
+    personas,
+    attachedSelections,
+    attachedFiles,
+    messageRef,
+    setMessage,
+    onAttach,
+    formRef,
+    textareaRef,
+    handleMentionKeyDown,
+    handleSlashCommandKeyDown,
+  });
 
   const placeholders = useMemo(
     () =>
@@ -225,7 +239,8 @@ export function InputProvider({
       cursorPosition,
       isLoading,
       isDisabled: disabled,
-      isSendHeld: sendHeld,
+      isSending,
+      sendFailure,
       isStreaming,
       isEnhancing,
       hasMessage,
@@ -258,7 +273,8 @@ export function InputProvider({
       cursorPosition,
       isLoading,
       disabled,
-      sendHeld,
+      isSending,
+      sendFailure,
       isStreaming,
       isEnhancing,
       hasMessage,

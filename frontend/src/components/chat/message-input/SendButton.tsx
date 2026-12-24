@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import styles from './SendButton.module.scss';
 
-export type SendButtonStatus = 'idle' | 'ready' | 'loading' | 'streaming';
+export type SendButtonStatus = 'idle' | 'ready' | 'loading' | 'streaming' | 'sending';
 
 export interface SendButtonProps {
   status: SendButtonStatus;
@@ -23,7 +23,7 @@ export function SendButton({
   const isActive = status === 'loading' || status === 'streaming';
   const hasMessage = status === 'ready';
 
-  const showSpinnerIcon = showLoadingSpinner && status === 'loading';
+  const showSpinnerIcon = status === 'sending' || (showLoadingSpinner && status === 'loading');
   const showStopIcon = !showSpinnerIcon && isActive;
 
   const isPrimary = showSpinnerIcon || showStopIcon || hasMessage;
@@ -31,7 +31,7 @@ export function SendButton({
   let icon: React.ReactNode;
 
   if (showSpinnerIcon) {
-    ariaLabel = 'Starting chat';
+    ariaLabel = status === 'sending' ? 'Sending message' : 'Starting chat';
     icon = <LoaderCircle className={styles['icon-spinner']} />;
   } else if (showStopIcon) {
     ariaLabel = 'Stop generating';

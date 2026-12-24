@@ -1,15 +1,26 @@
-import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
+import type { SendFailure } from '@/hooks/useChatData';
 import { useChatSettings } from '@/hooks/useChatSettings';
+import { hasUnsentInput } from '@/hooks/useInputState';
 import toast from 'react-hot-toast';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useStreamStore } from '@/store/streamStore';
 import { fetchAutoSteerQueuedMessages } from '@/hooks/queries/useSettingsQueries';
 import { chatMachineId } from '@/store/machineOrigin';
-import { returnDraft, useDraftStore } from '@/store/draftStore';
+import { returnDraft, useDraftStore, type Draft } from '@/store/draftStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { buildComposerPrompt, formatComposerSelections } from '@/utils/composerSelections';
+import { toastDeletedChat } from '@/components/chat/message-input/deletedChatToast';
 import { coercePermissionModeForAgent } from '@/components/chat/permission-mode-selector/permissionModes';
 import { coerceThinkingModeForAgent } from '@/components/chat/thinking-mode-selector/thinkingModes';
 import {
@@ -29,8 +40,21 @@ import {
 import type { Persona } from '@/types/user.types';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 
+const SETTINGS_UNREAD = "Message not sent. It's still in the composer.";
+
+// A held send the user asked for: this content goes out by itself once the hold ends
+interface AcceptedSend {
+  draft: Draft | undefined;
+  selections: ComposerSelection[];
+  wasArchived: boolean;
+}
+
 interface UseInputSubmitOptions {
   disabled: boolean;
+  sendHeld: boolean;
+  sendFailure: SendFailure | null;
+  prepareSend: () => boolean;
+  isReplying: boolean;
   hasContent: boolean;
   onSubmit: (e: React.FormEvent) => void;
   isEnhancing: boolean;
@@ -61,6 +85,10 @@ interface UseInputSubmitOptions {
 // suggestion-aware key handling, token-pill deletion, and selection removal.
 export function useInputSubmit({
   disabled,
+  sendHeld,
+  sendFailure,
+  prepareSend,
+  isReplying,
   hasContent,
   onSubmit,
   isEnhancing,
@@ -88,19 +116,45 @@ export function useInputSubmit({
 }: UseInputSubmitOptions) {
   const { permissionMode, thinkingMode, persona } = useChatSettings(chatId);
   const sideQuestionPendingRef = useRef(false);
+  const draft = useDraftStore((state) => (chatId ? state.drafts[chatId] : undefined));
+  const isArchived = !!chat?.archived_at;
+  const [accepted, setAcceptedState] = useState<AcceptedSend | null>(null);
+  // Cleared before anything reacts to an ending, so each acceptance ends once
+  const acceptedRef = useRef<AcceptedSend | null>(null);
+  const setAccepted = useCallback((next: AcceptedSend | null) => {
+    acceptedRef.current = next;
+    setAcceptedState(next);
+  }, []);
+  const isSending =
+    !!accepted && accepted.draft === draft && accepted.selections === attachedSelections;
+
+  const accept = useCallback(() => {
+    if (acceptedRef.current) return;
+    if (sendFailure?.kind === 'read' || sendFailure?.kind === 'gone') return;
+    if (!prepareSend()) {
+      toast.error(SETTINGS_UNREAD);
+      return;
+    }
+    setAccepted({ draft, selections: attachedSelections, wasArchived: isArchived });
+  }, [sendFailure, prepareSend, setAccepted, draft, attachedSelections, isArchived]);
+
   const handleSubmit = useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       if (disabled || isEnhancing) return;
       if (!hasContent || isRecording || !videosReady) return;
+      if (sendHeld) {
+        accept();
+        return;
+      }
 
       onSubmit(event);
     },
-    [disabled, isEnhancing, hasContent, isRecording, videosReady, onSubmit],
+    [disabled, isEnhancing, hasContent, isRecording, videosReady, sendHeld, accept, onSubmit],
   );
 
   const submitOrStop = useCallback(
-    (stopStarting = true) => {
+    (stopStarting = true, queues = isStreaming) => {
       if (isStreaming && !hasContent) {
         onStopStream?.();
         return;
@@ -110,6 +164,11 @@ export function useInputSubmit({
 
       if (isRecording || !videosReady) {
         if (stopStarting && isLoading && !isStreaming) onStopStream?.();
+        return;
+      }
+
+      if (sendHeld) {
+        if (hasContent) accept();
         return;
       }
 
@@ -165,7 +224,7 @@ export function useInputSubmit({
         return;
       }
 
-      if (isStreaming && hasContent && chatId) {
+      if (queues && hasContent && chatId) {
         // Fire-and-forget queue + clear draft — guard model or the message is lost.
         if (!selectedModelId) {
           toast.error('Please select an AI model');
@@ -242,6 +301,8 @@ export function useInputSubmit({
     },
     [
       disabled,
+      sendHeld,
+      accept,
       isEnhancing,
       hasContent,
       isRecording,
@@ -267,6 +328,52 @@ export function useInputSubmit({
       formRef,
       messageRef,
     ],
+  );
+
+  // Only a failure that appears ends an acceptance: a tap may be retrying the one still shown
+  useEffect(() => {
+    const current = acceptedRef.current;
+    if (!sendFailure || !current) return;
+    setAccepted(null);
+    if (sendFailure.kind === 'gone') toastDeletedChat(current.draft?.text ?? '');
+    if (sendFailure.kind === 'settings') toast.error(SETTINGS_UNREAD);
+  }, [sendFailure, setAccepted]);
+
+  useEffect(() => {
+    const current = acceptedRef.current;
+    if (!current) return;
+    if (!isSending) {
+      setAccepted(null);
+      return;
+    }
+    if (isArchived && !current.wasArchived) {
+      setAccepted(null);
+      toast.error('Message not sent. This chat was archived.');
+      return;
+    }
+    if (sendHeld || isRecording || isEnhancing) return;
+    setAccepted(null);
+    submitOrStop(false, isStreaming || isReplying);
+  }, [
+    isSending,
+    isArchived,
+    sendHeld,
+    isRecording,
+    isEnhancing,
+    isStreaming,
+    isReplying,
+    submitOrStop,
+    setAccepted,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (acceptedRef.current && chatId && hasUnsentInput(chatId)) {
+        toast.error("Message not sent. It's still in that chat.");
+      }
+      acceptedRef.current = null;
+    },
+    [chatId],
   );
 
   const handleRemoveSelection = useCallback(
@@ -316,6 +423,7 @@ export function useInputSubmit({
   );
 
   return {
+    isSending,
     handleSubmit,
     submitOrStop,
     handleRemoveSelection,

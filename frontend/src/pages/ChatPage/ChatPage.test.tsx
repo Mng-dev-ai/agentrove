@@ -24,10 +24,9 @@ vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => viewport.isMobile }))
 vi.mock('@/hooks/useChatData', () => ({
   useChatData: () => ({
     currentChat: chatData.currentChat,
-    chatError: null,
     fetchedMessages: [],
     hasFetchedMessages: true,
-    threadRead: { messagesUnconfirmed: false, sendHeld: false },
+    threadRead: { messagesUnconfirmed: false, isGone: false },
     messagesQuery: {},
   }),
 }));

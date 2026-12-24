@@ -63,6 +63,10 @@ const forkableModel: Model = {
 function makeOptions(overrides: Partial<Parameters<typeof useInputSubmit>[0]> = {}) {
   return {
     disabled: false,
+    sendHeld: false,
+    sendFailure: null,
+    prepareSend: () => true,
+    isReplying: false,
     hasContent: true,
     onSubmit: vi.fn(),
     isEnhancing: false,

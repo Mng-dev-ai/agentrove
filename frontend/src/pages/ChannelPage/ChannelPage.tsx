@@ -22,7 +22,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { channelMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { evictThread } from '@/hooks/queries/chatListCache';
-import { isNotFoundError } from '@/pages/HomePage/rootTarget';
+import { isNotFoundError } from '@/types/errors.types';
 import type { Channel } from '@/types/channel.types';
 import type { TileId } from '@/types/ui.types';
 import type { Workspace } from '@/types/workspace.types';

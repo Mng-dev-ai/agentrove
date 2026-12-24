@@ -1,5 +1,6 @@
 import type { Channel } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
+import { isNotFoundError } from '@/types/errors.types';
 import type { LastThread } from '@/types/ui.types';
 
 export type RootTarget =
@@ -19,9 +20,6 @@ interface RootTargetInput {
   channels: Pick<Channel, 'id' | 'updated_at'>[];
   isLoadingThreads: boolean;
 }
-
-export const isNotFoundError = (error: unknown): boolean =>
-  (error as { status?: number } | null)?.status === 404;
 
 // Only a 404 means gone, and it outranks cached data. Any other error (a machine not yet
 // online, a 5xx) still opens the thread, whose page shows that state and recovers.

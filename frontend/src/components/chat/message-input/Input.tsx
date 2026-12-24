@@ -12,6 +12,7 @@ import { InputSuggestionsPanel } from './InputSuggestionsPanel';
 import { InputProvider } from './InputProvider';
 import { composerSendStatus, isSendDisabled } from './InputContext';
 import { useInputContext } from '@/hooks/useInputContext';
+import type { SendFailure } from '@/hooks/useChatData';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 import type { DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
 
@@ -33,8 +34,12 @@ export interface InputProps {
   machineId?: string;
   showLoadingSpinner?: boolean;
   disabled?: boolean;
-  // Blocks sending only; typing stays possible
+  // A send is accepted, and goes out once this ends
   sendHeld?: boolean;
+  sendFailure?: SendFailure | null;
+  prepareSend?: () => boolean;
+  // The newest reply runs, though its stream may not be attached yet
+  isReplying?: boolean;
 }
 
 export const Input = memo(function Input(props: InputProps) {

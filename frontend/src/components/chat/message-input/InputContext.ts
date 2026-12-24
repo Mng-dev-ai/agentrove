@@ -1,6 +1,7 @@
 import { createContext, type RefObject } from 'react';
 import type { MentionItem, SlashCommand } from '@/types/ui.types';
 import type { ComposerSelection } from '@/store/uiStore';
+import type { SendFailure } from '@/hooks/useChatData';
 import type { VoiceRecorderControls } from '@/hooks/useVoiceRecorder';
 import type { ContextUsageInfo } from '@/utils/contextUsage';
 import type { DropdownPosition } from '@/components/ui/primitives/Dropdown/Dropdown';
@@ -11,7 +12,8 @@ export interface InputState {
   cursorPosition: number;
   isLoading: boolean;
   isDisabled: boolean;
-  isSendHeld: boolean;
+  isSending: boolean;
+  sendFailure: SendFailure | null;
   isStreaming: boolean;
   isEnhancing: boolean;
   hasMessage: boolean;
@@ -79,6 +81,7 @@ export const InputStateContext = createContext<InputState | null>(null);
 export const InputActionsContext = createContext<InputActions | null>(null);
 
 export function composerSendStatus(state: InputState): SendButtonStatus {
+  if (state.isSending) return 'sending';
   if (state.isStreaming) return state.hasContent ? 'ready' : 'streaming';
   if (state.isLoading) return 'loading';
   return state.hasContent ? 'ready' : 'idle';
@@ -90,7 +93,10 @@ export function isSendDisabled(state: InputState): boolean {
     sendStatus === 'idle' ||
     state.isEnhancing ||
     state.isDisabled ||
-    ((state.isSendHeld || state.recorder.state.status !== 'idle' || !state.videosReady) &&
-      sendStatus === 'ready')
+    (sendStatus === 'ready' &&
+      (state.recorder.state.status !== 'idle' ||
+        !state.videosReady ||
+        state.sendFailure?.kind === 'read' ||
+        state.sendFailure?.kind === 'gone'))
   );
 }

@@ -55,6 +55,9 @@ export class NetworkError extends ServiceError {
 export const isHeaderTimeout = (error: unknown): boolean =>
   error instanceof ServiceError && error.code === HEADER_TIMEOUT;
 
+export const isNotFoundError = (error: unknown): boolean =>
+  (error as { status?: number } | null)?.status === 404;
+
 // A deleted chat answers 404, and its messages 403
 export const isChatRefused = (error: unknown): boolean =>
   error instanceof ServiceError && (error.status === 403 || error.status === 404);

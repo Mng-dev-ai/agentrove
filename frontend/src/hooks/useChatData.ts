@@ -4,9 +4,12 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
 import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
+import { useSettingsForChatQuery } from '@/hooks/queries/useSettingsQueries';
+import { useLaunchGateStore, useLaunchSettled } from '@/store/launchGateStore';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import type { Message } from '@/types/chat.types';
+import { isChatRefused, isNotFoundError } from '@/types/errors.types';
 
 type ThreadReadStatus =
   | 'answered'
@@ -19,28 +22,39 @@ type ThreadReadStatus =
   | 'outdated'
   | 'unloaded';
 
+export interface SendFailure {
+  kind: 'gone' | 'read' | 'settings';
+  // Tells a settings read that failed again from the failure before it
+  settingsFailures: number;
+}
+
 export interface ThreadRead {
   status: ThreadReadStatus;
   // A failed read is being repeated
   isRetrying: boolean;
   // The messages are a saved copy the server hasn't answered yet
   messagesUnconfirmed: boolean;
-  // A saved copy was shown, and the messages or the detail haven't answered yet
+  // A saved copy was shown, and something a send needs hasn't answered yet
   sendHeld: boolean;
+  // Why a held send can't go out
+  sendFailure: SendFailure | null;
+  // Requests what a held send waits for; false when the settings can't be read now
+  prepareSend: () => boolean;
+  // The server refused the chat: it was deleted
+  isGone: boolean;
   retry: () => Promise<unknown>;
 }
 
 interface UseChatDataResult {
   currentChat: ReturnType<typeof useChatQuery>['data'];
-  chatError: ReturnType<typeof useChatQuery>['error'];
   fetchedMessages: Message[];
   hasFetchedMessages: boolean;
   threadRead: ThreadRead;
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>;
 }
 
-// Messages queries that showed a saved copy, until the chat's detail answers. Outside the hook:
-// a pane can remount before then.
+// Messages queries that showed a saved copy, until everything a send needs has answered.
+// Outside the hook: a pane can remount before then.
 const copiedQueries = new WeakSet<Query>();
 
 // Not the query's status: without data that goes back to pending as soon as a retry starts
@@ -127,8 +141,41 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   const cachedQuery = queryClient.getQueryCache().find({ queryKey: queryKeys.messages(chatId) });
   if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
   const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
-  const sendHeld = messagesUnconfirmed || (copyShown && !chatQuery.data);
+  const settingsQuery = useSettingsForChatQuery(chatId, useLaunchSettled());
+  const settingsFailed =
+    !settingsQuery.data &&
+    (settingsQuery.isPaused || (lastReadFailed(settingsQuery) && !settingsQuery.isFetching));
+  const sendHeld =
+    messagesUnconfirmed ||
+    (copyShown && (!chatQuery.data || !modelsQuery.data || !settingsQuery.data));
   if (cachedQuery && !sendHeld) copiedQueries.delete(cachedQuery);
+  // failureReason is set before the automatic retry
+  const isGone =
+    isNotFoundError(chatQuery.error) ||
+    (messagesUnconfirmed && isChatRefused(messagesQuery.failureReason));
+  // Not from the status, which stays waiting while any first read is open
+  const readFailed =
+    (messagesUnconfirmed && messagesFailed) ||
+    (!chatQuery.data && chatFailed) ||
+    modelsFailed ||
+    (!modelsQuery.data && modelsQuery.isPaused);
+  let failureKind: SendFailure['kind'] | null = null;
+  if (sendHeld && isGone) failureKind = 'gone';
+  else if (sendHeld && readFailed) failureKind = 'read';
+  else if (sendHeld && settingsFailed) failureKind = 'settings';
+  const settingsFailures = settingsQuery.errorUpdateCount;
+  const sendFailure = useMemo(
+    () => failureKind && { kind: failureKind, settingsFailures },
+    [failureKind, settingsFailures],
+  );
+  const { refetch: refetchSettings } = settingsQuery;
+  const prepareSend = useCallback(() => {
+    useLaunchGateStore.getState().release();
+    if (!settingsFailed) return true;
+    void refetchSettings();
+    const settings = queryClient.getQueryState(queryKeys.machine.settings(machineId));
+    return settings?.fetchStatus !== 'paused';
+  }, [settingsFailed, refetchSettings, queryClient, machineId]);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
@@ -136,14 +183,26 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
       isRetrying,
       messagesUnconfirmed,
       sendHeld,
+      sendFailure,
+      prepareSend,
+      isGone,
       retry: status === 'truncated' ? fetchNextPage : retry,
     }),
-    [status, isRetrying, messagesUnconfirmed, sendHeld, fetchNextPage, retry],
+    [
+      status,
+      isRetrying,
+      messagesUnconfirmed,
+      sendHeld,
+      sendFailure,
+      prepareSend,
+      isGone,
+      fetchNextPage,
+      retry,
+    ],
   );
 
   return {
     currentChat: chatQuery.data,
-    chatError: chatQuery.error,
     fetchedMessages,
     hasFetchedMessages: fetchedMessages.length > 0,
     threadRead,
