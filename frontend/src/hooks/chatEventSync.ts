@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from '@tanstack/react-query';
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 import {
   applyCreatedChat,
   invalidateMachineChatLists,
@@ -153,6 +153,9 @@ function applyChatEvent(
   }
 }
 
+const hasOnePageAtMost = ({ state }: Query) =>
+  ((state.data as InfiniteData<unknown> | undefined)?.pages.length ?? 0) <= 1;
+
 // Per-user chat lifecycle SSE: out-of-band creates/turns (MCP, agents) surface live.
 export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventOrigin): () => void {
   // Guards in-flight resync snapshots across teardown (logout flips enabled) —
@@ -161,8 +164,11 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
   const ownsChatQuery = ({ queryKey }: Query) =>
     chatMachineId(queryKey[1] as string | undefined) === origin.machineId;
 
-  const readMessages = () =>
-    queryClient.invalidateQueries({ queryKey: queryKeys.messagesAll, predicate: ownsChatQuery });
+  const readMessages = (covers: (query: Query) => boolean) =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.messagesAll,
+      predicate: (query) => ownsChatQuery(query) && covers(query),
+    });
   let wakeRead = Promise.resolve();
 
   const unsubscribe = subscribeChatEventsFeed({
@@ -177,7 +183,18 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
         predicate: ownsChatQuery,
       });
       // Invalidating during the wake's read would discard its answer.
-      void wakeRead.then(readMessages);
+      const read = wakeRead;
+      const deferred = new Set(
+        queryClient
+          .getQueryCache()
+          .findAll({ queryKey: queryKeys.messagesAll, predicate: hasOnePageAtMost }),
+      );
+      void readMessages((query) => !deferred.has(query));
+      void read.then(() => {
+        if (cancelled || wakeRead !== read || !getMachineClient(origin.machineId).getToken())
+          return;
+        void readMessages((query) => deferred.has(query));
+      });
       void resyncActiveStreams(
         origin.machineId,
         origin.getActiveStreams,
@@ -185,11 +202,11 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
         origin.logContext,
       );
     },
-    // The feed takes two round trips to open; the messages don't wait for it.
+    // The feed takes two round trips to open; only chats with several pages to refetch wait for it.
     onWake: () => {
       wakeRead = getMachineClient(origin.machineId)
         .getValidToken()
-        .then((token) => (token && !cancelled ? readMessages() : undefined))
+        .then((token) => (token && !cancelled ? readMessages(hasOnePageAtMost) : undefined))
         .catch((error: unknown) =>
           logger.error('Message read on wake failed', origin.logContext, error),
         );
