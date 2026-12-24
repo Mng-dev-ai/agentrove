@@ -274,7 +274,8 @@ describe('Input send/queue path', () => {
     expect(onStopStream).toHaveBeenCalledTimes(1);
 
     send('hello');
-    expect(screen.getByLabelText<HTMLButtonElement>('Send message').disabled).toBe(true);
+    expect(screen.getByLabelText('Sending message')).toBeTruthy();
+    expect(onStopStream).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(queueService.queueMessage).not.toHaveBeenCalled();
   });

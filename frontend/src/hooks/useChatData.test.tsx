@@ -21,6 +21,7 @@ import { makeMessage } from '@/test/fixtures';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { Chat, Message, MessageAttachment, Model } from '@/types/chat.types';
 import { HEADER_TIMEOUT, ServiceError } from '@/types/errors.types';
+import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { User } from '@/types/user.types';
 import { useChatData } from './useChatData';
 
@@ -453,6 +454,7 @@ describe('a chat opened from its saved copy', () => {
     vi.spyOn(chatService, 'getMessages').mockImplementation(pages.request);
     const open = (chatId: string) => renderHook(() => useChatData(chatId), { wrapper });
     const isHeld = ({ result }: ReturnType<typeof open>) => result.current.threadRead.sendHeld;
+    client.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {});
     client.setQueryData(
       queryKeys.messages('c'),
       { pages: [page], pageParams: [undefined] },

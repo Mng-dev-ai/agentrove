@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
 import { discardVideoUpload } from '@/utils/videoUpload';
 
-interface Draft {
+export interface Draft {
   text: string;
   files: File[];
 }

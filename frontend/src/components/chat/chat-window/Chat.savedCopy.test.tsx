@@ -49,6 +49,8 @@ const ANSWERS: Record<string, () => object> = {
   [MESSAGES]: () => ({ items: [reply('server text', 9)], next_cursor: null, has_more: false }),
 };
 
+const MODELS = [{ model_id: 'sonnet', agent_kind: 'claude', thinking_modes: [] }];
+
 const fetchMock = vi.fn<typeof fetch>();
 const requests = (path: string) =>
   fetchMock.mock.calls.filter(([url]) =>
@@ -70,9 +72,7 @@ function holdReads(answers = ANSWERS) {
       return Promise.resolve(Response.json({ has_active_task: false }));
     }
     if (pathname.endsWith('/models/')) {
-      return Promise.resolve(
-        Response.json([{ model_id: 'sonnet', agent_kind: 'claude', thinking_modes: [] }]),
-      );
+      return Promise.resolve(Response.json(MODELS));
     }
     return Promise.resolve(Response.json([]));
   });
@@ -131,8 +131,6 @@ function openChat() {
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const composer = () => screen.getByLabelText<HTMLTextAreaElement>('Message input');
-const sendButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^send/i });
-const isHeld = () => sendButton().disabled;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -186,10 +184,9 @@ describe('a chat opened from its saved copy', () => {
       await advance(200);
       expect(screen.getByText('copy text')).toBeTruthy();
       fireEvent.change(composer(), { target: { value: 'hello' } });
+      fireEvent.keyDown(composer(), { key: 'Enter' });
 
       const expectHeld = () => {
-        expect(isHeld()).toBe(true);
-        fireEvent.keyDown(composer(), { key: 'Enter' });
         expect(requests('/chat/chat')).toHaveLength(0);
         expect(composer().value).toBe('hello');
       };
@@ -205,11 +202,8 @@ describe('a chat opened from its saved copy', () => {
       await answer(second);
 
       expect(screen.getByText('The title')).toBeTruthy();
-      expect(isHeld()).toBe(false);
-      expect(composer().value).toBe('hello');
+      expect(composer().value).toBe('');
       expectAttached(true);
-      fireEvent.keyDown(composer(), { key: 'Enter' });
-      await advance(0);
       expect(requests('/chat/chat')).toHaveLength(1);
     },
   );
@@ -294,19 +288,21 @@ describe('a chat opened from its saved copy', () => {
 
 describe('a chat without a copy', () => {
   it('can send while its detail is pending after a chat opened from one', async () => {
-    fetchMock.mockImplementation((url) =>
-      String(url).includes('/chats/c2/messages')
-        ? Promise.resolve(Response.json(ANSWERS[MESSAGES]()))
-        : new Promise(() => {}),
-    );
+    fetchMock.mockImplementation((url) => {
+      if (String(url).includes('/chats/c2/messages')) {
+        return Promise.resolve(Response.json(ANSWERS[MESSAGES]()));
+      }
+      if (String(url).includes('/models/')) return Promise.resolve(Response.json(MODELS));
+      return new Promise(() => {});
+    });
     const { switchTo } = openChat();
     await advance(200);
-    fireEvent.change(composer(), { target: { value: 'hello' } });
-    expect(isHeld()).toBe(true);
     switchTo('c2');
     await advance(200);
     fireEvent.change(composer(), { target: { value: 'hello' } });
-    expect(isHeld()).toBe(false);
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await advance(0);
+    expect(requests('/chat/chat')).toHaveLength(1);
   });
 
   it('has no title or menu until its detail answers', async () => {
@@ -325,6 +321,8 @@ describe('a chat without a copy', () => {
     openChat();
     await answer(MESSAGES);
     fireEvent.change(composer(), { target: { value: 'hello' } });
-    expect(isHeld()).toBe(false);
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await advance(0);
+    expect(requests('/chat/chat')).toHaveLength(1);
   });
 });

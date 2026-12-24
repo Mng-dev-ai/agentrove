@@ -137,6 +137,10 @@ export function ChatSessionOrchestrator({
     setMessagesConfirmed,
     setInitialPrompt,
   });
+  // Ends a commit later than the read does: the initialization above has then put the messages
+  // in place for the final model, and can't replace the one being sent
+  const [sendHeld, setSendHeld] = useState(threadRead.sendHeld);
+  useEffect(() => setSendHeld(threadRead.sendHeld), [threadRead.sendHeld]);
 
   const initialPromptActionsRef = useRef({
     sendMessage,
@@ -212,6 +216,7 @@ export function ChatSessionOrchestrator({
   const sessionRead = useMemo<ThreadRead>(
     () => ({
       ...threadRead,
+      sendHeld,
       status:
         checkFailed && (threadRead.status === 'answered' || threadRead.status === 'truncated')
           ? 'outdated'
@@ -221,7 +226,7 @@ export function ChatSessionOrchestrator({
         return threadRead.retry();
       },
     }),
-    [checkFailed, retryCheck, threadRead],
+    [checkFailed, retryCheck, threadRead, sendHeld],
   );
   const isAwaitingMessages = !messagesQuery.data && threadRead.status === 'waiting';
   const chatSessionState = useMemo<ChatSessionState>(
