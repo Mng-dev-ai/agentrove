@@ -146,6 +146,15 @@ const isSpinning = () => button().getAttribute('aria-label') === 'Sending messag
 const tap = () => fireEvent.click(button());
 const pressEnter = () => fireEvent.keyDown(composer(), { key: 'Enter' });
 
+// The POST never answers here, so this is the row the send itself added
+function expectOwnMessageLast() {
+  expect(screen.queryByText('copy')).toBeNull();
+  const own = screen.getByText('hello');
+  expect(screen.getByText('server').compareDocumentPosition(own)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
 let navigate: NavigateFunction;
 function CaptureNavigate() {
   navigate = useNavigate();
@@ -280,11 +289,7 @@ describe('a message sent while a copy shows', () => {
   it('lands below the server’s messages, the copy gone, when they answer last', async () => {
     await openAndSend();
     await answerAll(MODELS, SETTINGS, DETAIL, MESSAGES);
-    expect(screen.queryByText('copy')).toBeNull();
-    const own = screen.getByText('hello');
-    expect(screen.getByText('server').compareDocumentPosition(own)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expectOwnMessageLast();
   });
 
   it('carries the chat’s model and permission mode when the detail answers last', async () => {
@@ -294,6 +299,7 @@ describe('a message sent while a copy shows', () => {
     await answer(DETAIL);
     expect(sentField('model_id')).toBe('opus');
     expect(sentField('permission_mode')).toBe('plan');
+    expectOwnMessageLast();
   });
 
   it.each([{ last: MODELS }, { last: SETTINGS }])('waits for $last', async ({ last }) => {
@@ -303,6 +309,7 @@ describe('a message sent while a copy shows', () => {
     await answer(last);
     expect(sent()).toHaveLength(1);
     expect(sentField('selected_persona_name')).toBe(PERSONA);
+    expectOwnMessageLast();
   });
 
   it('requests the models and settings at the tap during a launch', async () => {
@@ -356,9 +363,21 @@ describe('a message sent while a copy shows', () => {
   it('stops waiting when the messages fail while the detail hangs', async () => {
     await openAndSend();
     await settle(MESSAGES, () => failure(400));
+    expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
     expect(isSpinning()).toBe(false);
     expect(composer().value).toBe('hello');
     expect(button().disabled).toBe(true);
+  });
+
+  it('stops waiting when the connection drops while the detail is read', async () => {
+    await openAndSend();
+    await answerAll(MODELS, SETTINGS, MESSAGES);
+    onlineManager.setOnline(false);
+    await answer(DETAIL, () => failure(502));
+    await advance(2000);
+    expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
+    expect(isSpinning()).toBe(false);
+    expect(composer().value).toBe('hello');
   });
 
   it('does not go out when Retry succeeds after a failure, until sent again', async () => {
@@ -384,6 +403,7 @@ describe('a message sent while a copy shows', () => {
     onlineManager.setOnline(false);
     tap();
     await advance();
+    expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
     expect(isSpinning()).toBe(false);
     expect(composer().value).toBe('hello');
   });
@@ -558,6 +578,86 @@ describe('a message sent while the settings can’t be read', () => {
     await advance();
     expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
     expect(isSpinning()).toBe(false);
+  });
+});
+
+describe('a message sent while a copy shows and older answers are cached', () => {
+  const cacheDetail = async (updatedAt: number, overrides = {}) =>
+    queryClient.setQueryData(queryKeys.chat('c1'), await chat(overrides).json(), { updatedAt });
+  const cacheSettings = (updatedAt: number, personas: object[] = []) =>
+    queryClient.setQueryData(
+      queryKeys.machine.settings(LOCAL_MACHINE_ID),
+      { personas },
+      { updatedAt },
+    );
+  const longAgo = () => Date.now() - 10 * 60 * 1000;
+  const oldModel = { last_model_id: 'sonnet', last_permission_mode: 'default' };
+
+  it('carries the model and permission mode of the detail being read again', async () => {
+    await cacheDetail(longAgo(), oldModel);
+    await openAndSend();
+    await answerAll(MODELS, SETTINGS, MESSAGES);
+    expect(sent()).toHaveLength(0);
+    await answer(DETAIL);
+    expect(sentField('model_id')).toBe('opus');
+    expect(sentField('permission_mode')).toBe('plan');
+    expectOwnMessageLast();
+  });
+
+  it('carries a persona that only the settings being read again have', async () => {
+    cacheSettings(longAgo());
+    await openAndSend();
+    await answerAll(MODELS, DETAIL, MESSAGES);
+    expect(sent()).toHaveLength(0);
+    await answer(SETTINGS);
+    expect(sentField('selected_persona_name')).toBe(PERSONA);
+  });
+
+  it('reads settings again that grew old before a switch to the chat', async () => {
+    // A finished reply would mount the stream actions, which read them again too
+    const items = [reply('copy', { stream_status: 'in_progress' })];
+    savedChatsStorage.write([{ id: 'c1', savedAt: Date.now(), items }]);
+    await openChat();
+    act(() => void navigate('/chat/c2'));
+    await answer(SETTINGS, () => Response.json({ personas: [] }));
+    await advance(60_000);
+    act(() => void navigate('/chat/c1'));
+    await advance();
+    type('hello');
+    tap();
+    await answerAll(MODELS, DETAIL, MESSAGES);
+    expect(sent()).toHaveLength(0);
+    await answer(SETTINGS);
+    expect(sentField('selected_persona_name')).toBe(PERSONA);
+  });
+
+  it.each([
+    { read: 'detail', path: DETAIL, cache: () => cacheDetail(longAgo(), oldModel) },
+    { read: 'settings', path: SETTINGS, cache: () => cacheSettings(longAgo()) },
+  ])('stays in the composer when the $read can’t be read again', async ({ path, cache }) => {
+    await cache();
+    await openAndSend();
+    await answerAll(...ALL.filter((read) => read !== path));
+    await settle(path, () => failure(400));
+    expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
+    expect(isSpinning()).toBe(false);
+    expect(composer().value).toBe('hello');
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('waits only for the messages when the rest is fresh, and for no later read', async () => {
+    await cacheDetail(Date.now());
+    cacheSettings(Date.now(), [{ name: PERSONA, content: '' }]);
+    await openChat();
+    await answerAll(MODELS, MESSAGES);
+    expect([...requests(DETAIL), ...requests(SETTINGS)]).toHaveLength(0);
+    act(() => void queryClient.invalidateQueries({ queryKey: queryKeys.chat('c1'), exact: true }));
+    await advance();
+    expect(requests(DETAIL)).toHaveLength(1);
+    type('hello');
+    tap();
+    await advance(0);
+    expect(sent()).toHaveLength(1);
   });
 });
 

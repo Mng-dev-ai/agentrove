@@ -40,7 +40,7 @@ import {
 import type { Persona } from '@/types/user.types';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 
-const SETTINGS_UNREAD = "Message not sent. It's still in the composer.";
+const NOT_SENT = "Message not sent. It's still in the composer.";
 
 // A held send the user asked for: this content goes out by itself once the hold ends
 interface AcceptedSend {
@@ -132,7 +132,7 @@ export function useInputSubmit({
     if (acceptedRef.current) return;
     if (sendFailure?.kind === 'read' || sendFailure?.kind === 'gone') return;
     if (!prepareSend()) {
-      toast.error(SETTINGS_UNREAD);
+      toast.error(NOT_SENT);
       return;
     }
     setAccepted({ draft, selections: attachedSelections, wasArchived: isArchived });
@@ -336,7 +336,7 @@ export function useInputSubmit({
     if (!sendFailure || !current) return;
     setAccepted(null);
     if (sendFailure.kind === 'gone') toastDeletedChat(current.draft?.text ?? '');
-    if (sendFailure.kind === 'settings') toast.error(SETTINGS_UNREAD);
+    else toast.error(NOT_SENT);
   }, [sendFailure, setAccepted]);
 
   useEffect(() => {

@@ -433,7 +433,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
           contextUsage={contextUsage}
           chatId={chatId}
           disabled={!machineOnline}
-          sendHeld={threadRead.sendHeld || !messagesConfirmed}
+          sendHeld={threadRead.sendHeld}
           sendFailure={threadRead.sendFailure}
           prepareSend={threadRead.prepareSend}
           isReplying={lastBotMessage?.stream_status === 'in_progress'}

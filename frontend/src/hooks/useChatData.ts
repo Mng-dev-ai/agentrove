@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { hashKey, useQueryClient, type Query } from '@tanstack/react-query';
+import { hashKey, useQueryClient, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
 import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
@@ -24,8 +24,8 @@ type ThreadReadStatus =
 
 export interface SendFailure {
   kind: 'gone' | 'read' | 'settings';
-  // Tells a settings read that failed again from the failure before it
-  settingsFailures: number;
+  // Tells a read that failed again from the failure before it
+  failedReads: number;
 }
 
 export interface ThreadRead {
@@ -60,6 +60,12 @@ const copiedQueries = new WeakSet<Query>();
 // Not the query's status: without data that goes back to pending as soon as a retry starts
 const lastReadFailed = (query: { errorUpdatedAt: number; dataUpdatedAt: number }): boolean =>
   query.errorUpdatedAt > query.dataUpdatedAt;
+
+const hasReadStopped = (query: UseQueryResult): boolean =>
+  query.isPaused || (lastReadFailed(query) && !query.isFetching);
+// Older data doesn't count while it is read again, or once that failed
+const isCurrent = (query: UseQueryResult): boolean =>
+  !!query.data && !query.isFetching && !hasReadStopped(query);
 
 export function useChatData(chatId: string | undefined): UseChatDataResult {
   const chatQuery = useChatQuery(chatId, { enabled: !!chatId });
@@ -142,12 +148,10 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
   const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
   const settingsQuery = useSettingsForChatQuery(chatId, useLaunchSettled());
-  const settingsFailed =
-    !settingsQuery.data &&
-    (settingsQuery.isPaused || (lastReadFailed(settingsQuery) && !settingsQuery.isFetching));
+  const settingsStopped = hasReadStopped(settingsQuery);
   const sendHeld =
     messagesUnconfirmed ||
-    (copyShown && (!chatQuery.data || !modelsQuery.data || !settingsQuery.data));
+    (copyShown && (!isCurrent(chatQuery) || !modelsQuery.data || !isCurrent(settingsQuery)));
   if (cachedQuery && !sendHeld) copiedQueries.delete(cachedQuery);
   // failureReason is set before the automatic retry
   const isGone =
@@ -156,26 +160,27 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   // Not from the status, which stays waiting while any first read is open
   const readFailed =
     (messagesUnconfirmed && messagesFailed) ||
-    (!chatQuery.data && chatFailed) ||
+    hasReadStopped(chatQuery) ||
     modelsFailed ||
     (!modelsQuery.data && modelsQuery.isPaused);
   let failureKind: SendFailure['kind'] | null = null;
   if (sendHeld && isGone) failureKind = 'gone';
   else if (sendHeld && readFailed) failureKind = 'read';
-  else if (sendHeld && settingsFailed) failureKind = 'settings';
-  const settingsFailures = settingsQuery.errorUpdateCount;
+  else if (sendHeld && settingsStopped) failureKind = 'settings';
+  const failedReads = chatQuery.errorUpdateCount + settingsQuery.errorUpdateCount;
   const sendFailure = useMemo(
-    () => failureKind && { kind: failureKind, settingsFailures },
-    [failureKind, settingsFailures],
+    () => failureKind && { kind: failureKind, failedReads },
+    [failureKind, failedReads],
   );
-  const { refetch: refetchSettings } = settingsQuery;
+  const { refetch: refetchSettings, isStale: areSettingsStale } = settingsQuery;
   const prepareSend = useCallback(() => {
     useLaunchGateStore.getState().release();
-    if (!settingsFailed) return true;
-    void refetchSettings();
+    // Nothing else reads stale settings again when the page only switches chats
+    if (!settingsStopped && !areSettingsStale) return true;
+    void refetchSettings({ cancelRefetch: false });
     const settings = queryClient.getQueryState(queryKeys.machine.settings(machineId));
     return settings?.fetchStatus !== 'paused';
-  }, [settingsFailed, refetchSettings, queryClient, machineId]);
+  }, [settingsStopped, areSettingsStale, refetchSettings, queryClient, machineId]);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
