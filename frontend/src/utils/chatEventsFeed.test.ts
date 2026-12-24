@@ -39,12 +39,14 @@ let unsubscribes: (() => void)[];
 let createSource: ReturnType<typeof vi.fn<() => Promise<AuthEventSource>>>;
 const onChatEvent = vi.fn();
 const onResync = vi.fn();
+const onWake = vi.fn();
 
 const subscribe = () => {
   const unsubscribe = subscribeChatEventsFeed({
     createSource,
     onChatEvent,
     onResync,
+    onWake,
     resyncOnOpen: false,
     logContext: 'test',
   });
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   onChatEvent.mockReset();
   onResync.mockReset();
+  onWake.mockReset();
   sources = [];
   unsubscribes = [];
   createSource = vi.fn(async () => {
@@ -164,6 +167,7 @@ describe('subscribeChatEventsFeed', () => {
     expect(createSource).toHaveBeenCalledTimes(2);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(createSource).toHaveBeenCalledTimes(2);
+    expect(onWake).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS);
     expect(createSource).toHaveBeenCalledTimes(2);

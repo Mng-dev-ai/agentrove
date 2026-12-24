@@ -11,10 +11,11 @@ export function subscribeChatEventsFeed(options: {
   createSource: () => Promise<AuthEventSource>;
   onChatEvent: (event: MessageEvent) => void;
   onResync: () => void;
+  onWake: () => void;
   resyncOnOpen: boolean;
   logContext: string;
 }): () => void {
-  const { createSource, onChatEvent, onResync, resyncOnOpen, logContext } = options;
+  const { createSource, onChatEvent, onResync, onWake, resyncOnOpen, logContext } = options;
   let source: AuthEventSource | undefined;
   let cancelled = false;
   let opening = false;
@@ -74,6 +75,7 @@ export function subscribeChatEventsFeed(options: {
       window.clearTimeout(retryTimer);
       retryTimer = undefined;
       openFeed();
+      onWake();
       return;
     }
     if (!hiddenLong && !source?.stalled && !source?.reconnecting) return;
@@ -81,6 +83,7 @@ export function subscribeChatEventsFeed(options: {
     source = undefined;
     needsResync = true;
     openFeed();
+    onWake();
   };
 
   const unsubscribeWake = subscribePageWake(wake);
