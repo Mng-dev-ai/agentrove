@@ -432,7 +432,7 @@ MODELS: dict[str, ModelInfo] = {
         "Hy4 (OpenCode)", AgentKind.OPENCODE, 1_048_576, effort_levels=("none", "high")
     ),
     "opencode:opencode/hy4-flash-free": ModelInfo(
-        "Hy4 flash Free (OpenCode)",
+        "Hy4.1 flash Free (OpenCode)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "high"),
@@ -555,12 +555,6 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("none", "low", "medium", "xhigh"),
     ),
-    "opencode:opencode/subq-savant-1.4-free": ModelInfo(
-        "SubQ Savant 1.4 Free (OpenCode)",
-        AgentKind.OPENCODE,
-        4_194_304,
-        effort_levels=("low", "high", "max"),
-    ),
     "opencode:opencode-go/beam-contributor": ModelInfo(
         "Beam Contributor (Opencode Go)",
         AgentKind.OPENCODE,
@@ -647,7 +641,7 @@ MODELS: dict[str, ModelInfo] = {
         effort_levels=("none", "high"),
     ),
     "opencode:opencode-go/hy4-flash": ModelInfo(
-        "Hy4 flash (Opencode Go)",
+        "Hy4.1 flash (Opencode Go)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "high"),
@@ -733,8 +727,14 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
-    "opencode:opencode-go/subq-savant-1.4-free": ModelInfo(
-        "SubQ Savant 1.4 Free (Opencode Go)",
+    "opencode:opencode-go/subq-savant-1.4": ModelInfo(
+        "SubQ Savant 1.4 (Opencode Go)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:opencode-go/subq-savant-1.5": ModelInfo(
+        "SubQ Savant 1.5 (Opencode Go)",
         AgentKind.OPENCODE,
         4_194_304,
         effort_levels=("low", "high", "max"),
@@ -2840,12 +2840,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/elorian/glimpse": ModelInfo(
         "Glimpse (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
-    "opencode:openrouter/fireworks/ember-1": ModelInfo(
-        "Ember-1 (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("none", "low", "high", "max"),
-    ),
     "opencode:openrouter/google/gemini-2.5-flash-lite": ModelInfo(
         "Gemini 2.5 Flash-Lite (Openrouter)", AgentKind.OPENCODE, 1_048_576
     ),
@@ -3735,12 +3729,6 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/qwen/qwen3.7-plus": ModelInfo(
         "Qwen3.7 Plus (Openrouter)", AgentKind.OPENCODE, 1_000_000
     ),
-    "opencode:openrouter/qwen/qwen3.8-2.4t-a95b": ModelInfo(
-        "Qwen3.8 2.4T A95B (Openrouter)",
-        AgentKind.OPENCODE,
-        1_000_000,
-        effort_levels=("low", "medium", "xhigh"),
-    ),
     "opencode:openrouter/qwen/qwen3.8-27b": ModelInfo(
         "Qwen3.8 27B (Openrouter)",
         AgentKind.OPENCODE,
@@ -3851,6 +3839,9 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/scaledown/summarize": ModelInfo(
         "Summarize (Openrouter)", AgentKind.OPENCODE, 1_000_000
+    ),
+    "opencode:openrouter/scaledown/toolcall-fast": ModelInfo(
+        "Toolcall Fast (Openrouter)", AgentKind.OPENCODE, 100_000
     ),
     "opencode:openrouter/scaledown/toolcall:free": ModelInfo(
         "Toolcall (free) (Openrouter)", AgentKind.OPENCODE, 1_000_000
@@ -4067,6 +4058,12 @@ MODELS: dict[str, ModelInfo] = {
         "GLM 5.3 Prime (Openrouter)",
         AgentKind.OPENCODE,
         1_000_000,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:openrouter/z-ai/glm-5.3:free": ModelInfo(
+        "GLM 5.3 (free) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
         effort_levels=("low", "high", "max"),
     ),
     "opencode:openrouter/z-ai/glm-5.3:tee": ModelInfo(
