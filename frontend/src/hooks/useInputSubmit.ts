@@ -7,11 +7,12 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { findMessageInCache } from '@/hooks/stream/cachePatch';
 import type { SendFailure } from '@/hooks/useChatData';
 import { useChatSettings } from '@/hooks/useChatSettings';
 import { hasUnsentInput } from '@/hooks/useInputState';
 import toast from 'react-hot-toast';
-import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useStreamStore } from '@/store/streamStore';
 import { fetchAutoSteerQueuedMessages } from '@/hooks/queries/useSettingsQueries';
@@ -114,6 +115,7 @@ export function useInputSubmit({
   handleMentionKeyDown,
   handleSlashCommandKeyDown,
 }: UseInputSubmitOptions) {
+  const queryClient = useQueryClient();
   const { permissionMode, thinkingMode, persona } = useChatSettings(chatId);
   const sideQuestionPendingRef = useRef(false);
   const draft = useDraftStore((state) => (chatId ? state.drafts[chatId] : undefined));
@@ -327,8 +329,24 @@ export function useInputSubmit({
       persona,
       formRef,
       messageRef,
+      queryClient,
     ],
   );
+
+  // The answer to a send can be lost: its draft comes back though the server has the message
+  const clearIfDelivered = useCallback((): boolean => {
+    if (!chatId) return false;
+    const { sendIdFor, openReturn, closeReturn } = useDraftStore.getState();
+    const files = attachedFiles ?? [];
+    const prompt = buildComposerPrompt(attachedSelections, messageRef.current, files);
+    const sendId = sendIdFor(chatId, prompt, files);
+    if (!sendId || !findMessageInCache(queryClient, chatId, sendId)) return false;
+    closeReturn(openReturn(chatId));
+    setMessage('');
+    onAttach?.([]);
+    useUIStore.getState().clearComposerSelections(chatId);
+    return true;
+  }, [chatId, attachedFiles, attachedSelections, messageRef, queryClient, setMessage, onAttach]);
 
   // Only a failure that appears ends an acceptance: a tap may be retrying the one still shown
   useEffect(() => {
@@ -353,7 +371,7 @@ export function useInputSubmit({
     }
     if (sendHeld || isRecording || isEnhancing) return;
     setAccepted(null);
-    submitOrStop(false, isStreaming || isReplying);
+    if (!clearIfDelivered()) submitOrStop(false, isStreaming || isReplying);
   }, [
     isSending,
     isArchived,
@@ -362,6 +380,7 @@ export function useInputSubmit({
     isEnhancing,
     isStreaming,
     isReplying,
+    clearIfDelivered,
     submitOrStop,
     setAccepted,
   ]);

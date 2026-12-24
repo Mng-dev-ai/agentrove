@@ -9,7 +9,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { queryClient } from '@/lib/queryClient';
 import { useAuthStore } from '@/store/authStore';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
-import { useDraftStore } from '@/store/draftStore';
+import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { useLaunchGateStore } from '@/store/launchGateStore';
 import { useMessageQueueStore } from '@/store/messageQueueStore';
 import { turnStartsByChat, useStreamStore } from '@/store/streamStore';
@@ -19,6 +19,7 @@ import type { Message } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { ActiveStream } from '@/types/stream.types';
 import type { TileId } from '@/types/ui.types';
+import { buildComposerPrompt } from '@/utils/composerSelections';
 import { authStorage, chatStorage, savedChatsStorage } from '@/utils/storage';
 import { ChatPage } from './ChatPage';
 
@@ -395,6 +396,52 @@ describe('a message sent while a copy shows', () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it('can be accepted while a failed read is retried', async () => {
+    await openAndSend();
+    await answerAll(MODELS, SETTINGS, DETAIL);
+    await settle(MESSAGES, () => failure(400));
+    delete settled[MESSAGES];
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance();
+    tap();
+    await advance(0);
+    expect(isSpinning()).toBe(true);
+    await answer(MESSAGES);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each([
+    { draft: 'text, a file and a chip', text: 'hello', files: [new File(['x'], 'notes.txt')] },
+    { draft: 'only a chip', text: '', files: [] },
+  ])('is not sent again when the server already has it, with $draft', async ({ text, files }) => {
+    const selection = { kind: 'chat', text: 'quoted' } as const;
+    const prompt = buildComposerPrompt([selection], text, files);
+    returnDraft('c1', { text, files, selections: [selection] }, { id: 'lost', prompt });
+    await openChat();
+    tap();
+    await answerAll(MODELS, SETTINGS, DETAIL);
+    expect(isSpinning()).toBe(true);
+    const original = makeMessage('lost', {
+      role: 'user',
+      content_text: 'hello',
+      content_render: { events: [{ type: 'user_text', text: 'hello' }] },
+    });
+    await answer(MESSAGES, () =>
+      pageOf(reply('server', { stream_status: 'in_progress' }), original),
+    );
+    await advance(5000);
+    expect([...sent(), ...requests(QUEUE, 'POST')]).toHaveLength(0);
+    expect(screen.getAllByText('hello')).toHaveLength(1);
+    expect(composer().value).toBe('');
+    expect(useUIStore.getState().composerSelectionsByChat.c1 ?? []).toEqual([]);
+    const { drafts, resends, returnTickets } = useDraftStore.getState();
+    expect({ drafts, resends, returnTickets }).toEqual({
+      drafts: {},
+      resends: {},
+      returnTickets: new Set(),
+    });
+  });
+
   it('stops waiting when the models can’t be read offline', async () => {
     useLaunchGateStore.setState({ settled: false });
     queryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), { personas: [] });
@@ -590,6 +637,12 @@ describe('a message sent while a copy shows and older answers are cached', () =>
       { personas },
       { updatedAt },
     );
+  const cacheModels = (updatedAt: number) =>
+    queryClient.setQueryData(
+      queryKeys.machine.models(LOCAL_MACHINE_ID),
+      [{ model_id: 'sonnet', agent_kind: 'claude', thinking_modes: [] }],
+      { updatedAt },
+    );
   const longAgo = () => Date.now() - 10 * 60 * 1000;
   const oldModel = { last_model_id: 'sonnet', last_permission_mode: 'default' };
 
@@ -611,6 +664,61 @@ describe('a message sent while a copy shows and older answers are cached', () =>
     expect(sent()).toHaveLength(0);
     await answer(SETTINGS);
     expect(sentField('selected_persona_name')).toBe(PERSONA);
+  });
+
+  it('carries a model that only the list being read again has', async () => {
+    cacheModels(longAgo());
+    await openAndSend();
+    await answerAll(SETTINGS, DETAIL, MESSAGES);
+    expect(sent()).toHaveLength(0);
+    await answer(MODELS);
+    expect(sentField('model_id')).toBe('opus');
+    expectOwnMessageLast();
+  });
+
+  it('offers Retry when the models can’t be read again, and goes out after it', async () => {
+    cacheModels(longAgo());
+    await openAndSend();
+    await answerAll(SETTINGS, DETAIL, MESSAGES);
+    await settle(MODELS, () => failure(400));
+    expect(screen.queryAllByText(UNREAD)).toHaveLength(1);
+    expect(isSpinning()).toBe(false);
+    expect(composer().value).toBe('hello');
+    expect(sent()).toHaveLength(0);
+    expect(screen.getByText("Couldn't load the models")).toBeTruthy();
+    settled[MODELS] = OK[MODELS];
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(2000);
+    tap();
+    await advance(0);
+    expect(sentField('model_id')).toBe('opus');
+  });
+
+  it('shows no notice for models that can’t be read again later', async () => {
+    await openChat();
+    await answerAll(...ALL);
+    act(
+      () =>
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.machine.models(LOCAL_MACHINE_ID),
+          exact: true,
+        }),
+    );
+    await settle(MODELS, () => failure(400));
+    expect(screen.queryByText("Couldn't load the models")).toBeNull();
+    type('hello');
+    tap();
+    await advance(0);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('goes out in a chat that was already known to be archived', async () => {
+    await cacheDetail(longAgo(), { archived_at: '2026-01-01T00:00:00Z' });
+    await openAndSend();
+    await answerAll(MODELS, SETTINGS, MESSAGES);
+    await answer(DETAIL, () => chat({ archived_at: '2026-01-01T00:00:00Z' }));
+    expect(screen.queryAllByText(ANY_UNSENT)).toHaveLength(0);
+    expect(sent()).toHaveLength(1);
   });
 
   it('reads settings again that grew old before a switch to the chat', async () => {

@@ -28,7 +28,6 @@ import { InputProvider } from '@/components/chat/message-input/InputProvider';
 import { ChatProvider } from '@/contexts/ChatContext';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
-import { queryClient as appQueryClient } from '@/lib/queryClient';
 import { useChatSettingsStore } from '@/store/chatSettingsStore';
 import { returnDraft, useDraftStore } from '@/store/draftStore';
 import { forgetChat } from '@/store/forgetChat';
@@ -164,7 +163,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   testQueryClient.clear();
-  appQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
+  testQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
     auto_steer_queued_messages: false,
   } as UserSettings);
   queueMessage.mockResolvedValue({ id: 'queued-id', send_now_failed: false, started: false });
@@ -295,7 +294,7 @@ describe('useInputSubmit — with a video attached', () => {
     { name: 'clip.mp4', sendNow: false },
     { name: 'shot.png', sendNow: true },
   ])('queues $name with sendNow $sendNow when auto-steer is on', async ({ name, sendNow }) => {
-    appQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
+    testQueryClient.setQueryData(queryKeys.machine.settings(LOCAL_MACHINE_ID), {
       auto_steer_queued_messages: true,
     } as UserSettings);
     const { result } = render({ isStreaming: true, attachedFiles: [new File(['x'], name)] });

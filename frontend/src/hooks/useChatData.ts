@@ -24,8 +24,8 @@ type ThreadReadStatus =
 
 export interface SendFailure {
   kind: 'gone' | 'read' | 'settings';
-  // Tells a read that failed again from the failure before it
-  failedReads: number;
+  // Tells a settings read that failed again from the failure before it
+  settingsFailures: number;
 }
 
 export interface ThreadRead {
@@ -123,12 +123,17 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
   if (lastReadFailed(messagesQuery) && messagesQuery.error !== olderPageFailure?.error) {
     outdatedReadAtRef.current = messagesQuery.dataUpdatedAt;
   }
+  const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
+  const cachedQuery = queryClient.getQueryCache().find({ queryKey: queryKeys.messages(chatId) });
+  if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
+  const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
   const modelsQuery = useModelsQuery({ machineId });
   const chatFailed = chatQuery.isPaused || lastReadFailed(chatQuery);
   const messagesFailed =
     messagesQuery.isPaused ||
     (lastReadFailed(messagesQuery) && messagesQuery.dataUpdatedAt === outdatedReadAtRef.current);
-  const modelsFailed = !modelsQuery.data && lastReadFailed(modelsQuery);
+  // Older models are enough to show, but not for a held send
+  const modelsFailed = (copyShown || !modelsQuery.data) && lastReadFailed(modelsQuery);
   const isFirstRead =
     (chatQuery.isLoading && !chatFailed) || (messagesQuery.isLoading && !messagesFailed);
 
@@ -143,15 +148,11 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (messagesFailed && messagesQuery.isFetching) ||
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
-  const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
-  const cachedQuery = queryClient.getQueryCache().find({ queryKey: queryKeys.messages(chatId) });
-  if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
-  const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
   const settingsQuery = useSettingsForChatQuery(chatId, useLaunchSettled());
   const settingsStopped = hasReadStopped(settingsQuery);
   const sendHeld =
     messagesUnconfirmed ||
-    (copyShown && (!isCurrent(chatQuery) || !modelsQuery.data || !isCurrent(settingsQuery)));
+    (copyShown && (!isCurrent(chatQuery) || !isCurrent(modelsQuery) || !isCurrent(settingsQuery)));
   if (cachedQuery && !sendHeld) copiedQueries.delete(cachedQuery);
   // failureReason is set before the automatic retry
   const isGone =
@@ -159,18 +160,17 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (messagesUnconfirmed && isChatRefused(messagesQuery.failureReason));
   // Not from the status, which stays waiting while any first read is open
   const readFailed =
-    (messagesUnconfirmed && messagesFailed) ||
+    (messagesUnconfirmed && hasReadStopped(messagesQuery)) ||
     hasReadStopped(chatQuery) ||
-    modelsFailed ||
-    (!modelsQuery.data && modelsQuery.isPaused);
+    hasReadStopped(modelsQuery);
   let failureKind: SendFailure['kind'] | null = null;
   if (sendHeld && isGone) failureKind = 'gone';
   else if (sendHeld && readFailed) failureKind = 'read';
   else if (sendHeld && settingsStopped) failureKind = 'settings';
-  const failedReads = chatQuery.errorUpdateCount + settingsQuery.errorUpdateCount;
+  const settingsFailures = settingsQuery.errorUpdateCount;
   const sendFailure = useMemo(
-    () => failureKind && { kind: failureKind, failedReads },
-    [failureKind, failedReads],
+    () => failureKind && { kind: failureKind, settingsFailures },
+    [failureKind, settingsFailures],
   );
   const { refetch: refetchSettings, isStale: areSettingsStale } = settingsQuery;
   const prepareSend = useCallback(() => {
