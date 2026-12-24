@@ -215,7 +215,7 @@ export const useChatQuery = (
   });
 };
 
-// Remote chats throw until their machine is online, which it never is this early.
+// Remote chats throw until their machine is online, which it never is at launch.
 export async function prefetchChatOpen(queryClient: QueryClient, chatId: string): Promise<void> {
   if (chatMachineId(chatId) !== LOCAL_MACHINE_ID) return;
   await Promise.allSettled([
