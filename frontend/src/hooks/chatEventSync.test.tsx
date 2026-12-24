@@ -606,6 +606,18 @@ describe('chat events from the local origin', () => {
 describe('chat events from a remote origin', () => {
   const remote = ORIGINS[1];
 
+  it('keeps the saved copies and asks for no sub-threads when a chat is archived', async () => {
+    vi.spyOn(platform, 'isMobileApp').mockReturnValue(true);
+    savedChatsStorage.write([{ id: 'other', savedAt: Date.now(), items: [] }]);
+    assignChatsToMachine(MACHINE_ID, [chatId]);
+    const source = await mount(remote);
+    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: chatId }));
+    expect(savedChatsStorage.read().map(({ id }) => id)).toEqual(['other']);
+    expect(getSubThreads).not.toHaveBeenCalled();
+    savedChatsStorage.clear();
+    vi.mocked(platform.isMobileApp).mockRestore();
+  });
+
   it('ignores events and resynced streams for a chat another machine owns', async () => {
     assignChatsToMachine(OTHER_MACHINE_ID, [chatId]);
     seedLists(remote);

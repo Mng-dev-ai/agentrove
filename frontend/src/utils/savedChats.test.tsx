@@ -429,6 +429,20 @@ describe('removals', () => {
       expect(chatService.getSubThreads).not.toHaveBeenCalled();
     });
 
+    it("asks for no sub-threads and keeps every copy for a paired machine's chat", async () => {
+      useMachineStore
+        .getState()
+        .addMachine({ id: 'vps', name: 'vps', url: 'https://vps.ts.net', pairing: null });
+      assignChatsToMachine('vps', ['remote']);
+      vi.mocked(chatService.archiveChat).mockResolvedValue({
+        id: 'remote',
+        archived_at: '2026-01-01',
+      } as Chat);
+      await archive();
+      expect(savedIds()).toEqual(['c1', 'child', 'other']);
+      expect(chatService.getSubThreads).not.toHaveBeenCalled();
+    });
+
     it('keeps every copy when it fails', async () => {
       vi.mocked(chatService.archiveChat).mockRejectedValue(new Error('offline'));
       await expect(archive()).rejects.toThrow('offline');
