@@ -245,6 +245,23 @@ describe('LiveToolOutput', () => {
     expect(getMessageRender).toHaveBeenCalledTimes(1);
   });
 
+  it('shows no blank box for a Codex edit whose diff is empty', async () => {
+    const edit: ToolAggregate = { ...live, name: 'edit', title: 'Editing files', input: null };
+    const result = { diffs: [{ path: '/workspace/app.py', oldText: '', newText: '' }] };
+    vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_completed', tool: { ...edit, result } }],
+    });
+    render(card(edit, EditTool));
+    const row = trigger('Edited files');
+    await act(async () => fireEvent.click(row));
+    expect(details(row).getByRole('status').textContent).toBe('No saved output for this step.');
+
+    cleanup();
+    render(<EditTool tool={{ ...edit, result }} />);
+    expect(screen.getByText('Created app.py')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Created app.py' })).toBeNull();
+  });
+
   it('loads again instead of showing an old failure when the row is re-opened', async () => {
     vi.spyOn(chatService, 'getMessageRender')
       .mockRejectedValueOnce(new Error('offline'))
