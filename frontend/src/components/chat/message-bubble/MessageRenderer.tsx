@@ -195,13 +195,14 @@ export const MessageRenderer = memo(function MessageRenderer({
   return (
     <AgentToolsContext value={agentTools}>
       <div>
-        {rollUpTrace
-          ? traceGroups.map((group) => (
-              <React.Fragment key={group.steering?.id ?? 'trace'}>
-                {group.steering && renderSegment(group.steering)}
-                {group.work.length > 0 && (
+        {[
+          ...(rollUpTrace
+            ? traceGroups.flatMap((group) => [
+                group.steering && renderSegment(group.steering),
+                group.work.length > 0 && (
                   // durationMs covers the whole turn, so only the first rollup shows it.
                   <WorkedRollup
+                    key={`rollup-${group.steering?.id ?? 'trace'}`}
                     durationMs={group === durationGroup ? durationMs : null}
                     onExpand={requestFullRender}
                   >
@@ -214,12 +215,12 @@ export const MessageRenderer = memo(function MessageRenderer({
                       group.work.map(renderSegment)
                     )}
                   </WorkedRollup>
-                )}
-                {group.renderUi.map(renderSegment)}
-              </React.Fragment>
-            ))
-          : traceSegments.map(renderSegment)}
-        {tailSegments.map(renderSegment)}
+                ),
+                ...group.renderUi.map(renderSegment),
+              ])
+            : traceSegments.map(renderSegment)),
+          ...tailSegments.map(renderSegment),
+        ]}
       </div>
     </AgentToolsContext>
   );

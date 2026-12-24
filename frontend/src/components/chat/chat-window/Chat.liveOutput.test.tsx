@@ -51,6 +51,22 @@ const turnEvents = (id: string, result?: string): AssistantStreamEvent[] => [
   { type: 'assistant_text', text: `reply ${id}` },
 ];
 
+const step = (id: string, over: Partial<ToolEventPayload> = {}): AssistantStreamEvent => ({
+  type: 'tool_completed',
+  tool: { id, name: 'Bash', title: id, status: 'completed', ...over },
+});
+
+const widget = step('ui', {
+  name: 'mcp__agentrove__render_ui',
+  input: { html: '<p>hi</p>', title: 'UI' },
+});
+
+const widgetThenText: AssistantStreamEvent[] = [
+  step('t1'),
+  widget,
+  { type: 'assistant_text', text: 'closing text' },
+];
+
 const pageResponse = (): PaginatedMessages => ({
   items: [...page].reverse(),
   next_cursor: null,
@@ -194,16 +210,12 @@ describe('Chat with a live turn that has no tool output', () => {
   });
 
   it('keeps open rows, the open sub-agent view and iframes when a refetch omits output', async () => {
-    const step = (id: string, over: Partial<ToolEventPayload>): AssistantStreamEvent => ({
-      type: 'tool_completed',
-      tool: { id, name: 'Bash', title: id, status: 'completed', ...over },
-    });
     const events = (result?: string): AssistantStreamEvent[] => [
       step('t1', { input: { command: 't1' }, result }),
       step('g1', { name: 'Agent', input: { prompt: 'look around' }, result }),
       step('n1', { parent_id: 'g1', input: { command: 'n1' }, result }),
       { type: 'assistant_text', text: 'reply a1' },
-      step('ui', { name: 'mcp__agentrove__render_ui', input: { html: '<p>hi</p>', title: 'UI' } }),
+      widget,
     ];
     const refetch = () =>
       act(() => queryClient.invalidateQueries({ queryKey: queryKeys.messages('c1') }));
@@ -239,6 +251,24 @@ describe('Chat with a live turn that has no tool output', () => {
     ];
     await refetch();
     await waitFor(() => expect(rollups()).toHaveLength(1));
+    expect(screen.getByTitle('UI')).toBe(iframe);
+  });
+
+  it.each<[string, Message['stream_status'], AssistantStreamEvent[], number]>([
+    ['completed with text after it', 'completed', widgetThenText, 1],
+    ['interrupted with text after it', 'interrupted', widgetThenText, 1],
+    ['interrupted without any text', 'interrupted', [step('t1'), widget], 0],
+  ])('keeps the iframe of a turn %s', async (_, endStatus, events, rollupCount) => {
+    const settled = { content_render: { events }, tool_results_omitted: false };
+    page = [user('u1'), turn('a1', settled)];
+    openChat();
+    const iframe = await screen.findByTitle('UI');
+    expect(rollups()).toHaveLength(0);
+
+    page = [user('u1'), turn('a1', { ...settled, stream_status: endStatus })];
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.messages('c1') }));
+    await waitFor(() => expect(rollups()).toHaveLength(rollupCount));
+    expect(readMessagePages(queryClient, 'c1')?.[0][0].stream_status).toBe(endStatus);
     expect(screen.getByTitle('UI')).toBe(iframe);
   });
 
