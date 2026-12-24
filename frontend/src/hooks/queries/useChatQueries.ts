@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -20,6 +21,7 @@ import type { ComposerSelection } from '@/store/uiStore';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
+import { isChatRefused } from '@/types/errors.types';
 import { logger } from '@/utils/logger';
 import { dropSavedChats, readSavedChat, saveChatPage } from '@/utils/savedChats';
 import { savedChatsStorage } from '@/utils/storage';
@@ -163,15 +165,28 @@ function keepLiveReplies(cached: unknown, answer: unknown): unknown {
   return replaceEqualDeep(cached, merged);
 }
 
+// A mounted chat keeps its messages until ChatPage has seen the refusal and left
+function dropRefusedCopy(queryClient: QueryClient, chatId: string, error: unknown): void {
+  if (!isChatRefused(error)) return;
+  dropSavedChats((id) => id === chatId);
+  queryClient.removeQueries({
+    queryKey: queryKeys.messages(chatId),
+    type: 'inactive',
+    predicate: (query) => query.state.dataUpdatedAt === 0,
+  });
+}
+
 const messagesQuery = (chatId: string | undefined, limit: number = MESSAGE_PAGE_SIZE) =>
   infiniteQueryOptions({
     queryKey: queryKeys.messages(chatId),
     queryFn: async ({ pageParam, client }) => {
       const revision = savedChatsStorage.getRevision();
-      const page = await chatService.getMessages(chatId!, {
-        cursor: pageParam,
-        limit,
-      });
+      const page = await chatService
+        .getMessages(chatId!, { cursor: pageParam, limit })
+        .catch((error: unknown) => {
+          dropRefusedCopy(client, chatId!, error);
+          throw error;
+        });
       if (!pageParam) saveChatPage(client, chatId!, page.items, revision);
       return page;
     },
@@ -208,8 +223,11 @@ export const useMessageRenderQuery = (chatId: string, messageId: string, enabled
 
 export const chatQuery = (chatId: string | undefined) => ({
   queryKey: queryKeys.chat(chatId),
-  queryFn: async () => {
-    const chat = await chatService.getChat(chatId!);
+  queryFn: async ({ client }: { client: QueryClient }) => {
+    const chat = await chatService.getChat(chatId!).catch((error: unknown) => {
+      dropRefusedCopy(client, chatId!, error);
+      throw error;
+    });
     if (chat.archived_at) dropSavedChats((id) => id === chat.id);
     return chat;
   },
@@ -226,6 +244,18 @@ export const useChatQuery = (
     ...options,
   });
 };
+
+// True from showing a saved copy until the server has answered both the messages and the detail
+export function useIsCopyUnconfirmed(
+  chatId: string | undefined,
+  messagesUnconfirmed: boolean,
+  chat: Chat | undefined,
+): boolean {
+  const copiedChatIdRef = useRef<string>(undefined);
+  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
+  else if (copiedChatIdRef.current !== chatId) copiedChatIdRef.current = undefined;
+  return messagesUnconfirmed || (!!copiedChatIdRef.current && !chat);
+}
 
 // Remote chats throw until their machine is online, which it never is at launch.
 export async function prefetchChatOpen(queryClient: QueryClient, chatId: string): Promise<void> {
@@ -366,18 +396,18 @@ export const useArchiveChatMutation = createMutation<
     archived ? chatService.archiveChat(chatId) : chatService.unarchiveChat(chatId),
   (queryClient, updatedChat) => {
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
-    const familyIds = new Set([updatedChat.id]);
     // The server archived or unarchived the sub-threads with their parent
     for (const [queryKey, data] of queryClient.getQueriesData<Chat | Chat[]>({
       queryKey: queryKeys.chatAll,
     })) {
       if (!Array.isArray(data) && data?.parent_chat_id === updatedChat.id) {
         queryClient.setQueryData(queryKey, { ...data, archived_at: updatedChat.archived_at });
-        familyIds.add(data.id);
       }
     }
-    if (updatedChat.archived_at) dropSavedChats((id) => familyIds.has(id));
-    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
+    const machineId = chatMachineId(updatedChat.id);
+    // Not every sub-thread is known here
+    if (updatedChat.archived_at && machineId === LOCAL_MACHINE_ID) savedChatsStorage.clear();
+    void invalidateMachineChatLists(queryClient, machineId);
   },
 );
 
@@ -390,6 +420,7 @@ async function fetchSubThreadIds(queryClient: QueryClient, chatId: string): Prom
     });
     return subThreads.map((sub) => sub.id);
   } catch {
+    if (chatMachineId(chatId) === LOCAL_MACHINE_ID) savedChatsStorage.clear();
     return (queryClient.getQueryData<Chat[]>(queryKeys.subThreads(chatId)) ?? []).map(
       (sub) => sub.id,
     );

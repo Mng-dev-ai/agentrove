@@ -237,7 +237,7 @@ export function ChatSessionOrchestrator({
       attachedFiles: streamingState.inputFiles,
       selectedModelId,
       contextUsage,
-      hasNextPage: messagesQuery.hasNextPage,
+      hasNextPage: messagesConfirmed && messagesQuery.hasNextPage,
       isFetchingNextPage: messagesQuery.isFetchingNextPage,
       pendingPermissionRequest: pendingRequest,
       isPermissionLoading,

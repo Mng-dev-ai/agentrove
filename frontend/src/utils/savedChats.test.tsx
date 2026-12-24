@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { evictThread } from '@/hooks/queries/chatListCache';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import {
   prefetchChatOpen,
@@ -21,6 +22,7 @@ import { useMachineStore } from '@/store/machineStore';
 import { makeMessage } from '@/test/fixtures';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { Chat, Message } from '@/types/chat.types';
+import { ServiceError } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { invalidateSessionAndRedirect } from '@/utils/authSession';
 import { readSavedChat } from './savedChats';
@@ -44,6 +46,19 @@ const messageOf = (chatId: string, text = 'text') =>
   makeMessage(`${chatId}-m`, { chat_id: chatId, content_text: text });
 const copyOf = (id: string, savedAt = Date.now()) => ({ id, savedAt, items: [messageOf(id)] });
 const savedIds = () => savedChatsStorage.read().map(({ id }) => id);
+
+// Loads the app's modules again, as a restart does, with this under the key and user-A signed in
+async function relaunch(chats: unknown) {
+  localStorage.setItem(KEY, JSON.stringify({ v: 1, accountId: 'user-A', chats }));
+  vi.stubGlobal('fetch', () => new Promise(() => {}));
+  vi.resetModules();
+  const { persistOptions } = await import('@/lib/queryClient');
+  await persistOptions.persister.restoreClient();
+  const queries = await import('@/hooks/queries/useChatQueries');
+  return renderHook(() => queries.useInfiniteMessagesQuery('c1'), {
+    wrapper: wrapperFor(newClient()),
+  }).result.current;
+}
 
 const held = <T,>() => {
   let resolve!: (value: T) => void;
@@ -77,6 +92,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('reading and writing copies', () => {
@@ -178,6 +194,25 @@ describe('reading and writing copies', () => {
   });
 });
 
+describe('a relaunch', () => {
+  it('shows the copy saved before it', async () => {
+    const { data } = await relaunch([copyOf('c1')]);
+    expect(data?.pages[0].items[0].content_text).toBe('text');
+  });
+
+  it.each([
+    { chats: {} },
+    { chats: [null] },
+    { chats: [{ ...copyOf('c1'), id: 1 }] },
+    { chats: [{ ...copyOf('c1'), savedAt: 'today' }] },
+    { chats: [{ ...copyOf('c1'), items: {} }] },
+  ])('removes a malformed key and still opens the chat: $chats', async ({ chats }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await relaunch(chats)).isLoading).toBe(true);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
 describe('accounts', () => {
   it('neither shows nor writes copies once another account is signed in', async () => {
     savedChatsStorage.write([copyOf('kept')]);
@@ -262,6 +297,52 @@ describe('removals', () => {
     expect(savedIds()).toEqual(['other']);
   });
 
+  it.each([
+    { read: 'messages', status: 403 },
+    { read: 'detail', status: 404 },
+  ])('removes a copy left before the server refused its $read', async ({ read, status }) => {
+    savedChatsStorage.write([copyOf('c1'), copyOf('other')]);
+    const refusal = held<never>();
+    getMessages.mockReturnValue(read === 'messages' ? refusal.promise : new Promise(() => {}));
+    getChat.mockReturnValue(read === 'detail' ? refusal.promise : new Promise(() => {}));
+    const client = newClient();
+    void prefetchChatOpen(client, 'c1');
+    const { result, unmount } = openMessages('c1', client);
+    expect(result.current.data).toBeDefined();
+    unmount();
+
+    refusal.resolve(
+      Promise.reject(new ServiceError('gone', undefined, undefined, status)) as never,
+    );
+    await waitFor(() => expect(savedIds()).toEqual(['other']));
+    expect(client.getQueryData(queryKeys.messages('c1'))).toBeUndefined();
+  });
+
+  it('removes every copy when the sub-threads of a deleted chat are unknown', async () => {
+    vi.mocked(chatService.getSubThreads).mockRejectedValue(new Error('offline'));
+    savedChatsStorage.write([copyOf('c1'), copyOf('child')]);
+    const { mutateAsync } = renderDelete(newClient());
+    await act(() => mutateAsync('c1'));
+    expect(savedIds()).toEqual([]);
+  });
+
+  it('removes the messages in memory of a chat that is gone', () => {
+    const client = newClient();
+    client.setQueryData(queryKeys.messages('c1'), { pages: [pageOf([])], pageParams: [undefined] });
+    evictThread(client, { kind: 'chat', id: 'c1' });
+    expect(client.getQueryData(queryKeys.messages('c1'))).toBeUndefined();
+  });
+
+  it('does not save an answer that was asked for before all chats were deleted', async () => {
+    const answer = held<PaginatedMessages>();
+    getMessages.mockReturnValue(answer.promise);
+    const { result } = openMessages('c1');
+    savedChatsStorage.clear();
+    await act(async () => answer.resolve(pageOf([messageOf('c1')])));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(savedIds()).toEqual([]);
+  });
+
   it('removes every copy with all chats, even when the channel list then fails', async () => {
     savedChatsStorage.write([copyOf('c1')]);
     vi.spyOn(chatService, 'deleteAllChats').mockResolvedValue(undefined);
@@ -283,15 +364,15 @@ describe('removals', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('removes the copies of a chat archived here and of its sub-threads', async () => {
+  it('removes every copy when a chat is archived here, its sub-threads being unknown', async () => {
     const archived = { id: 'c1', archived_at: '2026-01-01' } as Chat;
     vi.spyOn(chatService, 'archiveChat').mockResolvedValue(archived);
-    const client = newClient();
-    client.setQueryData(queryKeys.chat('child'), { id: 'child', parent_chat_id: 'c1' } as Chat);
-    savedChatsStorage.write([copyOf('c1'), copyOf('child'), copyOf('other')]);
-    const { result } = renderHook(() => useArchiveChatMutation(), { wrapper: wrapperFor(client) });
+    savedChatsStorage.write([copyOf('c1'), copyOf('child')]);
+    const { result } = renderHook(() => useArchiveChatMutation(), {
+      wrapper: wrapperFor(newClient()),
+    });
     await act(() => result.current.mutateAsync({ chatId: 'c1', archived: true }));
-    expect(savedIds()).toEqual(['other']);
+    expect(savedIds()).toEqual([]);
   });
 
   it('removes the copy of a chat whose detail answers archived', async () => {

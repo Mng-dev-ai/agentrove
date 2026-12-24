@@ -13,9 +13,11 @@ import { turnStartsByChat, useStreamStore } from '@/store/streamStore';
 import { useUIStore } from '@/store/uiStore';
 import { makeMessage } from '@/test/fixtures';
 import type { Message } from '@/types/chat.types';
+import type { ActiveStream } from '@/types/stream.types';
 import { authStorage, chatStorage, savedChatsStorage } from '@/utils/storage';
 import { Chat } from './Chat';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
+import { useChatScroll } from './useChatScroll';
 
 vi.mock('@/utils/platform', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -25,6 +27,10 @@ vi.mock('@/components/chat/message-input/InputControls', () => ({
   ComposerFooter: () => null,
   ModelControls: () => null,
 }));
+vi.mock('./useChatScroll', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useChatScroll')>();
+  return { ...actual, useChatScroll: vi.fn(actual.useChatScroll) };
+});
 vi.mock('./MessageTrail', () => ({ MessageTrail: () => null }));
 vi.mock('./FindInChat', () => ({ FindInChat: () => null }));
 vi.mock('./ChatSelectionActions', () => ({ ChatSelectionActions: () => null }));
@@ -76,13 +82,14 @@ function holdReads(answers = ANSWERS) {
   };
 }
 
-const commits: { text: string | undefined; confirmed: boolean }[] = [];
+const commits: { text: string | undefined; confirmed: boolean; hasNextPage: boolean }[] = [];
 function CommitLog() {
-  const { messages, messagesConfirmed } = useChatSessionState();
+  const { messages, messagesConfirmed, hasNextPage } = useChatSessionState();
   const event = messages[0]?.content_render?.events?.[0];
   commits.push({
     text: event?.type === 'assistant_text' ? event.text : undefined,
     confirmed: messagesConfirmed,
+    hasNextPage,
   });
   return null;
 }
@@ -199,6 +206,60 @@ describe('a chat opened from its saved copy', () => {
     expect(requests('/chat/chat')).toHaveLength(1);
   });
 
+  it('mounts nothing above the copy before the commit that replaces it', async () => {
+    const answer = holdReads({
+      [DETAIL]: () => ({ id: 'c1', title: 'The title', forked_from_chat_id: 'c0' }),
+      [MESSAGES]: () => ({
+        items: [reply('server text', 9)],
+        next_cursor: 'older',
+        has_more: true,
+      }),
+    });
+    openChat();
+    await advance(200);
+    await answer(DETAIL);
+    expect(screen.queryByText(/forked from/i)).toBeNull();
+    await answer(MESSAGES);
+    expect(commits.at(-1)).toEqual({ text: 'server text', confirmed: true, hasNextPage: true });
+    expect(commits.filter(({ confirmed, hasNextPage }) => hasNextPage && !confirmed)).toEqual([]);
+  });
+
+  it('tells the scroll when the copy is replaced', async () => {
+    const answer = holdReads();
+    openChat();
+    await advance(200);
+    expect(vi.mocked(useChatScroll).mock.lastCall?.[0].confirmed).toBe(false);
+    await answer(MESSAGES);
+    expect(vi.mocked(useChatScroll).mock.lastCall?.[0].confirmed).toBe(true);
+  });
+
+  it('shows the server text of a reply whose stream is live', async () => {
+    const running = (text: string, seq: number): Message => ({
+      ...reply(text, seq),
+      stream_status: 'in_progress',
+    });
+    savedChatsStorage.write([{ id: 'c1', savedAt: Date.now(), items: [running('copy text', 5)] }]);
+    useStreamStore.getState().addStream({
+      id: 's1',
+      chatId: 'c1',
+      messageId: 'a1',
+      startTime: 0,
+      isActive: true,
+    } as ActiveStream);
+    const answer = holdReads({
+      ...ANSWERS,
+      [MESSAGES]: () => ({
+        items: [running('server text', 9)],
+        next_cursor: null,
+        has_more: false,
+      }),
+    });
+    openChat();
+    await advance(200);
+    await answer(MESSAGES);
+    expect(commits.at(-1)?.text).toBe('server text');
+  });
+
   it('confirms the messages in the commit that shows them', async () => {
     const answer = holdReads();
     openChat();
@@ -209,5 +270,27 @@ describe('a chat opened from its saved copy', () => {
     expect(shown.filter(({ text, confirmed }) => confirmed !== (text === 'server text'))).toEqual(
       [],
     );
+  });
+});
+
+describe('a chat without a copy', () => {
+  beforeEach(() => savedChatsStorage.clear());
+
+  it('has no title or menu until its detail answers', async () => {
+    const answer = holdReads();
+    openChat();
+    await answer(MESSAGES);
+    expect(screen.queryByText('Updating…')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chat menu' })).toBeNull();
+    await answer(DETAIL);
+    expect(screen.getByText('The title')).toBeTruthy();
+  });
+
+  it('can send while its detail is pending', async () => {
+    const answer = holdReads();
+    openChat();
+    await answer(MESSAGES);
+    fireEvent.change(composer(), { target: { value: 'hello' } });
+    expect(isHeld()).toBe(false);
   });
 });

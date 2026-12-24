@@ -4,7 +4,11 @@ import { Button } from '@/components/ui/primitives/Button/Button';
 import { ChannelHeader } from '@/components/channels/ChannelHeader';
 import { ChatMenuTrigger, ChatStatus } from '@/components/layout/PaneHeader/PaneHeader';
 import { useChannelQuery } from '@/hooks/queries/useChannelQueries';
-import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
+import {
+  useChatQuery,
+  useInfiniteMessagesQuery,
+  useIsCopyUnconfirmed,
+} from '@/hooks/queries/useChatQueries';
 import { useUIStore } from '@/store/uiStore';
 import { stripMarkdownTitle } from '@/utils/format';
 import { isMobileApp } from '@/utils/platform';
@@ -20,10 +24,12 @@ export function PhoneTitle() {
   const chatId = useUIStore((s) => tile && tileChatId(tile, s.splitChatIds, routedChatId));
   const { data: chat, isFetching: isChatFetching } = useChatQuery(chatId);
   const messagesQuery = useInfiniteMessagesQuery(isMobileApp() ? chatId : undefined);
-  const isUpdating =
-    messagesQuery.isSuccess &&
-    (messagesQuery.dataUpdatedAt === 0 || !chat) &&
-    (messagesQuery.isFetching || isChatFetching);
+  const isUnconfirmed = useIsCopyUnconfirmed(
+    chatId,
+    !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0,
+    chat,
+  );
+  const isUpdating = isUnconfirmed && (messagesQuery.isFetching || isChatFetching);
   const channel = useChannelQuery(channelId).data;
   const title = channel ? `#${channel.name}` : chat && stripMarkdownTitle(chat.title);
   const view = tile && tileIdToViewType(tile);

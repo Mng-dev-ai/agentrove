@@ -297,12 +297,22 @@ if (typeof window !== 'undefined' && !isTauri()) {
 let savedChats: SavedChat[] | null = null;
 let savedChatsRevision = 0;
 
+const isSavedChat = ({ id, savedAt, items }: SavedChat): boolean =>
+  typeof id === 'string' && typeof savedAt === 'number' && Array.isArray(items);
+
 function loadSavedChats(): SavedChat[] {
   const stored = safeGetItem(SAVED_CHATS_KEY);
   if (!stored) return [];
   try {
     const { v, accountId, chats } = JSON.parse(stored);
-    if (v === SAVED_CHATS_VERSION && pageAccountId && accountId === pageAccountId) return chats;
+    if (
+      v === SAVED_CHATS_VERSION &&
+      pageAccountId &&
+      accountId === pageAccountId &&
+      chats.every(isSavedChat)
+    ) {
+      return chats;
+    }
   } catch (error) {
     logger.error('Saved chats are unreadable', 'storage.loadSavedChats', error);
   }

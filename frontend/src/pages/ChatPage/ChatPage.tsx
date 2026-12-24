@@ -29,7 +29,7 @@ import {
 } from '@/components/layout/WorkspaceSurface/WorkspaceSurface';
 import { evictThread } from '@/hooks/queries/chatListCache';
 import { isNotFoundError } from '@/pages/HomePage/rootTarget';
-import { ServiceError } from '@/types/errors.types';
+import { isChatRefused } from '@/types/errors.types';
 import { SubThreadDialog } from './SubThreadDialog';
 
 export function ChatPage() {
@@ -50,12 +50,8 @@ export function ChatPage() {
 
   // Evicted from the lists before /, so / can't offer it again while they are stale
   const queryClient = useQueryClient();
-  // The messages answer 403 for a deleted chat; failureReason is set before the automatic retry
-  const { failureReason } = messagesQuery;
-  const isCopyGone =
-    threadRead.messagesUnconfirmed &&
-    failureReason instanceof ServiceError &&
-    [403, 404].includes(failureReason.status ?? 0);
+  // failureReason is set before the automatic retry
+  const isCopyGone = threadRead.messagesUnconfirmed && isChatRefused(messagesQuery.failureReason);
   const isChatGone = isNotFoundError(chatError) || isCopyGone;
   useEffect(() => {
     if (!isChatGone || !chatId) return;

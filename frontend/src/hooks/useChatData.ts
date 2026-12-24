@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
-import { useInfiniteMessagesQuery, useChatQuery } from '@/hooks/queries/useChatQueries';
+import {
+  useChatQuery,
+  useInfiniteMessagesQuery,
+  useIsCopyUnconfirmed,
+} from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
@@ -119,10 +123,7 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
   const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
-  const copiedChatIdRef = useRef<string | null | undefined>(null);
-  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
-  const unconfirmed =
-    messagesUnconfirmed || (copiedChatIdRef.current === chatId && !chatQuery.data);
+  const unconfirmed = useIsCopyUnconfirmed(chatId, messagesUnconfirmed, chatQuery.data);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
