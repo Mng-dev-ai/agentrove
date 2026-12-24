@@ -8,6 +8,7 @@ import type { Channel } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { LastThread } from '@/types/ui.types';
+import { dropSavedChats } from '@/utils/savedChats';
 
 export const GLOBAL_WORKSPACE_SENTINEL = 'all';
 
@@ -167,6 +168,8 @@ export function evictThread(queryClient: QueryClient, { kind, id }: LastThread):
     );
     return;
   }
+  dropSavedChats((chatId) => chatId === id);
+  queryClient.removeQueries({ queryKey: queryKeys.messages(id) });
   queryClient.setQueriesData<InfiniteData<PaginatedChats>>(
     { queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID) },
     (data) =>

@@ -1,5 +1,6 @@
 import { jwtSubject } from '@/utils/jwt';
 import { logger } from '@/utils/logger';
+import type { Message } from '@/types/chat.types';
 import { isTauri } from '@tauri-apps/api/core';
 
 const AUTH_TOKEN_KEY = 'auth_token';
@@ -7,6 +8,10 @@ const REFRESH_TOKEN_KEY = 'refresh_token';
 const AUTH_STORE_PATH = 'auth.store.json';
 const AUTH_REMOVAL_PENDING_KEY = 'auth_removal_pending';
 const AUTH_REMOVAL_TIMEOUT_MS = 5_000;
+const SAVED_CHATS_KEY = 'agentrove-saved-chats';
+// Bump when the shape of a message or of a copy changes
+const SAVED_CHATS_VERSION = 1;
+const SAVED_CHAT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface AuthStoreBackend {
   get<T>(key: string): Promise<T | undefined>;
@@ -27,6 +32,13 @@ const getStorage = (): Storage | null => {
     return null;
   }
 };
+
+export interface SavedChat {
+  id: string;
+  savedAt: number;
+  // Newest first, as the server sends them
+  items: Message[];
+}
 
 export const safeGetItem = (key: string): string | null => {
   const storageInstance = getStorage();
@@ -253,6 +265,7 @@ export const authStorage = {
     cachedToken = null;
     cachedRefreshToken = null;
     tokenCacheInitialized = true;
+    savedChatsStorage.clear();
     safeRemoveItem(AUTH_TOKEN_KEY);
     safeRemoveItem(REFRESH_TOKEN_KEY);
 
@@ -280,6 +293,55 @@ if (typeof window !== 'undefined' && !isTauri()) {
     }
   });
 }
+
+let savedChats: SavedChat[] | null = null;
+let savedChatsRevision = 0;
+
+function loadSavedChats(): SavedChat[] {
+  const stored = safeGetItem(SAVED_CHATS_KEY);
+  if (!stored) return [];
+  try {
+    const { v, accountId, chats } = JSON.parse(stored);
+    if (v === SAVED_CHATS_VERSION && pageAccountId && accountId === pageAccountId) return chats;
+  } catch (error) {
+    logger.error('Saved chats are unreadable', 'storage.loadSavedChats', error);
+  }
+  safeRemoveItem(SAVED_CHATS_KEY);
+  return [];
+}
+
+// Copies of recently read chats, most recent first. Needs the hydrated account: another account's
+// copies are removed by the first read.
+export const savedChatsStorage = {
+  read: (): SavedChat[] => {
+    savedChats ??= loadSavedChats();
+    const oldest = Date.now() - SAVED_CHAT_MAX_AGE_MS;
+    if (savedChats.some(({ savedAt }) => savedAt < oldest)) {
+      savedChatsStorage.write(savedChats.filter(({ savedAt }) => savedAt >= oldest));
+    }
+    return savedChats;
+  },
+  write: (chats: SavedChat[]): void => {
+    savedChats = chats;
+    safeSetItem(
+      SAVED_CHATS_KEY,
+      JSON.stringify({ v: SAVED_CHATS_VERSION, accountId: pageAccountId, chats }),
+    );
+  },
+  clear: (): void => {
+    savedChats = [];
+    savedChatsRevision += 1;
+    safeRemoveItem(SAVED_CHATS_KEY);
+  },
+  drop: (isDropped: (chatId: string) => boolean): void => {
+    savedChatsRevision += 1;
+    const chats = savedChatsStorage.read();
+    const kept = chats.filter(({ id }) => !isDropped(id));
+    if (kept.length < chats.length) savedChatsStorage.write(kept);
+  },
+  // Grows with every removal, so a request sent before one doesn't save its answer.
+  getRevision: (): number => savedChatsRevision,
+};
 
 const chatEventIds = new Map<string, string>();
 

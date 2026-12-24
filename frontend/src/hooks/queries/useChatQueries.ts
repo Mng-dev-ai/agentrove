@@ -21,6 +21,8 @@ import type { PaginatedMessages } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
 import { logger } from '@/utils/logger';
+import { dropSavedChats, readSavedChat, saveChatPage } from '@/utils/savedChats';
+import { savedChatsStorage } from '@/utils/storage';
 import { createMutation } from './createMutation';
 import { queryKeys } from './queryKeys';
 import {
@@ -164,12 +166,18 @@ function keepLiveReplies(cached: unknown, answer: unknown): unknown {
 const messagesQuery = (chatId: string | undefined, limit: number = MESSAGE_PAGE_SIZE) =>
   infiniteQueryOptions({
     queryKey: queryKeys.messages(chatId),
-    queryFn: async ({ pageParam }) => {
-      return chatService.getMessages(chatId!, {
+    queryFn: async ({ pageParam, client }) => {
+      const revision = savedChatsStorage.getRevision();
+      const page = await chatService.getMessages(chatId!, {
         cursor: pageParam,
         limit,
       });
+      if (!pageParam) saveChatPage(client, chatId!, page.items, revision);
+      return page;
     },
+    // Time 0 marks the copy as unconfirmed: it is stale, so the server is still asked
+    initialData: () => readSavedChat(chatId),
+    initialDataUpdatedAt: 0,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     initialPageParam: undefined as string | undefined,
     structuralSharing: keepLiveReplies,
@@ -200,7 +208,11 @@ export const useMessageRenderQuery = (chatId: string, messageId: string, enabled
 
 export const chatQuery = (chatId: string | undefined) => ({
   queryKey: queryKeys.chat(chatId),
-  queryFn: () => chatService.getChat(chatId!),
+  queryFn: async () => {
+    const chat = await chatService.getChat(chatId!);
+    if (chat.archived_at) dropSavedChats((id) => id === chat.id);
+    return chat;
+  },
   gcTime: 1000 * 60 * 30,
 });
 
@@ -354,14 +366,17 @@ export const useArchiveChatMutation = createMutation<
     archived ? chatService.archiveChat(chatId) : chatService.unarchiveChat(chatId),
   (queryClient, updatedChat) => {
     queryClient.setQueryData(queryKeys.chat(updatedChat.id), updatedChat);
+    const familyIds = new Set([updatedChat.id]);
     // The server archived or unarchived the sub-threads with their parent
     for (const [queryKey, data] of queryClient.getQueriesData<Chat | Chat[]>({
       queryKey: queryKeys.chatAll,
     })) {
       if (!Array.isArray(data) && data?.parent_chat_id === updatedChat.id) {
         queryClient.setQueryData(queryKey, { ...data, archived_at: updatedChat.archived_at });
+        familyIds.add(data.id);
       }
     }
+    if (updatedChat.archived_at) dropSavedChats((id) => familyIds.has(id));
     void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
   },
 );
@@ -408,7 +423,6 @@ function evictDeletedChat(queryClient: QueryClient, subThreadIds: string[], chat
   }
 
   queryClient.removeQueries({ queryKey: queryKeys.chat(chatId) });
-  queryClient.removeQueries({ queryKey: queryKeys.messages(chatId) });
   queryClient.removeQueries({ queryKey: queryKeys.contextUsage(chatId) });
   queryClient.removeQueries({ queryKey: queryKeys.subThreads(chatId) });
   // After the last chatMachineId reader: forgetting drops the chat's origin.
@@ -461,6 +475,7 @@ export const useDeleteAllChatsMutation = () => {
       const results = await Promise.allSettled(
         machineIds.map(async (id) => {
           await chatService.deleteAllChats(id);
+          if (id === LOCAL_MACHINE_ID) savedChatsStorage.clear();
           queryClient.removeQueries({ queryKey: queryKeys.machine.chats(id) });
           queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(id) });
           // Only the server knows which chats the wipe kept as channel members, so a

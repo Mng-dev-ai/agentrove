@@ -6,6 +6,12 @@ import { authStorage } from '@/utils/storage';
 import { persistOptions } from './queryClient';
 
 const CACHE_KEY = 'agentrove-query-cache';
+const SAVED_CHATS_KEY = 'agentrove-saved-chats';
+
+vi.mock('@/utils/platform', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isMobileApp: () => true,
+}));
 
 const shouldPersist = persistOptions.dehydrateOptions!.shouldDehydrateQuery!;
 
@@ -53,6 +59,16 @@ describe('persister', () => {
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it("removes another account's saved chats at start, with no query cache stored", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const start = await import('./queryClient');
+    localStorage.setItem('auth_token', `h.${btoa(JSON.stringify({ sub: 'user-B' }))}.s`);
+    localStorage.setItem(SAVED_CHATS_KEY, JSON.stringify({ v: 1, accountId: 'user-A', chats: [] }));
+    await start.persistOptions.persister.restoreClient();
+    expect(localStorage.getItem(SAVED_CHATS_KEY)).toBeNull();
   });
 
   it('does not write an action paused offline', async () => {
