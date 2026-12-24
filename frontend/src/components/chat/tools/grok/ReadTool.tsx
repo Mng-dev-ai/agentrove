@@ -20,16 +20,6 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
   const content = result?.FileContent?.raw_output ?? '';
   const image = result?.ImageContent;
 
-  if (tool.status !== 'failed' && image?.data) {
-    return (
-      <ToolImages
-        toolId={tool.id}
-        fileName={fileName}
-        images={[{ mime_type: image.mime_type ?? 'image/png', data: image.data }]}
-      />
-    );
-  }
-
   return (
     <ToolCard
       icon={ICON}
@@ -45,6 +35,15 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
         }
       }}
       error={tool.error}
+      image={
+        tool.status !== 'failed' && image?.data ? (
+          <ToolImages
+            toolId={tool.id}
+            fileName={fileName}
+            images={[{ mime_type: image.mime_type ?? 'image/png', data: image.data }]}
+          />
+        ) : null
+      }
       actions={filePath ? <OpenInEditorButton filePath={filePath} /> : null}
     >
       {content && <NumberedContent content={content} />}

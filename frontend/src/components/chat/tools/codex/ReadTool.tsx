@@ -24,10 +24,6 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
   const content = extractOutput(result);
   const command = extractCommand(input);
 
-  if (tool.status !== 'failed' && tool.images?.length) {
-    return <ToolImages toolId={tool.id} fileName={fileLabel} images={tool.images} />;
-  }
-
   return (
     <ToolCard
       icon={<FileSearch className={styles.icon} />}
@@ -43,6 +39,11 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
         }
       }}
       error={tool.error}
+      image={
+        tool.status !== 'failed' && tool.images?.length ? (
+          <ToolImages toolId={tool.id} fileName={fileLabel} images={tool.images} />
+        ) : null
+      }
       actions={filePath ? <OpenInEditorButton filePath={filePath} /> : null}
     >
       {(filePath || command || content) && (

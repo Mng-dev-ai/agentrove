@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentTool } from '@/components/chat/tools/claude/AgentTool';
 import { ExecuteTool } from '@/components/chat/tools/antigravity/ExecuteTool';
@@ -8,6 +8,7 @@ import { BashTool } from '@/components/chat/tools/claude/BashTool';
 import { GlobTool } from '@/components/chat/tools/claude/GlobTool';
 import { MCPTool } from '@/components/chat/tools/claude/MCPTool';
 import { EditTool } from '@/components/chat/tools/codex/EditTool';
+import { ReadTool as CodexReadTool } from '@/components/chat/tools/codex/ReadTool';
 import { OtherTool } from '@/components/chat/tools/codex/OtherTool';
 import { GuardianReviewTool } from '@/components/chat/tools/codex/GuardianReviewTool';
 import { ToolCard } from '@/components/chat/tools/common/ToolCard/ToolCard';
@@ -172,6 +173,65 @@ describe('LiveToolOutput', () => {
     expect(await screen.findByText('a.txt')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(getMessageRender).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a failed load', () => Promise.reject(new Error('offline'))],
+    ['no saved output', () => Promise.resolve({ events: [] })],
+  ])('keeps focus on the row when Retry is pressed after %s', async (_, firstAnswer) => {
+    let finishLoad: (render: typeof savedLive) => void = () => {};
+    vi.spyOn(chatService, 'getMessageRender')
+      .mockImplementationOnce(firstAnswer)
+      .mockReturnValueOnce(new Promise((resolve) => (finishLoad = resolve)));
+    render(card(live));
+    const row = trigger();
+    await act(async () => fireEvent.click(row));
+    const retry = details(row).getByRole('button', { name: 'Retry' });
+    retry.focus();
+
+    fireEvent.click(retry);
+    expect(details(row).getByRole('status').textContent).toBe('Loading…');
+    expect(document.activeElement).toBe(row);
+    await act(async () => finishLoad(savedLive));
+    expect(details(row).getByText('a.txt')).toBeTruthy();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('keeps an image step the user opened as a row that collapses', async () => {
+    const images = [{ mime_type: 'image/png', data: 'iVBORw0KGgo=' }];
+    const read: ToolAggregate = { ...live, name: 'read', input: { path: '/tmp/shot.png' } };
+    const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_completed', tool: { ...read, images } }],
+    });
+    render(card(read, CodexReadTool));
+    const row = trigger('Read shot.png');
+    fireEvent.click(row);
+    expect(await details(row).findByRole('img')).toBeTruthy();
+
+    fireEvent.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.click(row);
+    expect(await details(row).findByRole('img')).toBeTruthy();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    render(<CodexReadTool tool={{ ...read, images }} />);
+    expect(await screen.findByRole('img')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Read shot.png' })).toBeNull();
+  });
+
+  it('says inside the opened row that the loaded output is empty, without Retry', async () => {
+    const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue({
+      events: [{ type: 'tool_completed', tool: { ...glob, result: '' } }],
+    });
+    render(card(glob, GlobTool));
+    const row = trigger('Found: *.md');
+    await act(async () => fireEvent.click(row));
+
+    expect(details(row).getByRole('status').textContent).toBe('No saved output for this step.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(getMessageRender).toHaveBeenCalledTimes(1);
   });
 
   it('loads again instead of showing an old failure when the row is re-opened', async () => {
