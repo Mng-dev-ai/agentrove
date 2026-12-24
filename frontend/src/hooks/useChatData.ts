@@ -56,9 +56,10 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
 
   useEffect(() => {
     if (!chatId) return;
-    void queryClient.invalidateQueries({
-      predicate: (query) => query.queryKey[1] === chatId && query.state.status === 'error',
-    });
+    void queryClient.invalidateQueries(
+      { predicate: (query) => query.queryKey[1] === chatId && query.state.status === 'error' },
+      { cancelRefetch: false },
+    );
   }, [chatId, machineId, onlineMachineIds, queryClient]);
 
   const fetchedMessages = useMemo(() => {
