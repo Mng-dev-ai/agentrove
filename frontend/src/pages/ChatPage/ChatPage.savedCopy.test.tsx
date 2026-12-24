@@ -105,6 +105,25 @@ it('keeps the copy with the notice after a server error, and Retry replaces it',
   expect(screen.queryByText("Couldn't refresh this chat")).toBeNull();
 });
 
+it('asks the server on Retry when the copy appeared after the failed read', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  answers = { [DETAIL]: detail, [MESSAGES]: () => Response.json({}, { status: 500 }) };
+  openChat();
+  await advance(10_000);
+  expect(screen.queryByText('copy')).toBeNull();
+  vi.stubGlobal('innerWidth', 390);
+  fireEvent(window, new Event('resize'));
+  await advance(100);
+  expect(screen.getByText('copy')).toBeTruthy();
+
+  answers[MESSAGES] = serverPage;
+  const sent = count(MESSAGES);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await advance(100);
+  expect(count(MESSAGES)).toBe(sent + 1);
+  expect(screen.getByText('server')).toBeTruthy();
+});
+
 it.each([
   { order: 'messages', first: MESSAGES, second: DETAIL },
   { order: 'detail', first: DETAIL, second: MESSAGES },
