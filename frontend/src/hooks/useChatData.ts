@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { hashKey, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQueryClient, type Query } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
 import { useChatQuery, useInfiniteMessagesQuery } from '@/hooks/queries/useChatQueries';
@@ -38,6 +38,10 @@ interface UseChatDataResult {
   threadRead: ThreadRead;
   messagesQuery: ReturnType<typeof useInfiniteMessagesQuery>;
 }
+
+// Messages queries that showed a saved copy, until the chat's detail answers. Outside the hook:
+// a pane can remount before then.
+const copiedQueries = new WeakSet<Query>();
 
 // Not the query's status: without data that goes back to pending as soon as a retry starts
 const lastReadFailed = (query: { errorUpdatedAt: number; dataUpdatedAt: number }): boolean =>
@@ -120,11 +124,11 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
   const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
-  const copiedChatIdRef = useRef<string>(undefined);
-  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
-  else if (copiedChatIdRef.current !== chatId) copiedChatIdRef.current = undefined;
-  const copyShown = !!copiedChatIdRef.current;
+  const cachedQuery = queryClient.getQueryCache().find({ queryKey: queryKeys.messages(chatId) });
+  if (cachedQuery && messagesUnconfirmed) copiedQueries.add(cachedQuery);
+  const copyShown = !!cachedQuery && copiedQueries.has(cachedQuery);
   const sendHeld = messagesUnconfirmed || (copyShown && !chatQuery.data);
+  if (cachedQuery && !sendHeld) copiedQueries.delete(cachedQuery);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
     () => ({
