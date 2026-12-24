@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
+import { prefetchChatOpen } from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import {
@@ -15,6 +16,7 @@ import { queryClient as productionClient } from '@/lib/queryClient';
 import { authService } from '@/services/authService';
 import { chatService } from '@/services/chatService';
 import { modelService } from '@/services/modelService';
+import { useMachineStore } from '@/store/machineStore';
 import { makeMessage } from '@/test/fixtures';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { Chat, Message, MessageAttachment, Model } from '@/types/chat.types';
@@ -52,7 +54,10 @@ beforeEach(() => {
   vi.spyOn(modelService, 'getModels').mockResolvedValue([]);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  useMachineStore.setState(useMachineStore.getInitialState(), true);
+});
 
 describe('thread retry', () => {
   it('also refetches a user query that failed', async () => {
@@ -108,6 +113,65 @@ describe('thread retry', () => {
     expect(getMessages).toHaveBeenCalledTimes(3);
     expect(getChat).toHaveBeenCalledTimes(1);
     expect(client.getQueryState(queryKeys.messages('c'))?.fetchStatus).toBe('idle');
+  });
+});
+
+describe('a cached chat whose last read failed', () => {
+  const lastReadFailed = async () => {
+    const chats = held<Chat>();
+    const pages = held<PaginatedMessages>();
+    const getChat = vi
+      .spyOn(chatService, 'getChat')
+      .mockResolvedValueOnce({ id: 'c' } as Chat)
+      .mockRejectedValueOnce(timedOut())
+      .mockImplementation(chats.request);
+    const getMessages = vi
+      .spyOn(chatService, 'getMessages')
+      .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(timedOut())
+      .mockImplementation(pages.request);
+    await prefetchChatOpen(client, 'c');
+    await client.invalidateQueries({ refetchType: 'none' });
+    await prefetchChatOpen(client, 'c');
+    for (const queryKey of [queryKeys.chat('c'), queryKeys.messages('c')]) {
+      expect(client.getQueryState(queryKey)).toMatchObject({
+        status: 'error',
+        fetchStatus: 'idle',
+        data: expect.anything(),
+      });
+    }
+    getChat.mockClear();
+    getMessages.mockClear();
+    const expectReads = (count: number) => {
+      expect(getChat).toHaveBeenCalledTimes(count);
+      expect(getMessages).toHaveBeenCalledTimes(count);
+    };
+    return { chats, pages, expectReads };
+  };
+
+  it('joins the read that the tap started', async () => {
+    const { expectReads } = await lastReadFailed();
+    void prefetchChatOpen(client, 'c');
+    renderHook(() => useChatData('c'), { wrapper });
+    await settle(() => {});
+    expectReads(1);
+  });
+
+  it('is read again on mount and when a machine comes online', async () => {
+    const { chats, pages, expectReads } = await lastReadFailed();
+    renderHook(() => useChatData('c'), { wrapper });
+    await settle(() => {});
+    expectReads(1);
+
+    await settle(() => {
+      chats.calls[0].reject(timedOut());
+      pages.calls[0].reject(timedOut());
+    });
+    expectReads(1);
+    const store = useMachineStore.getState();
+    store.addMachine({ id: 'vps', name: 'vps', url: 'https://vps.ts.net', pairing: null });
+    await settle(() => store.setConnection('vps', { status: 'online' }));
+    expectReads(2);
   });
 });
 
