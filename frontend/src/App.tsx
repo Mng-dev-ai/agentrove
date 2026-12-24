@@ -8,6 +8,7 @@ import { useDesktopZoom } from '@/hooks/useDesktopZoom';
 import { useAppBadge } from '@/hooks/useAppBadge';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
+import { restoreUnsentMessages } from '@/store/draftStore';
 import {
   launchChatId,
   releaseLaunchGateAfter,
@@ -287,7 +288,10 @@ export default function App() {
       .finally(() => {
         if (cancelled) return;
         useAuthStore.getState().setAuthenticated(!!authStorage.getToken());
-        if (isMobileApp()) apiClient.renewTokenAtLaunch();
+        if (isMobileApp()) {
+          apiClient.renewTokenAtLaunch();
+          restoreUnsentMessages();
+        }
         setAuthHydrated(true);
       });
 

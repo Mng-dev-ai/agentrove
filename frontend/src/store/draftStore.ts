@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useUIStore, type ComposerSelection } from '@/store/uiStore';
+import { unsentMessagesStorage } from '@/utils/storage';
 import { discardVideoUpload } from '@/utils/videoUpload';
 
 export interface Draft {
@@ -104,6 +105,14 @@ export const useDraftStore = create<DraftState>((set, get) => ({
     }));
   },
 }));
+
+// Messages an app kill kept from being sent wait in their composers, and are never sent from here.
+export function restoreUnsentMessages(): void {
+  const { updateDraft } = useDraftStore.getState();
+  for (const [chatId, text] of unsentMessagesStorage.take()) {
+    updateDraft(chatId, (draft) => ({ ...draft, text: draft.text || text }));
+  }
+}
 
 export function returnDraft(
   chatId: string,

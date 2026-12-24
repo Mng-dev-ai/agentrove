@@ -38,6 +38,7 @@ import {
   sideQuestionIntent,
   startSideQuestion,
 } from '@/utils/sideQuestion';
+import { unsentMessagesStorage } from '@/utils/storage';
 import type { Persona } from '@/types/user.types';
 import type { AgentKind, Chat, Model } from '@/types/chat.types';
 
@@ -123,10 +124,16 @@ export function useInputSubmit({
   const [accepted, setAcceptedState] = useState<AcceptedSend | null>(null);
   // Cleared before anything reacts to an ending, so each acceptance ends once
   const acceptedRef = useRef<AcceptedSend | null>(null);
-  const setAccepted = useCallback((next: AcceptedSend | null) => {
-    acceptedRef.current = next;
-    setAcceptedState(next);
-  }, []);
+  const setAccepted = useCallback(
+    (next: AcceptedSend | null) => {
+      acceptedRef.current = next;
+      setAcceptedState(next);
+      if (!chatId) return;
+      if (next?.draft?.text) unsentMessagesStorage.write(chatId, next.draft.text);
+      else unsentMessagesStorage.remove(chatId);
+    },
+    [chatId],
+  );
   const isSending =
     !!accepted && accepted.draft === draft && accepted.selections === attachedSelections;
 
@@ -387,10 +394,10 @@ export function useInputSubmit({
 
   useEffect(
     () => () => {
-      if (acceptedRef.current && chatId && hasUnsentInput(chatId)) {
-        toast.error("Message not sent. It's still in that chat.");
-      }
+      if (!acceptedRef.current || !chatId) return;
       acceptedRef.current = null;
+      unsentMessagesStorage.remove(chatId);
+      if (hasUnsentInput(chatId)) toast.error("Message not sent. It's still in that chat.");
     },
     [chatId],
   );

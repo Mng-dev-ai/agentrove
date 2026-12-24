@@ -58,6 +58,35 @@ describe('authStorage (browser backend)', () => {
     expect(localStorage).toHaveLength(0);
   });
 
+  it('clears the unsent messages on clearAuth, for good', async () => {
+    const { authStorage, unsentMessagesStorage } = await load();
+    unsentMessagesStorage.write('c1', 'one');
+    unsentMessagesStorage.write('c2', 'two');
+
+    void authStorage.clearAuth();
+    unsentMessagesStorage.remove('c1');
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('neither throws nor keeps the older record when an unsent message can’t be stored', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { unsentMessagesStorage } = await load();
+    unsentMessagesStorage.write('c1', 'one');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    expect(() => unsentMessagesStorage.write('c1', 'two')).not.toThrow();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('drops an unsent message record that is unreadable', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    localStorage.setItem('agentrove-unsent-messages', '{');
+    const { unsentMessagesStorage } = await load();
+    expect(unsentMessagesStorage.take()).toEqual([]);
+    expect(localStorage).toHaveLength(0);
+  });
+
   it('applies token changes from other tabs via the storage event', async () => {
     const { authStorage } = await load();
     await authStorage.setTokens('tok', 'refresh');

@@ -20,7 +20,12 @@ import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import type { ActiveStream } from '@/types/stream.types';
 import type { TileId } from '@/types/ui.types';
 import { buildComposerPrompt } from '@/utils/composerSelections';
-import { authStorage, chatStorage, savedChatsStorage } from '@/utils/storage';
+import {
+  authStorage,
+  chatStorage,
+  savedChatsStorage,
+  unsentMessagesStorage,
+} from '@/utils/storage';
 import { ChatPage } from './ChatPage';
 
 vi.mock('@/utils/platform', async (importOriginal) => ({
@@ -64,6 +69,7 @@ const MODELS = '/models/';
 const SETTINGS = '/settings/';
 const SEND = '/chat/chat';
 const QUEUE = '/chats/c1/queue';
+const RECORD = 'agentrove-unsent-messages';
 const PERSONA = 'Reviewer';
 const ANY_UNSENT = /^Message not sent/;
 const ARCHIVED = 'Message not sent. This chat was archived.';
@@ -115,6 +121,10 @@ const requests = (path: string, method = 'GET') =>
       new URL(String(url), location.href).pathname.endsWith(path) &&
       (init?.method ?? 'GET') === method,
   );
+const recorded = () => {
+  const stored = localStorage.getItem(RECORD);
+  return stored && JSON.parse(stored);
+};
 const sent = () => requests(SEND, 'POST');
 const sentField = (name: string) => (sent()[0][1]?.body as FormData).get(name);
 const advance = (ms = 200) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -228,6 +238,7 @@ beforeEach(async () => {
   toast.remove();
   queryClient.clear();
   localStorage.clear();
+  unsentMessagesStorage.clear();
   chatStorage.removeEventId('c1');
   turnStartsByChat.clear();
   useStreamStore.setState({ activeStreams: new Map(), activeStreamMetadata: [] });
@@ -791,5 +802,67 @@ describe('a message sent in a chat without a copy', () => {
     await advance(0);
     expect(sent()).toHaveLength(1);
     expect(requests(QUEUE, 'POST')).toHaveLength(0);
+  });
+});
+
+describe('the record of an accepted message', () => {
+  it.each([
+    {
+      ending: 'it goes out',
+      end: () => answerAll(...ALL),
+    },
+    {
+      ending: 'it joins the queue',
+      end: async () => {
+        await answerAll(MODELS, SETTINGS, DETAIL);
+        await answer(MESSAGES, runningPage);
+      },
+    },
+    {
+      ending: 'the server already has it',
+      end: async () => {
+        await answerAll(MODELS, SETTINGS, DETAIL);
+        await answer(MESSAGES, () => pageOf(makeMessage('lost', { role: 'user' })));
+        expect(sent()).toHaveLength(0);
+      },
+    },
+    { ending: 'its text is edited', end: async () => type('hello there') },
+    {
+      ending: 'a chip is added',
+      end: async () =>
+        act(() => useUIStore.getState().addComposerSelection('c1', { kind: 'chat', text: 'q' })),
+    },
+    { ending: 'the messages fail', end: () => settle(MESSAGES, () => failure(400)) },
+    { ending: 'the settings fail', end: () => settle(SETTINGS, () => failure(400)) },
+    { ending: 'the chat is gone', end: () => settle(DETAIL, () => failure(404)) },
+    {
+      ending: 'the chat is archived',
+      end: () => answer(DETAIL, () => chat({ archived_at: '2026-01-01T00:00:00Z' })),
+    },
+    { ending: 'the user leaves', end: async () => act(() => void navigate('/')) },
+  ])('is removed when $ending', async ({ end }) => {
+    const draft = { text: 'hello', files: [], selections: [] };
+    returnDraft('c1', draft, { id: 'lost', prompt: 'hello' });
+    await openAndSend();
+    expect(recorded()).toEqual({ accountId: 'user-A', texts: { c1: 'hello' } });
+    await end();
+    expect(recorded()).toBeNull();
+  });
+
+  it('keeps the other chat’s text when one of two ends', async () => {
+    const items = [reply('split', { chat_id: 'c2' })];
+    savedChatsStorage.write([
+      ...savedChatsStorage.read(),
+      { id: 'c2', savedAt: Date.now(), items },
+    ]);
+    await openAndSend();
+    act(() => useUIStore.getState().openChatInSplit('c2'));
+    await advance();
+    const input = screen.getByLabelText('split').querySelector('textarea')!;
+    fireEvent.change(input, { target: { value: 'other' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(recorded().texts).toEqual({ c1: 'hello', c2: 'other' });
+    type('hello there');
+    expect(recorded().texts).toEqual({ c2: 'other' });
   });
 });
