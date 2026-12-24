@@ -39,6 +39,7 @@ const LOCAL_REFRESH_LOCK = 'agentrove-local-session-refresh';
 // Must exceed the backend SQLite busy_timeout (30s): aborting doesn't stop the server consuming the token.
 const REFRESH_TIMEOUT_MS = 45_000;
 const TRANSIENT_RETRY_DELAY_MS = 1000;
+const LAUNCH_RENEWAL_WAIT_MS = 5000;
 export const HEADER_TIMEOUT_MS = 20_000;
 
 class RefreshTokenError extends Error {
@@ -281,6 +282,7 @@ class APIClient {
   private auth: ClientAuth;
   private redirect: RequestRedirect;
   private refreshingPromise: Promise<string> | null = null;
+  private launchRenewal: Promise<void> | null = null;
 
   constructor(resolveBaseUrl: () => string, auth: ClientAuth, redirect: RequestRedirect) {
     this.resolveBaseUrl = resolveBaseUrl;
@@ -315,6 +317,20 @@ class APIClient {
       }
       throw error;
     }
+  }
+
+  // GETs wait for this, or an expired token costs each of them a 401 first. After a failure or
+  // the time limit they are sent with the stored token.
+  renewTokenAtLaunch(): void {
+    const timeLimit = new Promise<undefined>((resolve) =>
+      setTimeout(resolve, LAUNCH_RENEWAL_WAIT_MS),
+    );
+    this.launchRenewal = Promise.race([
+      this.getValidToken().catch(() => undefined),
+      timeLimit,
+    ]).then(() => {
+      this.launchRenewal = null;
+    });
   }
 
   private authHeaders(token: string | null, includeContentType = true): Record<string, string> {
@@ -417,7 +433,12 @@ class APIClient {
     const { data, formData, signal, headerTimeoutMs, ...customConfig } = options;
 
     const ownerId = this.auth.getPageAccountId();
-    const token = SIGN_IN_ENDPOINTS.includes(endpoint) ? null : this.pageAccountToken();
+    let token = SIGN_IN_ENDPOINTS.includes(endpoint) ? null : this.pageAccountToken();
+    if (this.launchRenewal && method === 'GET' && token) {
+      await this.launchRenewal;
+      token = this.pageAccountToken();
+      if (!token) throw new Error('Session expired');
+    }
     const config: RequestInit = {
       method,
       headers: {

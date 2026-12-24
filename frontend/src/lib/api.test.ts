@@ -1105,6 +1105,133 @@ describe('getValidToken', () => {
   });
 });
 
+describe('renewTokenAtLaunch', () => {
+  const jwtFor = (sub: string, exp: number) => `h.${btoa(JSON.stringify({ sub, exp }))}.s`;
+  const inAnHour = Math.floor(Date.now() / 1000) + 3600;
+  const expired = jwtFor('user-A', 1);
+  const renewed = jwtFor('user-A', inAnHour);
+  const paired = jwtFor('remote-user', inAnHour);
+  let answerRefresh: (response: Response) => void;
+  let failRefresh: (error: Error) => void;
+
+  const sent = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => !isRefresh(url))
+      .map(([url, init]) => `${new URL(String(url)).pathname} ${bearerOf(init)}`);
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await signIn(expired, 'refresh-A');
+    fetchMock.mockImplementation((url) =>
+      isRefresh(url)
+        ? new Promise((resolve, reject) => {
+            answerRefresh = resolve;
+            failRefresh = reject;
+          })
+        : Promise.resolve(json({})),
+    );
+    useMachineStore.setState({
+      machines: [{ id: 'm1', name: 'Remote', url: 'https://remote.test', pairing: null }],
+      connections: { m1: { status: 'online' } },
+    });
+    storeMachineAccess('m1', { access_token: paired, expires_at: inAnHour });
+    apiClient.renewTokenAtLaunch();
+  });
+
+  // The client outlives the test: leave no refresh running for the next one to join.
+  afterEach(async () => {
+    answerRefresh(json(null, 503));
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+  });
+
+  it('holds a GET for the one refresh and sends it with the new token', async () => {
+    const pending = apiClient.get('/thing');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toEqual([]);
+
+    answerRefresh(tokens(renewed, 'next-A'));
+
+    await expect(pending).resolves.toEqual({});
+    expect(sent()).toEqual([`/api/v1/thing Bearer ${renewed}`]);
+    expect(fetchMock.mock.calls.filter(([url]) => isRefresh(url))).toHaveLength(1);
+  });
+
+  it.each([
+    {
+      name: 'a login',
+      send: () => apiClient.postForm('/auth/jwt/login', new FormData()),
+      bearer: undefined,
+    },
+    { name: 'a mutation', send: () => apiClient.patch('/thing', {}), bearer: expired },
+    { name: 'getBlob', send: () => apiClient.getBlob('/thing'), bearer: expired },
+    {
+      name: 'openStream',
+      send: () => apiClient.openStream('/thing', new AbortController().signal),
+      bearer: expired,
+    },
+    {
+      name: 'a paired-machine GET',
+      send: () => getMachineClient('m1').get('/thing'),
+      bearer: paired,
+    },
+  ])('sends $name at once', async ({ send, bearer }) => {
+    void send();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sent()).toEqual([
+      expect.stringMatching(bearer ? new RegExp(`Bearer ${bearer}$`) : / undefined$/),
+    ]);
+  });
+
+  it('refuses a held GET once another account is stored', async () => {
+    const pending = apiClient.get('/thing').catch((error: unknown) => error);
+    await signIn(jwtFor('user-B', inAnHour), 'refresh-B');
+    answerRefresh(tokens(renewed, 'next-A'));
+
+    expect(await pending).toMatchObject({ status: 0 });
+    expect(sent()).toEqual([]);
+  });
+
+  it('fails a held GET without sending it when the session has ended', async () => {
+    onSessionExpired.mockImplementationOnce(() => void authStorage.clearAuth());
+    const pending = apiClient.get('/thing').catch((error: unknown) => error);
+    answerRefresh(json({ detail: 'invalid' }, 401));
+
+    expect(await pending).toMatchObject({ message: 'Session expired' });
+    expect(sent()).toEqual([]);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails a held GET without sending it when the user signs out meanwhile', async () => {
+    const pending = apiClient.get('/thing').catch((error: unknown) => error);
+    await authStorage.clearAuth();
+    answerRefresh(tokens(renewed, 'next-A'));
+
+    expect(await pending).toMatchObject({ message: 'Session expired' });
+    expect(sent()).toEqual([]);
+  });
+
+  it('sends a held GET with the stored token when the refresh cannot reach the server', async () => {
+    const pending = apiClient.get('/thing');
+    failRefresh(new TypeError('Load failed'));
+
+    await expect(pending).resolves.toEqual({});
+    expect(sent()).toEqual([`/api/v1/thing Bearer ${expired}`]);
+    expect(onSessionExpired).not.toHaveBeenCalled();
+  });
+
+  it('holds a GET for no more than 5 s', async () => {
+    void apiClient.get('/thing');
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(sent()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(sent()).toEqual([`/api/v1/thing Bearer ${expired}`]);
+  });
+});
+
 describe('APIClient GET header timeout', () => {
   const hang = (_url: unknown, init?: RequestInit) =>
     new Promise<Response>((_, reject) => {
