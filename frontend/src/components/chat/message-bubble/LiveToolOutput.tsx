@@ -14,9 +14,12 @@ import { buildSegments } from './segmentBuilder';
 
 interface LiveToolOutputProps {
   tool: ToolAggregate;
-  source: LiveToolSource;
+  // Null outside a live turn. The wrapper stays, so a card keeps its open rows and its
+  // iframe when a turn gains or loses its source.
+  source: LiveToolSource | null;
   Card: ToolComponent;
   agentKind?: AgentKind;
+  chatId?: string;
 }
 
 // A step that finished after `saved` was taken still lacks its output.
@@ -69,13 +72,13 @@ const withOutput = (tool: ToolAggregate, saved: ToolAggregate): ToolAggregate =>
   }),
 });
 
-export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutputProps) {
+export function LiveToolOutput({ tool, source, Card, agentKind, chatId }: LiveToolOutputProps) {
   const [status, setStatus] = useState<PendingToolOutput['status']>('idle');
   const [saved, setSaved] = useState<ToolAggregate | null>(null);
   const requestRef = useRef<AbortController | null>(null);
 
   const load = async () => {
-    if (status === 'loading' || !lacksOutput(tool, agentKind, saved)) return;
+    if (!source || status === 'loading' || !lacksOutput(tool, agentKind, saved)) return;
     const request = new AbortController();
     requestRef.current = request;
     setStatus('loading');
@@ -101,15 +104,13 @@ export function LiveToolOutput({ tool, source, Card, agentKind }: LiveToolOutput
 
   useMountEffect(() => () => requestRef.current?.abort());
 
-  const pendingOutput = lacksOutput(tool, agentKind) ? { status, load: () => void load() } : null;
+  const pendingOutput =
+    source && lacksOutput(tool, agentKind) ? { status, load: () => void load() } : null;
 
   return (
     <LiveToolSourceContext value={source}>
       <PendingToolOutputContext value={pendingOutput}>
-        <Card
-          tool={pendingOutput && saved ? withOutput(tool, saved) : tool}
-          chatId={source.chatId}
-        />
+        <Card tool={pendingOutput && saved ? withOutput(tool, saved) : tool} chatId={chatId} />
       </PendingToolOutputContext>
     </LiveToolSourceContext>
   );

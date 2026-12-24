@@ -91,16 +91,12 @@ export function AgentToolExpandedModal({
             {description && <span className={styles['detail-desc']}>— {description}</span>}
           </div>
 
-          {liveSource ? (
-            <LiveToolOutput
-              key={selectedAgent.id}
-              tool={selectedAgent}
-              source={liveSource}
-              Card={AgentDetail}
-            />
-          ) : (
-            <AgentDetail tool={selectedAgent} />
-          )}
+          <LiveToolOutput
+            key={selectedAgent.id}
+            tool={selectedAgent}
+            source={liveSource}
+            Card={AgentDetail}
+          />
         </div>
       </div>
     </BaseModal>

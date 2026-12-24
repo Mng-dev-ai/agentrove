@@ -135,20 +135,12 @@ const FileOperationTool = memo(function FileOperationTool({
   const Icon = config.icon;
   const filePath = (tool.input?.file_path as string | undefined) ?? '';
 
-  if (variant === 'read' && tool.status === 'completed' && Array.isArray(tool.result)) {
-    const images = tool.result
-      .filter(isImageBlock)
-      .map((block) => ({ mime_type: block.source.media_type, data: block.source.data }));
-    if (images.length > 0) {
-      return (
-        <ToolImages
-          toolId={tool.id}
-          fileName={filePath.split('/').pop() || 'image'}
-          images={images}
-        />
-      );
-    }
-  }
+  const images =
+    variant === 'read' && tool.status === 'completed' && Array.isArray(tool.result)
+      ? tool.result
+          .filter(isImageBlock)
+          .map((block) => ({ mime_type: block.source.media_type, data: block.source.data }))
+      : [];
 
   const renderContent = () => {
     if (variant === 'read') {
@@ -171,7 +163,7 @@ const FileOperationTool = memo(function FileOperationTool({
   };
 
   const hasContent =
-    (variant === 'read' && tool.result) ||
+    (variant === 'read' && tool.result && images.length === 0) ||
     (variant === 'edit' &&
       (typeof tool.input?.old_string === 'string' || typeof tool.input?.new_string === 'string')) ||
     (variant === 'write' && typeof tool.input?.content === 'string' && tool.input.content);
@@ -191,6 +183,15 @@ const FileOperationTool = memo(function FileOperationTool({
         }
       }}
       error={tool.error}
+      image={
+        images.length > 0 ? (
+          <ToolImages
+            toolId={tool.id}
+            fileName={filePath.split('/').pop() || 'image'}
+            images={images}
+          />
+        ) : null
+      }
       actions={filePath ? <OpenInEditorButton filePath={filePath} /> : null}
     >
       {hasContent ? renderContent() : null}

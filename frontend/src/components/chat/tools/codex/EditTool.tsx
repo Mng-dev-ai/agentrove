@@ -132,6 +132,8 @@ export const EditTool = memo(function EditTool({ tool }: { tool: ToolAggregate }
   const firstFileName = firstFilePath ? extractFilename(firstFilePath) : '';
   const isNewFile = changedFiles[0]?.[1]?.type === 'add';
   const fileCount = changedFiles.length;
+  const hasDetails =
+    fileCount > 1 || changedFiles.some(([, change]) => change.unified_diff || change.content);
 
   const Icon = isNewFile ? FilePlus : FileEdit;
 
@@ -156,7 +158,7 @@ export const EditTool = memo(function EditTool({ tool }: { tool: ToolAggregate }
       error={tool.error}
       actions={firstFilePath ? <OpenInEditorButton filePath={firstFilePath} /> : null}
     >
-      {changedFiles.length > 0 && (
+      {hasDetails && (
         <div className={styles.body}>
           {changedFiles.map(([filePath, change]) => (
             <div key={filePath} className={styles['file-block']}>

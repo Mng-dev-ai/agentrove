@@ -16,10 +16,6 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
   // The server batches or omits read completions even though reads finish immediately.
   const displayStatus = tool.status === 'started' ? 'completed' : tool.status;
 
-  if (tool.status !== 'failed' && tool.images?.length) {
-    return <ToolImages toolId={tool.id} fileName={label} images={tool.images} />;
-  }
-
   return (
     <ToolCard
       icon={<FileSearch className={styles.icon} />}
@@ -35,6 +31,11 @@ export const ReadTool = memo(function ReadTool({ tool }: { tool: ToolAggregate }
         }
       }}
       error={tool.error}
+      image={
+        tool.status !== 'failed' && tool.images?.length ? (
+          <ToolImages toolId={tool.id} fileName={label} images={tool.images} />
+        ) : null
+      }
       actions={filePath ? <OpenInEditorButton filePath={filePath} /> : null}
     >
       {filePath && <div className={styles.path}>{filePath}</div>}

@@ -1,4 +1,4 @@
-import React, { memo, useContext, useEffect, useState } from 'react';
+import React, { memo, useContext, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui/primitives/Button/Button';
 import { FloatingTooltip } from '@/components/ui/FloatingTooltip/FloatingTooltip';
@@ -21,6 +21,8 @@ interface ToolCardProps {
   actions?: React.ReactNode;
   error?: Content;
   statusDetail?: Content;
+  // Stands in for the whole card until the user has toggled its row.
+  image?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
   defaultExpanded?: boolean;
@@ -33,6 +35,7 @@ export const ToolCard = memo(function ToolCard({
   actions,
   error,
   statusDetail,
+  image,
   children,
   className = '',
   defaultExpanded = false,
@@ -40,23 +43,36 @@ export const ToolCard = memo(function ToolCard({
   const pendingOutput = useContext(PendingToolOutputContext);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const expanded = toggled ?? defaultExpanded;
+  const triggerRef = useRef<HTMLButtonElement>(null);
   // The output can turn out to be missing after the user opened the row.
   useEffect(() => {
     if (toggled && pendingOutput?.status === 'idle') pendingOutput.load();
   }, [toggled, pendingOutput]);
+
+  if (image && toggled === null) return image;
+
   const resolvedTitle = typeof title === 'function' ? title(status) : title;
 
   const hasDetailsError = status === 'failed' && error;
-  const hasExpandableContent =
-    Boolean(children) || Boolean(hasDetailsError) || pendingOutput !== null;
+  const hasDetails = Boolean(children) || Boolean(image) || Boolean(hasDetailsError);
+  const hasExpandableContent = hasDetails || pendingOutput !== null;
   const showChildren = !hasExpandableContent || expanded;
-  const showsPendingOutput =
-    pendingOutput !== null && pendingOutput.status !== 'idle' && pendingOutput.status !== 'loaded';
   const details =
-    children || hasDetailsError || showsPendingOutput ? (
+    hasDetails || (pendingOutput && pendingOutput.status !== 'idle') ? (
       <div className={styles.details}>
         <PendingToolOutputContext value={null}>{children}</PendingToolOutputContext>
-        {pendingOutput && <PendingToolOutputStatus {...pendingOutput} />}
+        {image}
+        {pendingOutput && (
+          <PendingToolOutputStatus
+            status={pendingOutput.status}
+            load={() => {
+              // Retry unmounts while loading; the row is the nearest control that stays.
+              triggerRef.current?.focus({ preventScroll: true });
+              pendingOutput.load();
+            }}
+            isBlank={!hasDetails}
+          />
+        )}
         {hasDetailsError &&
           (React.isValidElement(error) ? (
             error
@@ -94,6 +110,7 @@ export const ToolCard = memo(function ToolCard({
       <div className={styles.row}>
         {hasExpandableContent ? (
           <Button
+            ref={triggerRef}
             variant="unstyled"
             type="button"
             onClick={() => {

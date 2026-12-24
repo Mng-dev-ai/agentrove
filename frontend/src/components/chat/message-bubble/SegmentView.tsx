@@ -109,16 +109,13 @@ export const SegmentView = memo(function SegmentView({
       return (
         <div className={styles['tool-segment']}>
           <Suspense fallback={<ToolPlaceholder />}>
-            {liveToolOutput ? (
-              <LiveToolOutput
-                tool={segment.tool}
-                source={liveToolOutput}
-                Card={Component}
-                agentKind={agentKind}
-              />
-            ) : (
-              <Component tool={segment.tool} chatId={chatId} />
-            )}
+            <LiveToolOutput
+              tool={segment.tool}
+              source={liveToolOutput ?? null}
+              Card={Component}
+              agentKind={agentKind}
+              chatId={chatId}
+            />
           </Suspense>
         </div>
       );
