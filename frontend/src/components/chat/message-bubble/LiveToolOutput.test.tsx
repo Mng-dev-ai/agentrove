@@ -91,7 +91,7 @@ const card = (tool: ToolAggregate, Card: ToolComponent = BashTool) => (
 
 const trigger = (name: string | RegExp = 'Ran: ls') => screen.getByRole('button', { name });
 
-const chevron = (row: HTMLElement) => row.querySelector('.lucide-chevron-right');
+const chevron = (row: Element) => row.querySelector('.lucide-chevron-right');
 
 const details = (row: HTMLElement) => {
   const area = row.closest('.tool-card')!.children[1];
@@ -126,6 +126,17 @@ describe('LiveToolOutput', () => {
     expect(container.textContent).toBe('Found: *.md');
     expect(screen.getAllByRole('button')).toEqual([row]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing for a step without output in a finished turn', () => {
+    const getMessageRender = vi.spyOn(chatService, 'getMessageRender').mockResolvedValue(savedLive);
+    render(<LiveToolOutput tool={glob} source={null} Card={GlobTool} />);
+
+    const title = screen.getByText('Found: *.md');
+    fireEvent.click(title);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(chevron(title.closest('.tool-card')!)).toBeNull();
+    expect(getMessageRender).not.toHaveBeenCalled();
   });
 
   it('loads the output once, inside the opened row', async () => {
