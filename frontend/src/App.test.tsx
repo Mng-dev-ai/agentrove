@@ -419,6 +419,33 @@ describe('App phone launch', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('sends GETs again after a signed-out launch and a sign-in', async () => {
+    await storeTokens(null);
+    await renderApp();
+    await screen.findByText('login form');
+    const { authStorage } = await import('@/utils/storage');
+    const { apiClient } = await import('@/lib/api');
+
+    await authStorage.setTokens(fresh, 'refresh-a');
+
+    await expect(apiClient.get('/auth/me')).resolves.toEqual({ id: 'user-a' });
+  });
+
+  it('does not renew at launch outside the mobile app', async () => {
+    tauri.isMobileApp = false;
+    await openHome();
+
+    expect(requests('/auth/me')).toEqual([expired, fresh]);
+  });
+
+  it('sends a valid token at launch without a refresh', async () => {
+    await storeTokens(fresh);
+    await openHome();
+
+    expect(requests('/auth/me')).toEqual([fresh]);
+    expect(requests('/auth/jwt/refresh')).toEqual([]);
+  });
+
   it('opens and stays signed in when the refresh cannot reach the server', async () => {
     let failRefresh!: (error: Error) => void;
     refresh = () => new Promise((_, reject) => (failRefresh = reject));

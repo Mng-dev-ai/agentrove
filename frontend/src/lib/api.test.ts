@@ -1194,12 +1194,22 @@ describe('renewTokenAtLaunch', () => {
   });
 
   it('fails a held GET without sending it when the session has ended', async () => {
+    onSessionExpired.mockImplementationOnce(() => void authStorage.clearAuth());
     const pending = apiClient.get('/thing').catch((error: unknown) => error);
     answerRefresh(json({ detail: 'invalid' }, 401));
 
     expect(await pending).toMatchObject({ message: 'Session expired' });
     expect(sent()).toEqual([]);
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails a held GET without sending it when the user signs out meanwhile', async () => {
+    const pending = apiClient.get('/thing').catch((error: unknown) => error);
+    await authStorage.clearAuth();
+    answerRefresh(tokens(renewed, 'next-A'));
+
+    expect(await pending).toMatchObject({ message: 'Session expired' });
+    expect(sent()).toEqual([]);
   });
 
   it('sends a held GET with the stored token when the refresh cannot reach the server', async () => {

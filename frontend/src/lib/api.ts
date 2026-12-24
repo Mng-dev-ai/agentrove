@@ -282,7 +282,7 @@ class APIClient {
   private auth: ClientAuth;
   private redirect: RequestRedirect;
   private refreshingPromise: Promise<string> | null = null;
-  private launchRenewal: Promise<string | null | undefined> | null = null;
+  private launchRenewal: Promise<void> | null = null;
 
   constructor(resolveBaseUrl: () => string, auth: ClientAuth, redirect: RequestRedirect) {
     this.resolveBaseUrl = resolveBaseUrl;
@@ -328,7 +328,7 @@ class APIClient {
     this.launchRenewal = Promise.race([
       this.getValidToken().catch(() => undefined),
       timeLimit,
-    ]).finally(() => {
+    ]).then(() => {
       this.launchRenewal = null;
     });
   }
@@ -435,8 +435,9 @@ class APIClient {
     const ownerId = this.auth.getPageAccountId();
     let token = SIGN_IN_ENDPOINTS.includes(endpoint) ? null : this.pageAccountToken();
     if (this.launchRenewal && method === 'GET' && token) {
-      if ((await this.launchRenewal) === null) throw new Error('Session expired');
+      await this.launchRenewal;
       token = this.pageAccountToken();
+      if (!token) throw new Error('Session expired');
     }
     const config: RequestInit = {
       method,
