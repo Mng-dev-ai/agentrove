@@ -9,6 +9,7 @@ import { useAppBadge } from '@/hooks/useAppBadge';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import {
+  launchChannelId,
   launchChatId,
   releaseLaunchGateAfter,
   useLaunchGateStore,
@@ -18,7 +19,7 @@ import { useOnlineRemoteMachineIds } from '@/store/machineStore';
 import { useAppliedPalette, useResolvedTheme } from '@/hooks/useResolvedTheme';
 import { useUIStore } from '@/store/uiStore';
 import { useCurrentUserQuery } from '@/hooks/queries/useAuthQueries';
-import { prefetchChatOpen } from '@/hooks/queries/useChatQueries';
+import { prefetchChannelOpen, prefetchChatOpen } from '@/hooks/queries/useChatQueries';
 import { LoadingScreen } from '@/components/ui/LoadingScreen/LoadingScreen';
 import { useGlobalStream } from '@/hooks/useGlobalStream';
 import { useLocalStreamRestoration } from '@/hooks/useLocalStreamRestoration';
@@ -113,6 +114,7 @@ function AppContent() {
     // lazy() commits its fallback even for a loaded page, and React holds the retry's reveal for
     // 300 ms. An ordinary update renders the page at once.
     void preloadStartupRoutes().then(() => setStartupRoutesLoaded(true));
+    if (launchChannelId) void prefetchChannelOpen(queryClient, launchChannelId);
     if (!launchChatId) return;
     return releaseLaunchGateAfter(prefetchChatOpen(queryClient, launchChatId));
   });

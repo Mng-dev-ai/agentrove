@@ -11,9 +11,10 @@ import type { InfiniteData, UseQueryOptions, QueryClient } from '@tanstack/react
 import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
 import { retryTransientOnce } from '@/hooks/queries/listLoad';
-import { evictChannel } from '@/hooks/queries/useChannelQueries';
+import { channelQuery, evictChannel } from '@/hooks/queries/useChannelQueries';
+import { useChannelStore } from '@/store/channelStore';
 import { useMachineStore } from '@/store/machineStore';
-import { chatMachineId, useChatMachineId } from '@/store/machineOrigin';
+import { channelMachineId, chatMachineId, useChatMachineId } from '@/store/machineOrigin';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { forgetChat, forgetChatsForMachine } from '@/store/forgetChat';
 import type { ComposerSelection } from '@/store/uiStore';
@@ -251,6 +252,22 @@ export async function prefetchChatOpen(queryClient: QueryClient, chatId: string)
   await Promise.allSettled([
     queryClient.prefetchQuery(chatQuery(chatId)),
     queryClient.prefetchInfiniteQuery(messagesQuery(chatId)),
+  ]);
+}
+
+// The page goes straight to the store: ChannelView mounts only once the detail has answered,
+// and drops the page it reads itself when the stream opens meanwhile.
+export async function prefetchChannelOpen(
+  queryClient: QueryClient,
+  channelId: string,
+): Promise<void> {
+  if (channelMachineId(channelId) !== LOCAL_MACHINE_ID) return;
+  useChannelStore.getState().holdChannel(channelId);
+  await Promise.allSettled([
+    queryClient.prefetchQuery(channelQuery(channelId)),
+    channelService
+      .listMessages(channelId, { limit: MESSAGE_PAGE_SIZE })
+      .then((messages) => useChannelStore.getState().syncMessages(channelId, messages)),
   ]);
 }
 

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
+import { channelService } from '@/services/channelService';
 import { chatService } from '@/services/chatService';
-import { assignChatsToMachine } from '@/store/machineOrigin';
+import { assignChannelsToMachine, assignChatsToMachine } from '@/store/machineOrigin';
 import { useMachineStore } from '@/store/machineStore';
 import type { PaginatedChats } from '@/types/api.types';
 import type { Chat } from '@/types/chat.types';
-import { markChatViewed } from './useChatQueries';
+import { markChatViewed, prefetchChannelOpen } from './useChatQueries';
 import { queryKeys } from './queryKeys';
 
 const REMOTE_ID = 'm1';
@@ -31,6 +32,22 @@ function seedUnreadRemoteChat(chatId: string): QueryClient {
 afterEach(() => {
   vi.restoreAllMocks();
   useMachineStore.setState({ machines: [] });
+});
+
+describe('prefetchChannelOpen', () => {
+  it('leaves a paired machine alone, which is never online at launch', async () => {
+    const getChannel = vi.spyOn(channelService, 'getChannel');
+    const listMessages = vi.spyOn(channelService, 'listMessages');
+    useMachineStore.setState({
+      machines: [{ id: REMOTE_ID, name: REMOTE_ID, url: 'https://m1.test', pairing: null }],
+    });
+    assignChannelsToMachine(REMOTE_ID, [{ id: 'remote-channel', members: [] }]);
+
+    await prefetchChannelOpen(new QueryClient(), 'remote-channel');
+
+    expect(getChannel).not.toHaveBeenCalled();
+    expect(listMessages).not.toHaveBeenCalled();
+  });
 });
 
 describe('markChatViewed', () => {

@@ -59,11 +59,15 @@ export const useMachinesChannels = (enabled: boolean) => {
   });
 };
 
+export const channelQuery = (channelId: string | undefined) => ({
+  queryKey: queryKeys.channel(channelId),
+  queryFn: () => channelService.getChannel(channelId!),
+});
+
 export const useChannelQuery = (channelId: string | undefined) => {
   const queryClient = useQueryClient();
   return useQuery<Channel>({
-    queryKey: queryKeys.channel(channelId),
-    queryFn: () => channelService.getChannel(channelId!),
+    ...channelQuery(channelId),
     enabled: !!channelId,
     initialData: () =>
       queryClient

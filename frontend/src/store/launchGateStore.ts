@@ -5,18 +5,22 @@ import { queryClient } from '@/lib/queryClient';
 import { chatMachineId } from '@/store/machineOrigin';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import type { LastThread } from '@/types/ui.types';
 
 const MAX_HOLD_MS = 4000;
 
-function findLaunchChatId(): string | null {
+function findLaunchThread(): LastThread | null {
   const { pathname } = window.location;
-  const routedChatId = matchPath('/chat/:chatId', pathname)?.params.chatId;
-  if (routedChatId) return routedChatId;
-  const { lastThread } = useUIStore.getState();
-  return pathname === '/' && lastThread?.kind === 'chat' ? lastThread.id : null;
+  const chatId = matchPath('/chat/:chatId', pathname)?.params.chatId;
+  if (chatId) return { kind: 'chat', id: chatId };
+  const channelId = matchPath('/channels/:channelId', pathname)?.params.channelId;
+  if (channelId) return { kind: 'channel', id: channelId };
+  return pathname === '/' ? useUIStore.getState().lastThread : null;
 }
 
-export const launchChatId = findLaunchChatId();
+const launchThread = findLaunchThread();
+export const launchChatId = launchThread?.kind === 'chat' ? launchThread.id : null;
+export const launchChannelId = launchThread?.kind === 'channel' ? launchThread.id : null;
 
 interface LaunchGateState {
   // False while a launch into a chat waits for that chat's detail and first messages page

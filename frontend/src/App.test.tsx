@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import type { ChannelMessage } from '@/types/channel.types';
 import type { Chat } from '@/types/chat.types';
 import type { LastThread } from '@/types/ui.types';
 import type { User } from '@/types/user.types';
@@ -252,6 +253,32 @@ describe('App signed-in web launch', () => {
     expect(requests.chats).toContain('A');
     expect(requests.messages).toContain('A');
   });
+
+  it.each([
+    { path: '/', lastThread: { kind: 'channel' as const, id: 'C' } },
+    { path: '/channels/C', lastThread: null },
+  ])(
+    'reads a channel launched at $path before its detail answers',
+    async ({ path, lastThread }) => {
+      mockPage('ChannelPage');
+      const { channelService } = await import('@/services/channelService');
+      const { useChannelStore } = await import('@/store/channelStore');
+      const getChannel = vi
+        .spyOn(channelService, 'getChannel')
+        .mockReturnValue(new Promise(() => {}));
+      vi.spyOn(channelService, 'listMessages').mockResolvedValue([
+        { id: 'm1', channel_id: 'C', seq: 1, version: 1 } as ChannelMessage,
+      ]);
+      window.history.replaceState(null, '', path);
+      await renderApp({ lastThread });
+
+      expect(getChannel).toHaveBeenCalledWith('C');
+      expect(useChannelStore.getState().channels.C).toMatchObject({
+        synced: true,
+        messages: { m1: { seq: 1 } },
+      });
+    },
+  );
 
   it.each(['/chat/B', '/inbox'])('makes no request for the last chat at %s', async (path) => {
     window.history.replaceState(null, '', path);
