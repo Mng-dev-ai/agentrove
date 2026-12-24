@@ -10,6 +10,8 @@ import type { ContextUsageInfo } from '@/utils/contextUsage';
 
 export interface ChatSessionState {
   messages: Message[];
+  // False while they are a saved copy; turns true in the commit that shows the server's page
+  messagesConfirmed: boolean;
   isLoading: boolean;
   isStreaming: boolean;
   isInitialLoading: boolean;

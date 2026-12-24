@@ -11,6 +11,7 @@ export interface InputState {
   cursorPosition: number;
   isLoading: boolean;
   isDisabled: boolean;
+  isSendHeld: boolean;
   isStreaming: boolean;
   isEnhancing: boolean;
   hasMessage: boolean;
@@ -89,6 +90,7 @@ export function isSendDisabled(state: InputState): boolean {
     sendStatus === 'idle' ||
     state.isEnhancing ||
     state.isDisabled ||
+    state.isSendHeld ||
     ((state.recorder.state.status !== 'idle' || !state.videosReady) && sendStatus === 'ready')
   );
 }

@@ -57,6 +57,7 @@ export function InputProvider({
   machineId,
   showLoadingSpinner = false,
   disabled = false,
+  sendHeld = false,
   children,
 }: InputProps & { children: ReactNode }) {
   const { fileStructure, builtinSlashCommands, personas } = useChatContext();
@@ -177,7 +178,7 @@ export function InputProvider({
 
   const { handleSubmit, submitOrStop, handleRemoveSelection, handleKeyDown, handleSendClick } =
     useInputSubmit({
-      disabled,
+      disabled: disabled || sendHeld,
       hasContent,
       onSubmit,
       isEnhancing,
@@ -224,6 +225,7 @@ export function InputProvider({
       cursorPosition,
       isLoading,
       isDisabled: disabled,
+      isSendHeld: sendHeld,
       isStreaming,
       isEnhancing,
       hasMessage,
@@ -256,6 +258,7 @@ export function InputProvider({
       cursorPosition,
       isLoading,
       disabled,
+      sendHeld,
       isStreaming,
       isEnhancing,
       hasMessage,

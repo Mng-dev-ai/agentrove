@@ -164,7 +164,13 @@ describe('Chat without an answer from the server', () => {
           <ChatProvider chatId={chatId}>
             <UserQuery />
             <ThreadConnectionNotice
-              threadRead={{ status: 'outdated', isRetrying: false, retry: () => Promise.resolve() }}
+              threadRead={{
+                status: 'outdated',
+                isRetrying: false,
+                messagesUnconfirmed: false,
+                unconfirmed: false,
+                retry: () => Promise.resolve(),
+              }}
               hasMessages
             />
           </ChatProvider>

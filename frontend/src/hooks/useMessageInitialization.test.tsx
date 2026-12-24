@@ -9,10 +9,12 @@ import type { Message, MessageAttachment } from '@/types/chat.types';
 import { makeMessage } from '@/test/fixtures';
 
 type Params = Parameters<typeof useMessageInitialization>[0];
-type Props = Omit<Params, 'setMessages' | 'setInitialPrompt'>;
+type Props = Omit<Params, 'setMessages' | 'setMessagesConfirmed' | 'setInitialPrompt'>;
 
 const defaults: Props = {
   fetchedMessages: [],
+  messagesUnconfirmed: false,
+  unconfirmed: false,
   chatId: 'c1',
   selectedModelId: 'model-1',
   initialPromptFromRoute: null,
@@ -25,10 +27,16 @@ const defaults: Props = {
 
 function renderInit(overrides: Partial<Props> = {}, seed: Message[] = []) {
   const setInitialPrompt = vi.fn();
+  const setMessagesConfirmed = vi.fn();
   const hook = renderHook(
     (props: Props) => {
       const [messages, setMessages] = useState<Message[]>(seed);
-      useMessageInitialization({ ...props, setMessages, setInitialPrompt });
+      useMessageInitialization({
+        ...props,
+        setMessages,
+        setMessagesConfirmed,
+        setInitialPrompt,
+      });
       return { messages, setMessages };
     },
     { initialProps: { ...defaults, ...overrides } },
