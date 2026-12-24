@@ -298,7 +298,9 @@ let savedChats: SavedChat[] | null = null;
 let savedChatsRevision = 0;
 
 const isSavedChat = ({ id, savedAt, items }: SavedChat): boolean =>
-  typeof id === 'string' && typeof savedAt === 'number' && Array.isArray(items);
+  typeof id === 'string' &&
+  typeof savedAt === 'number' &&
+  items.every((item) => item.chat_id === id);
 
 function loadSavedChats(): SavedChat[] {
   const stored = safeGetItem(SAVED_CHATS_KEY);
@@ -333,6 +335,8 @@ export const savedChatsStorage = {
   },
   write: (chats: SavedChat[]): void => {
     savedChats = chats;
+    // A failed write must not leave the previous copies stored
+    safeRemoveItem(SAVED_CHATS_KEY);
     safeSetItem(
       SAVED_CHATS_KEY,
       JSON.stringify({ v: SAVED_CHATS_VERSION, accountId: pageAccountId, chats }),

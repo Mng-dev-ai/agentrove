@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneTitle } from '@/components/layout/TitleBar/PhoneTitle';
 import { ChatProvider } from '@/contexts/ChatContext';
@@ -133,6 +133,7 @@ const isHeld = () => sendButton().disabled;
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  vi.stubGlobal('innerWidth', 390);
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener() {},
@@ -274,9 +275,29 @@ describe('a chat opened from its saved copy', () => {
 });
 
 describe('a chat without a copy', () => {
-  beforeEach(() => savedChatsStorage.clear());
+  it('is not titled as updating after a chat opened from one', async () => {
+    fetchMock.mockImplementation((url) =>
+      String(url).includes('/chats/c2/messages')
+        ? Promise.resolve(Response.json(ANSWERS[MESSAGES]()))
+        : new Promise(() => {}),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/chat/c1']}>
+          <PhoneTitle />
+          <Link to="/chat/c2">next chat</Link>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText('Updating…')).toBeTruthy();
+    fireEvent.click(screen.getByText('next chat'));
+    await advance(200);
+    expect(requests('/chats/c2/messages')).toHaveLength(1);
+    expect(screen.queryByText('Updating…')).toBeNull();
+  });
 
   it('has no title or menu until its detail answers', async () => {
+    savedChatsStorage.clear();
     const answer = holdReads();
     openChat();
     await answer(MESSAGES);
@@ -287,6 +308,7 @@ describe('a chat without a copy', () => {
   });
 
   it('can send while its detail is pending', async () => {
+    savedChatsStorage.clear();
     const answer = holdReads();
     openChat();
     await answer(MESSAGES);

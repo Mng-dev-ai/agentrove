@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
+import { isMobileViewport } from '@/hooks/useIsMobile';
 import { chatMachineId } from '@/store/machineOrigin';
 import { useStreamStore } from '@/store/streamStore';
 import type { PaginatedMessages } from '@/types/api.types';
@@ -26,7 +27,8 @@ function newestThatFit(items: Message[]): Message[] {
 export function readSavedChat(
   chatId: string | undefined,
 ): InfiniteData<PaginatedMessages, string | undefined> | undefined {
-  if (!chatId || !canSave(chatId)) return undefined;
+  // Only the phone layout's title says that a copy is being updated
+  if (!chatId || !canSave(chatId) || !isMobileViewport()) return undefined;
   // The pane keeps the rows it shows while a reply streams, so the copy's would stay
   if (useStreamStore.getState().getStreamByChat(chatId)) return undefined;
   const saved = savedChatsStorage.read().find(({ id }) => id === chatId);

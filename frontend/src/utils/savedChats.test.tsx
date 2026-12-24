@@ -25,7 +25,7 @@ import type { Chat, Message } from '@/types/chat.types';
 import { ServiceError } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
 import { invalidateSessionAndRedirect } from '@/utils/authSession';
-import { readSavedChat } from './savedChats';
+import { dropSavedChats, readSavedChat } from './savedChats';
 import { authStorage, savedChatsStorage } from './storage';
 
 const KEY = 'agentrove-saved-chats';
@@ -48,8 +48,8 @@ const copyOf = (id: string, savedAt = Date.now()) => ({ id, savedAt, items: [mes
 const savedIds = () => savedChatsStorage.read().map(({ id }) => id);
 
 // Loads the app's modules again, as a restart does, with this under the key and user-A signed in
-async function relaunch(chats: unknown) {
-  localStorage.setItem(KEY, JSON.stringify({ v: 1, accountId: 'user-A', chats }));
+async function relaunch(chats: unknown, version = 1) {
+  localStorage.setItem(KEY, JSON.stringify({ v: version, accountId: 'user-A', chats }));
   vi.stubGlobal('fetch', () => new Promise(() => {}));
   vi.resetModules();
   const { persistOptions } = await import('@/lib/queryClient');
@@ -81,6 +81,7 @@ let getChat: MockInstance<typeof chatService.getChat>;
 
 beforeEach(async () => {
   platform.isMobile = true;
+  vi.stubGlobal('innerWidth', 390);
   getChat = vi.spyOn(chatService, 'getChat').mockReturnValue(new Promise(() => {}));
   getMessages = vi
     .spyOn(chatService, 'getMessages')
@@ -169,6 +170,12 @@ describe('reading and writing copies', () => {
     expect(savedIds()).toEqual([]);
   });
 
+  it('shows no copy outside the phone layout', () => {
+    savedChatsStorage.write([copyOf('c1')]);
+    vi.stubGlobal('innerWidth', 768);
+    expect(openMessages('c1').result.current.data).toBeUndefined();
+  });
+
   it('loads the messages when the storage refuses the copy', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -200,12 +207,19 @@ describe('a relaunch', () => {
     expect(data?.pages[0].items[0].content_text).toBe('text');
   });
 
+  it('discards copies saved in another format', async () => {
+    expect((await relaunch([copyOf('c1')], 0)).data).toBeUndefined();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
   it.each([
     { chats: {} },
     { chats: [null] },
     { chats: [{ ...copyOf('c1'), id: 1 }] },
     { chats: [{ ...copyOf('c1'), savedAt: 'today' }] },
     { chats: [{ ...copyOf('c1'), items: {} }] },
+    { chats: [{ ...copyOf('c1'), items: [null] }] },
+    { chats: [{ ...copyOf('c1'), items: [messageOf('c2')] }] },
   ])('removes a malformed key and still opens the chat: $chats', async ({ chats }) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect((await relaunch(chats)).isLoading).toBe(true);
@@ -324,6 +338,16 @@ describe('removals', () => {
     const { mutateAsync } = renderDelete(newClient());
     await act(() => mutateAsync('c1'));
     expect(savedIds()).toEqual([]);
+  });
+
+  it('leaves nothing stored when the storage refuses the copies that stay', () => {
+    savedChatsStorage.write([copyOf('c1'), copyOf('other')]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    dropSavedChats((id) => id === 'c1');
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it('removes the messages in memory of a chat that is gone', () => {

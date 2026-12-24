@@ -16,7 +16,6 @@ vi.mock('@/utils/platform', async (importOriginal) => ({
 }));
 vi.mock('@/components/layout/Sidebar/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/layout/Layout/layoutState', () => ({ useLayoutSidebar: () => {} }));
-vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => true }));
 vi.mock('@/components/layout/WorkspaceSurface/WorkspaceSurface', () => ({
   WorkspaceSurface: function Surface() {
     const { messages, threadRead } = useChatSessionState();
@@ -62,6 +61,7 @@ const openChat = () =>
 beforeEach(async () => {
   vi.useFakeTimers();
   requested = [];
+  vi.stubGlobal('innerWidth', 390);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), location.href);
