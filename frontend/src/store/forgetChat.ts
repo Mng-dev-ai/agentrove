@@ -14,6 +14,7 @@ import { useChannelQueueStore, useMessageQueueStore } from '@/store/messageQueue
 import { useModelStore } from '@/store/modelStore';
 import { useUIStore } from '@/store/uiStore';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
+import { dropSavedChats } from '@/utils/savedChats';
 import { LANDING_TERMINAL_SCOPE_PREFIX } from '@/utils/terminal';
 
 interface ChannelChats {
@@ -37,6 +38,7 @@ function forgetChats(isForgotten: (chatId: string) => boolean): void {
   useModelStore.getState().cleanupChats(isForgotten);
   useMessageQueueStore.getState().cleanupChats(isForgotten);
   useDraftStore.getState().cleanupChats(isForgotten);
+  dropSavedChats(isForgotten);
   // Last: a machine-scoped isForgotten reads the origins this removes.
   forgetChatOrigins(isForgotten);
 }

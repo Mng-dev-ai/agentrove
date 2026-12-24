@@ -33,6 +33,8 @@ export interface InputProps {
   machineId?: string;
   showLoadingSpinner?: boolean;
   disabled?: boolean;
+  // Blocks sending only; typing stays possible
+  sendHeld?: boolean;
 }
 
 export const Input = memo(function Input(props: InputProps) {

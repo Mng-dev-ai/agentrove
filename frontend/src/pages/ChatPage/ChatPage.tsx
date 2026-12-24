@@ -29,6 +29,7 @@ import {
 } from '@/components/layout/WorkspaceSurface/WorkspaceSurface';
 import { evictThread } from '@/hooks/queries/chatListCache';
 import { isNotFoundError } from '@/pages/HomePage/rootTarget';
+import { isChatRefused } from '@/types/errors.types';
 import { SubThreadDialog } from './SubThreadDialog';
 
 export function ChatPage() {
@@ -49,7 +50,9 @@ export function ChatPage() {
 
   // Evicted from the lists before /, so / can't offer it again while they are stale
   const queryClient = useQueryClient();
-  const isChatGone = isNotFoundError(chatError);
+  // failureReason is set before the automatic retry
+  const isCopyGone = threadRead.messagesUnconfirmed && isChatRefused(messagesQuery.failureReason);
+  const isChatGone = isNotFoundError(chatError) || isCopyGone;
   useEffect(() => {
     if (!isChatGone || !chatId) return;
     evictThread(queryClient, { kind: 'chat', id: chatId });
@@ -152,10 +155,11 @@ export function ChatPage() {
   }, [chatId, isMobile, splitChatIds, isWorkspaceLoaded]);
 
   // Marks seen (last_viewed_at + clears sidebar unread).
-  const isRestoreUnopened = isRestored && (!currentChat || !!currentChat.archived_at);
+  const isUnopened =
+    threadRead.unconfirmed || (isRestored && (!currentChat || !!currentChat.archived_at));
   useEffect(() => {
-    if (chatId && !isRestoreUnopened) void markChatViewed(queryClient, chatId);
-  }, [chatId, isRestoreUnopened, queryClient]);
+    if (chatId && !isUnopened) void markChatViewed(queryClient, chatId);
+  }, [chatId, isUnopened, queryClient]);
   useEffect(() => {
     // Mobile keeps split ids but doesn't show panes — don't mark those seen.
     if (!isMobile) {

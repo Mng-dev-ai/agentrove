@@ -9,7 +9,8 @@ import type {
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { isHeaderTimeout } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
-import { authStorage } from '@/utils/storage';
+import { isMobileApp } from '@/utils/platform';
+import { authStorage, savedChatsStorage } from '@/utils/storage';
 
 interface AccountPersistedClient extends PersistedClient {
   accountId: string | null;
@@ -62,10 +63,10 @@ const accountPersister: Persister = {
     return storagePersister.persistClient(stamped);
   },
   restoreClient: async () => {
-    const [stored] = await Promise.all([
-      storagePersister.restoreClient() as AccountPersistedClient | undefined,
-      authStorage.hydrate(),
-    ]);
+    await authStorage.hydrate();
+    // Removes another account's copies even when no chat is opened.
+    if (isMobileApp()) savedChatsStorage.read();
+    const stored = storagePersister.restoreClient() as AccountPersistedClient | undefined;
     const accountId = authStorage.getPageAccountId();
     if (!stored || (accountId && stored.accountId === accountId)) return stored;
     await storagePersister.removeClient();

@@ -52,7 +52,8 @@ import { CHAT_EVENT_KEYS, makeMessage, readMessagePages, seedMessagePages } from
 import type { Chat, ChatEvent, MessageAttachment } from '@/types/chat.types';
 import { NetworkError } from '@/types/errors.types';
 import { LOCAL_MACHINE_ID } from '@/types/machine.types';
-import { authStorage } from '@/utils/storage';
+import * as platform from '@/utils/platform';
+import { authStorage, savedChatsStorage } from '@/utils/storage';
 
 const MACHINE_ID = 'machine-1';
 const OTHER_MACHINE_ID = 'machine-2';
@@ -324,6 +325,19 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
       expect(useUIStore.getState().chatTabs).toEqual([]);
     },
   );
+
+  it('removes the saved copy of an archived chat that has no cached detail', async () => {
+    vi.spyOn(platform, 'isMobileApp').mockReturnValue(true);
+    savedChatsStorage.write([
+      { id: 'uncached', savedAt: Date.now(), items: [] },
+      { id: 'other', savedAt: Date.now(), items: [] },
+    ]);
+    const source = await mount(origin);
+    source.emit(JSON.stringify({ kind: 'chat_archived', chat_id: 'uncached' }));
+    expect(savedChatsStorage.read().map(({ id }) => id)).toEqual(['other']);
+    savedChatsStorage.clear();
+    vi.mocked(platform.isMobileApp).mockRestore();
+  });
 
   it('ends on the later event when an unarchive overlaps the archive fetch', async () => {
     const rootId = `root-${chatId}`;

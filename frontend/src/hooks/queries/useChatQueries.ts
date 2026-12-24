@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -20,7 +21,10 @@ import type { ComposerSelection } from '@/store/uiStore';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
+import { isChatRefused } from '@/types/errors.types';
 import { logger } from '@/utils/logger';
+import { dropSavedChats, readSavedChat, saveChatPage } from '@/utils/savedChats';
+import { savedChatsStorage } from '@/utils/storage';
 import { createMutation } from './createMutation';
 import { queryKeys } from './queryKeys';
 import {
@@ -161,15 +165,34 @@ function keepLiveReplies(cached: unknown, answer: unknown): unknown {
   return replaceEqualDeep(cached, merged);
 }
 
+// A mounted chat keeps its messages until ChatPage has seen the refusal and left
+function dropRefusedCopy(queryClient: QueryClient, chatId: string, error: unknown): void {
+  if (!isChatRefused(error)) return;
+  dropSavedChats((id) => id === chatId);
+  queryClient.removeQueries({
+    queryKey: queryKeys.messages(chatId),
+    type: 'inactive',
+    predicate: (query) => query.state.dataUpdatedAt === 0,
+  });
+}
+
 const messagesQuery = (chatId: string | undefined, limit: number = MESSAGE_PAGE_SIZE) =>
   infiniteQueryOptions({
     queryKey: queryKeys.messages(chatId),
-    queryFn: async ({ pageParam }) => {
-      return chatService.getMessages(chatId!, {
-        cursor: pageParam,
-        limit,
-      });
+    queryFn: async ({ pageParam, client }) => {
+      const revision = savedChatsStorage.getRevision();
+      const page = await chatService
+        .getMessages(chatId!, { cursor: pageParam, limit })
+        .catch((error: unknown) => {
+          dropRefusedCopy(client, chatId!, error);
+          throw error;
+        });
+      if (!pageParam) saveChatPage(client, chatId!, page.items, revision);
+      return page;
     },
+    // Time 0 marks the copy as unconfirmed: it is stale, so the server is still asked
+    initialData: () => readSavedChat(chatId),
+    initialDataUpdatedAt: 0,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     initialPageParam: undefined as string | undefined,
     structuralSharing: keepLiveReplies,
@@ -200,7 +223,14 @@ export const useMessageRenderQuery = (chatId: string, messageId: string, enabled
 
 export const chatQuery = (chatId: string | undefined) => ({
   queryKey: queryKeys.chat(chatId),
-  queryFn: () => chatService.getChat(chatId!),
+  queryFn: async ({ client }: { client: QueryClient }) => {
+    const chat = await chatService.getChat(chatId!).catch((error: unknown) => {
+      dropRefusedCopy(client, chatId!, error);
+      throw error;
+    });
+    if (chat.archived_at) dropSavedChats((id) => id === chat.id);
+    return chat;
+  },
   gcTime: 1000 * 60 * 30,
 });
 
@@ -214,6 +244,18 @@ export const useChatQuery = (
     ...options,
   });
 };
+
+// True from showing a saved copy until the server has answered both the messages and the detail
+export function useIsCopyUnconfirmed(
+  chatId: string | undefined,
+  messagesUnconfirmed: boolean,
+  chat: Chat | undefined,
+): boolean {
+  const copiedChatIdRef = useRef<string>(undefined);
+  if (messagesUnconfirmed) copiedChatIdRef.current = chatId;
+  else if (copiedChatIdRef.current !== chatId) copiedChatIdRef.current = undefined;
+  return messagesUnconfirmed || (!!copiedChatIdRef.current && !chat);
+}
 
 // Remote chats throw until their machine is online, which it never is at launch.
 export async function prefetchChatOpen(queryClient: QueryClient, chatId: string): Promise<void> {
@@ -362,7 +404,10 @@ export const useArchiveChatMutation = createMutation<
         queryClient.setQueryData(queryKey, { ...data, archived_at: updatedChat.archived_at });
       }
     }
-    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
+    const machineId = chatMachineId(updatedChat.id);
+    // Not every sub-thread is known here
+    if (updatedChat.archived_at && machineId === LOCAL_MACHINE_ID) savedChatsStorage.clear();
+    void invalidateMachineChatLists(queryClient, machineId);
   },
 );
 
@@ -375,6 +420,7 @@ async function fetchSubThreadIds(queryClient: QueryClient, chatId: string): Prom
     });
     return subThreads.map((sub) => sub.id);
   } catch {
+    if (chatMachineId(chatId) === LOCAL_MACHINE_ID) savedChatsStorage.clear();
     return (queryClient.getQueryData<Chat[]>(queryKeys.subThreads(chatId)) ?? []).map(
       (sub) => sub.id,
     );
@@ -408,7 +454,6 @@ function evictDeletedChat(queryClient: QueryClient, subThreadIds: string[], chat
   }
 
   queryClient.removeQueries({ queryKey: queryKeys.chat(chatId) });
-  queryClient.removeQueries({ queryKey: queryKeys.messages(chatId) });
   queryClient.removeQueries({ queryKey: queryKeys.contextUsage(chatId) });
   queryClient.removeQueries({ queryKey: queryKeys.subThreads(chatId) });
   // After the last chatMachineId reader: forgetting drops the chat's origin.
@@ -461,6 +506,7 @@ export const useDeleteAllChatsMutation = () => {
       const results = await Promise.allSettled(
         machineIds.map(async (id) => {
           await chatService.deleteAllChats(id);
+          if (id === LOCAL_MACHINE_ID) savedChatsStorage.clear();
           queryClient.removeQueries({ queryKey: queryKeys.machine.chats(id) });
           queryClient.invalidateQueries({ queryKey: queryKeys.machine.workspaces(id) });
           // Only the server knows which chats the wipe kept as channel members, so a

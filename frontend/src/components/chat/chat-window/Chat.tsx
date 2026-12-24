@@ -51,6 +51,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
 
   const {
     messages,
+    messagesConfirmed,
     pendingUserMessageId,
     isLoading,
     isStreaming,
@@ -213,6 +214,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
   } = useChatScroll({
     chatId,
     messages,
+    confirmed: messagesConfirmed,
     lastReplyStreams: lastBotIsStreaming,
     pendingUserMessageId,
     latestUserMessageId,
@@ -431,6 +433,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
           contextUsage={contextUsage}
           chatId={chatId}
           disabled={!machineOnline}
+          sendHeld={threadRead.unconfirmed}
           placeholder={machineOnline ? undefined : `${machineLabel} is offline — read-only`}
         />
       }
@@ -461,7 +464,7 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
                   style={isLastTurn && turnMinHeight > 0 ? { minHeight: turnMinHeight } : undefined}
                 >
                   {/* Inside the turn so the send anchor keeps it in view with the message. */}
-                  {forkOrigin && turnIndex === 0 && !hasNextPage && (
+                  {forkOrigin && messagesConfirmed && turnIndex === 0 && !hasNextPage && (
                     <ConversationColumn>
                       <ForkOriginBadge {...forkOrigin} />
                     </ConversationColumn>

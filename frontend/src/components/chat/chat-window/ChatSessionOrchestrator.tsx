@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChatSessionProvider } from '@/contexts/ChatSessionContext';
@@ -107,7 +107,7 @@ export function ChatSessionOrchestrator({
     currentChat,
     fetchedMessages,
     hasFetchedMessages,
-    isInitialLoading: messagesQuery.isLoading,
+    isInitialLoading: messagesQuery.isLoading || threadRead.unconfirmed,
     queryClient,
     onContextUsageUpdate: updateContextUsage,
     selectedModelId,
@@ -121,8 +121,11 @@ export function ChatSessionOrchestrator({
 
   const { messages, sendMessage, isLoading, isStreaming, wasAborted, setMessages } = streamingState;
 
+  const [messagesConfirmed, setMessagesConfirmed] = useState(true);
   useMessageInitialization({
     fetchedMessages,
+    messagesUnconfirmed: threadRead.messagesUnconfirmed,
+    unconfirmed: threadRead.unconfirmed,
     chatId,
     selectedModelId,
     initialPromptFromRoute: effectiveInitialPromptFromRoute,
@@ -132,6 +135,7 @@ export function ChatSessionOrchestrator({
     isLoading,
     isStreaming,
     setMessages,
+    setMessagesConfirmed,
     setInitialPrompt,
   });
 
@@ -224,6 +228,7 @@ export function ChatSessionOrchestrator({
   const chatSessionState = useMemo<ChatSessionState>(
     () => ({
       messages,
+      messagesConfirmed,
       isLoading,
       isStreaming,
       isInitialLoading: isAwaitingMessages || (hasFetchedMessages && messages.length === 0),
@@ -232,7 +237,7 @@ export function ChatSessionOrchestrator({
       attachedFiles: streamingState.inputFiles,
       selectedModelId,
       contextUsage,
-      hasNextPage: messagesQuery.hasNextPage,
+      hasNextPage: messagesConfirmed && messagesQuery.hasNextPage,
       isFetchingNextPage: messagesQuery.isFetchingNextPage,
       pendingPermissionRequest: pendingRequest,
       isPermissionLoading,
@@ -243,6 +248,7 @@ export function ChatSessionOrchestrator({
     }),
     [
       messages,
+      messagesConfirmed,
       streamingState.pendingUserMessageId,
       streamingState.inputFiles,
       isLoading,

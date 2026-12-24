@@ -35,30 +35,36 @@ function setAtBottom(
 
 // The message to hold in place when a commit changes the head of the list (an older page
 // prepended, the oldest messages dropped by a refetch): the first one from the top of the
-// viewport down that is still in the list.
+// viewport down that is still in the list. A saved copy can be replaced under an unchanged head.
 export function headAnchorId(
   renderedIds: readonly string[],
   nextIds: readonly string[],
   firstVisibleIndex: number,
+  replacesCopy: boolean,
 ): string | null {
-  if (renderedIds.length === 0 || firstVisibleIndex < 0 || renderedIds[0] === nextIds[0]) {
-    return null;
-  }
+  if (renderedIds.length === 0 || firstVisibleIndex < 0) return null;
+  if (renderedIds[0] === nextIds[0] && !replacesCopy) return null;
   const kept = new Set(nextIds);
   return renderedIds.slice(firstVisibleIndex).find((id) => kept.has(id)) ?? null;
 }
 
 interface AnchorInputs {
   headId: string | undefined;
+  confirmed: boolean;
   replyStreams: boolean;
   streamingTurnIds: ReadonlySet<string> | undefined;
 }
 
+const confirmsCopy = (committed: AnchorInputs, next: AnchorInputs): boolean =>
+  !committed.confirmed && next.confirmed;
+
 // The commits that change the height of content above a reader: the head of the list
-// changing, a finished reply's work trace collapsing, and a live turn ending.
+// changing, the server's page replacing a saved copy, a finished reply's work trace
+// collapsing, and a live turn ending.
 export function anchorTriggered(committed: AnchorInputs, next: AnchorInputs): boolean {
   return (
     committed.headId !== next.headId ||
+    confirmsCopy(committed, next) ||
     (committed.replyStreams && !next.replyStreams) ||
     [...(committed.streamingTurnIds ?? [])].some((id) => !next.streamingTurnIds?.has(id))
   );
@@ -95,7 +101,11 @@ function elementsInView(scroller: HTMLElement) {
 // Read during render: the DOM still shows the previous commit, so these are the positions
 // before the commit that moves them. The message row stands in when the commit replaces
 // every element in view.
-function captureAnchor(scroller: HTMLElement | null, messages: readonly { id: string }[]) {
+function captureAnchor(
+  scroller: HTMLElement | null,
+  messages: readonly { id: string }[],
+  replacesCopy: boolean,
+) {
   if (!scroller) return null;
   const rows = Array.from(scroller.querySelectorAll<HTMLElement>(MESSAGE_ROW));
   const viewportTop = scroller.getBoundingClientRect().top;
@@ -103,6 +113,7 @@ function captureAnchor(scroller: HTMLElement | null, messages: readonly { id: st
     rows.map((row) => row.dataset.messageId ?? ''),
     messages.map((message) => message.id),
     rows.findIndex((row) => row.getBoundingClientRect().bottom > viewportTop),
+    replacesCopy,
   );
   const row = id === null ? null : messageRow(scroller, id);
   return {
@@ -119,6 +130,8 @@ function reservedTurnHeight(scroller: HTMLElement, content: Element) {
 interface UseChatScrollParams {
   chatId: string | undefined;
   messages: readonly { id: string }[];
+  // False while the messages are a saved copy the server hasn't answered yet
+  confirmed?: boolean;
   lastReplyStreams: boolean;
   streamingTurnIds?: ReadonlySet<string>;
   pendingUserMessageId: string | null;
@@ -132,6 +145,7 @@ interface UseChatScrollParams {
 export function useChatScroll({
   chatId,
   messages,
+  confirmed = true,
   lastReplyStreams,
   streamingTurnIds,
   pendingUserMessageId,
@@ -256,13 +270,17 @@ export function useChatScroll({
 
   const headId = messages[0]?.id;
   const anchorInputs = useMemo<AnchorInputs>(
-    () => ({ headId, replyStreams: lastReplyStreams, streamingTurnIds }),
-    [headId, lastReplyStreams, streamingTurnIds],
+    () => ({ headId, confirmed, replyStreams: lastReplyStreams, streamingTurnIds }),
+    [headId, confirmed, lastReplyStreams, streamingTurnIds],
   );
   const committedAnchorInputsRef = useRef(anchorInputs);
   const headRoundingRef = useRef(0);
   const anchor = anchorTriggered(committedAnchorInputsRef.current, anchorInputs)
-    ? captureAnchor(scrollerRef.current, messages)
+    ? captureAnchor(
+        scrollerRef.current,
+        messages,
+        confirmsCopy(committedAnchorInputsRef.current, anchorInputs),
+      )
     : null;
 
   // Engines without scroll anchoring leave scrollTop alone when the content above the

@@ -12,6 +12,7 @@ import { useChannelStore } from '@/store/channelStore';
 import { forgetWorkspace } from '@/store/forgetChat';
 import { useMachineOnline } from '@/store/machineStore';
 import { LOCAL_MACHINE_ID, type MachineQueryOptions } from '@/types/machine.types';
+import { savedChatsStorage } from '@/utils/storage';
 import { createMutation } from './createMutation';
 import { queryKeys } from './queryKeys';
 
@@ -91,6 +92,8 @@ export const useDeleteWorkspaceMutation = createMutation<
 >(
   ({ machineId, workspaceId }) => workspaceService.deleteWorkspace(machineId, workspaceId),
   async (queryClient, _data, { machineId, workspaceId }) => {
+    // Not every chat of the workspace is known here
+    if (machineId === LOCAL_MACHINE_ID) savedChatsStorage.clear();
     const workspaceChats = [
       ...queryClient
         .getQueriesData<Chat | Chat[]>({ queryKey: queryKeys.chatAll })

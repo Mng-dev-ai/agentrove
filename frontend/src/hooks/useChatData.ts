@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { restartUnansweredQueries } from '@/hooks/queries/restartQueries';
-import { useInfiniteMessagesQuery, useChatQuery } from '@/hooks/queries/useChatQueries';
+import {
+  useChatQuery,
+  useInfiniteMessagesQuery,
+  useIsCopyUnconfirmed,
+} from '@/hooks/queries/useChatQueries';
 import { useModelsQuery } from '@/hooks/queries/useModelQueries';
 import { useChatMachineId } from '@/store/machineOrigin';
 import { useOnlineRemoteMachineIds } from '@/store/machineStore';
@@ -23,6 +27,10 @@ export interface ThreadRead {
   status: ThreadReadStatus;
   // A failed read is being repeated
   isRetrying: boolean;
+  // The messages are a saved copy the server hasn't answered yet
+  messagesUnconfirmed: boolean;
+  // A saved copy was shown, and the messages or the detail haven't answered yet
+  unconfirmed: boolean;
   retry: () => Promise<unknown>;
 }
 
@@ -114,10 +122,18 @@ export function useChatData(chatId: string | undefined): UseChatDataResult {
     (messagesFailed && messagesQuery.isFetching) ||
     (modelsFailed && modelsQuery.isFetching) ||
     (olderPageFailed && messagesQuery.isFetching);
+  const messagesUnconfirmed = !!messagesQuery.data && messagesQuery.dataUpdatedAt === 0;
+  const unconfirmed = useIsCopyUnconfirmed(chatId, messagesUnconfirmed, chatQuery.data);
   const { fetchNextPage } = messagesQuery;
   const threadRead = useMemo(
-    () => ({ status, isRetrying, retry: status === 'truncated' ? fetchNextPage : retry }),
-    [status, isRetrying, fetchNextPage, retry],
+    () => ({
+      status,
+      isRetrying,
+      messagesUnconfirmed,
+      unconfirmed,
+      retry: status === 'truncated' ? fetchNextPage : retry,
+    }),
+    [status, isRetrying, messagesUnconfirmed, unconfirmed, fetchNextPage, retry],
   );
 
   return {

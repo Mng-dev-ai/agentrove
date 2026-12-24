@@ -167,6 +167,7 @@ export function evictThread(queryClient: QueryClient, { kind, id }: LastThread):
     );
     return;
   }
+  queryClient.removeQueries({ queryKey: queryKeys.messages(id) });
   queryClient.setQueriesData<InfiniteData<PaginatedChats>>(
     { queryKey: queryKeys.machine.chatsInfiniteAll(LOCAL_MACHINE_ID) },
     (data) =>

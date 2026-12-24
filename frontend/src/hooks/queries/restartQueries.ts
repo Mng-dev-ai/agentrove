@@ -9,7 +9,10 @@ export function restartUnansweredQueries(
   const filters = {
     type: 'active',
     predicate: (query: Query) =>
-      (query.state.status !== 'success' || query.state.fetchStatus !== 'idle') && matches(query),
+      (query.state.status !== 'success' ||
+        query.state.fetchStatus !== 'idle' ||
+        query.state.dataUpdatedAt === 0) &&
+      matches(query),
   } as const;
   // Silent keeps the state, live writes included; the refetch takes over before anyone sees it
   void queryClient.cancelQueries(filters, { silent: true, revert: false });
