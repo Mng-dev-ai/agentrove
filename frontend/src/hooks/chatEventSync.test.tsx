@@ -45,6 +45,7 @@ import { useChatEvents } from './useChatEvents';
 import { useRemoteMachineSync } from './useRemoteMachineSync';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatQuery } from '@/hooks/queries/useChatQueries';
+import { getMachineClient } from '@/lib/api';
 import { serviceCall } from '@/services/base/BaseService';
 import { MachineUnavailableError } from '@/services/machineSession';
 import {
@@ -82,6 +83,7 @@ const OPENS_TAB: Record<ChatEvent['kind'], boolean> = {
 
 class FakeEventSource {
   readyState = 1;
+  stalled = false;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   private listeners = new Map<string, (event: Event) => void>();
@@ -197,6 +199,12 @@ async function mount(origin: Origin): Promise<FakeEventSource> {
 function seedLists(origin: Origin): void {
   queryClient.setQueryData(origin.chatsKey, { pages: [], pageParams: [] });
   queryClient.setQueryData(origin.workspacesKey, []);
+}
+
+function observeMessages(queryFn: () => Promise<string>): void {
+  new QueryObserver(queryClient, { queryKey: queryKeys.messages(chatId), queryFn }).subscribe(
+    () => {},
+  );
 }
 
 const isInvalidated = (key: QueryKey) => queryClient.getQueryState(key)?.isInvalidated;
@@ -471,6 +479,49 @@ describe.each(ORIGINS)('chat events from a $name origin', (origin) => {
     expect(useStreamStore.getState().completedChatIds.size).toBe(0);
   });
 
+  it('reads messages on a wake as soon as the token is valid, without waiting for the feed', async () => {
+    origin.own(chatId);
+    let renewToken!: (token: string) => void;
+    vi.spyOn(getMachineClient(origin.machineId), 'getValidToken').mockReturnValue(
+      new Promise((resolve) => (renewToken = resolve)),
+    );
+    const readMessages = vi.fn().mockResolvedValue('messages');
+    observeMessages(readMessages);
+    const source = await mount(origin);
+    await waitFor(() => expect(readMessages).toHaveBeenCalledTimes(1));
+
+    source.stalled = true;
+    window.dispatchEvent(new Event('online'));
+    await Promise.resolve();
+    expect(readMessages).toHaveBeenCalledTimes(1);
+
+    renewToken('access');
+    await waitFor(() => expect(readMessages).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the answer of the wake read and reads again once the feed is open', async () => {
+    origin.own(chatId);
+    vi.spyOn(getMachineClient(origin.machineId), 'getValidToken').mockResolvedValue('access');
+    let answerWake!: (messages: string) => void;
+    const readMessages = vi
+      .fn()
+      .mockResolvedValueOnce('before')
+      .mockReturnValueOnce(new Promise((resolve) => (answerWake = resolve)))
+      .mockReturnValue(new Promise(() => {}));
+    observeMessages(readMessages);
+    const source = await mount(origin);
+    await waitFor(() => expect(readMessages).toHaveBeenCalledTimes(1));
+
+    source.stalled = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(readMessages).toHaveBeenCalledTimes(2));
+    source.onopen?.();
+    answerWake('during the wake');
+
+    await waitFor(() => expect(readMessages).toHaveBeenCalledTimes(3));
+    expect(queryClient.getQueryData(queryKeys.messages(chatId))).toBe('during the wake');
+  });
+
   it('requests the active streams once per wake', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const now = vi.spyOn(Date, 'now');
@@ -663,7 +714,7 @@ describe('chat events from a remote origin', () => {
     second.onopen?.();
     expect(machineStreams).toHaveBeenCalledTimes(1);
 
-    expect(isInvalidated(queryKeys.messages(chatId))).toBe(true);
+    await waitFor(() => expect(isInvalidated(queryKeys.messages(chatId))).toBe(true));
     expect(isInvalidated(queryKeys.messages(localChatId))).toBe(false);
   });
 

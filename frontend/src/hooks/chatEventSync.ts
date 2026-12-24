@@ -9,6 +9,7 @@ import {
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { chatQuery, dropArchivedCopies } from '@/hooks/queries/useChatQueries';
 import { addAttachmentInCache, insertStartedTurnInCache } from '@/hooks/stream/cachePatch';
+import { getMachineClient } from '@/lib/api';
 import type { AuthEventSource } from '@/services/authEventSource';
 import { chatMachineId } from '@/store/machineOrigin';
 import { useStreamStore } from '@/store/streamStore';
@@ -160,6 +161,10 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
   const ownsChatQuery = ({ queryKey }: Query) =>
     chatMachineId(queryKey[1] as string | undefined) === origin.machineId;
 
+  const readMessages = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.messagesAll, predicate: ownsChatQuery });
+  let wakeRead = Promise.resolve();
+
   const unsubscribe = subscribeChatEventsFeed({
     createSource: origin.createSource,
     onChatEvent: (event) => applyChatEvent(queryClient, origin, event),
@@ -171,16 +176,23 @@ export function subscribeChatEvents(queryClient: QueryClient, origin: ChatEventO
         queryKey: queryKeys.chatAll,
         predicate: ownsChatQuery,
       });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.messagesAll,
-        predicate: ownsChatQuery,
-      });
+      // Invalidating during the wake's read would discard its answer.
+      void wakeRead.then(readMessages);
       void resyncActiveStreams(
         origin.machineId,
         origin.getActiveStreams,
         () => cancelled,
         origin.logContext,
       );
+    },
+    // The feed takes two round trips to open; the messages don't wait for it.
+    onWake: () => {
+      wakeRead = getMachineClient(origin.machineId)
+        .getValidToken()
+        .then((token) => (token && !cancelled ? readMessages() : undefined))
+        .catch((error: unknown) =>
+          logger.error('Message read on wake failed', origin.logContext, error),
+        );
     },
     resyncOnOpen: origin.resyncOnOpen,
     logContext: origin.logContext,
