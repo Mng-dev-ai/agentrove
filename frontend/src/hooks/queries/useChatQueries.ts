@@ -23,6 +23,7 @@ import type { Channel } from '@/types/channel.types';
 import type { Chat, ChatSearchResponse, ContextUsage, CreateChatRequest } from '@/types/chat.types';
 import { isChatRefused } from '@/types/errors.types';
 import { logger } from '@/utils/logger';
+import { isMobileApp } from '@/utils/platform';
 import { dropSavedChats, readSavedChat, saveChatPage } from '@/utils/savedChats';
 import { savedChatsStorage } from '@/utils/storage';
 import { createMutation } from './createMutation';
@@ -404,19 +405,22 @@ export const useArchiveChatMutation = createMutation<
         queryClient.setQueryData(queryKey, { ...data, archived_at: updatedChat.archived_at });
       }
     }
-    const machineId = chatMachineId(updatedChat.id);
-    // Not every sub-thread is known here
-    if (updatedChat.archived_at && machineId === LOCAL_MACHINE_ID) savedChatsStorage.clear();
-    void invalidateMachineChatLists(queryClient, machineId);
+    if (updatedChat.archived_at) dropArchivedCopies(queryClient, updatedChat.id);
+    void invalidateMachineChatLists(queryClient, chatMachineId(updatedChat.id));
   },
 );
 
-async function fetchSubThreadIds(queryClient: QueryClient, chatId: string): Promise<string[]> {
+async function fetchSubThreadIds(
+  queryClient: QueryClient,
+  chatId: string,
+  options: { staleTime?: number } = {},
+): Promise<string[]> {
   if (queryClient.getQueryData<Chat>(queryKeys.chat(chatId))?.parent_chat_id) return [];
   try {
     const subThreads = await queryClient.fetchQuery({
       queryKey: queryKeys.subThreads(chatId),
       queryFn: () => chatService.getSubThreads(chatId),
+      ...options,
     });
     return subThreads.map((sub) => sub.id);
   } catch {
@@ -425,6 +429,16 @@ async function fetchSubThreadIds(queryClient: QueryClient, chatId: string): Prom
       (sub) => sub.id,
     );
   }
+}
+
+// The server archives the sub-threads with their parent, and not every one is known here
+export function dropArchivedCopies(queryClient: QueryClient, chatId: string): void {
+  if (!isMobileApp() || chatMachineId(chatId) !== LOCAL_MACHINE_ID) return;
+  dropSavedChats((id) => id === chatId);
+  if (savedChatsStorage.read().length === 0) return;
+  void fetchSubThreadIds(queryClient, chatId, { staleTime: 0 }).then((subThreadIds) =>
+    dropSavedChats((id) => subThreadIds.includes(id)),
+  );
 }
 
 function evictDeletedChat(queryClient: QueryClient, subThreadIds: string[], chatId: string) {

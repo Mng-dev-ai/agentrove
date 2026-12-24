@@ -388,15 +388,77 @@ describe('removals', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('removes every copy when a chat is archived here, its sub-threads being unknown', async () => {
-    const archived = { id: 'c1', archived_at: '2026-01-01' } as Chat;
-    vi.spyOn(chatService, 'archiveChat').mockResolvedValue(archived);
-    savedChatsStorage.write([copyOf('c1'), copyOf('child')]);
-    const { result } = renderHook(() => useArchiveChatMutation(), {
-      wrapper: wrapperFor(newClient()),
+  describe('archiving a chat', () => {
+    const archive = (client = newClient()) => {
+      const { result } = renderHook(() => useArchiveChatMutation(), {
+        wrapper: wrapperFor(client),
+      });
+      return act(() => result.current.mutateAsync({ chatId: 'c1', archived: true }));
+    };
+
+    beforeEach(() => {
+      vi.spyOn(chatService, 'archiveChat').mockResolvedValue({
+        id: 'c1',
+        archived_at: '2026-01-01',
+      } as Chat);
+      savedChatsStorage.write([copyOf('c1'), copyOf('child'), copyOf('other')]);
     });
-    await act(() => result.current.mutateAsync({ chatId: 'c1', archived: true }));
-    expect(savedIds()).toEqual([]);
+
+    it('removes its copy and that of a sub-thread nothing is cached of', async () => {
+      await archive();
+      await waitFor(() => expect(savedIds()).toEqual(['other']));
+    });
+
+    it('removes the copy of a sub-thread missing from a cached list', async () => {
+      const client = newClient();
+      client.setQueryData(queryKeys.subThreads('c1'), []);
+      await archive(client);
+      await waitFor(() => expect(savedIds()).toEqual(['other']));
+    });
+
+    it('removes every copy when its sub-threads are unknown', async () => {
+      vi.mocked(chatService.getSubThreads).mockRejectedValue(new Error('offline'));
+      await archive();
+      await waitFor(() => expect(savedIds()).toEqual([]));
+    });
+
+    it('asks for no sub-threads when no other copy remains', async () => {
+      savedChatsStorage.write([copyOf('c1')]);
+      await archive();
+      expect(savedIds()).toEqual([]);
+      expect(chatService.getSubThreads).not.toHaveBeenCalled();
+    });
+
+    it("asks for no sub-threads and keeps every copy for a paired machine's chat", async () => {
+      useMachineStore
+        .getState()
+        .addMachine({ id: 'vps', name: 'vps', url: 'https://vps.ts.net', pairing: null });
+      assignChatsToMachine('vps', ['remote']);
+      vi.mocked(chatService.archiveChat).mockResolvedValue({
+        id: 'remote',
+        archived_at: '2026-01-01',
+      } as Chat);
+      await archive();
+      expect(savedIds()).toEqual(['c1', 'child', 'other']);
+      expect(chatService.getSubThreads).not.toHaveBeenCalled();
+    });
+
+    it('keeps every copy when it fails', async () => {
+      vi.mocked(chatService.archiveChat).mockRejectedValue(new Error('offline'));
+      await expect(archive()).rejects.toThrow('offline');
+      expect(savedIds()).toEqual(['c1', 'child', 'other']);
+      expect(chatService.getSubThreads).not.toHaveBeenCalled();
+    });
+  });
+
+  it('deletes a chat with its cached sub-thread list', async () => {
+    const client = newClient();
+    client.setQueryData(queryKeys.subThreads('c1'), [{ id: 'child' } as Chat]);
+    savedChatsStorage.write([copyOf('c1'), copyOf('child'), copyOf('other')]);
+    const { mutateAsync } = renderDelete(client);
+    await act(() => mutateAsync('c1'));
+    expect(savedIds()).toEqual(['other']);
+    expect(chatService.getSubThreads).not.toHaveBeenCalled();
   });
 
   it('removes the copy of a chat whose detail answers archived', async () => {
