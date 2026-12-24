@@ -2,9 +2,11 @@ import { useState, useRef, useEffect, useCallback, type RefObject } from 'react'
 import { isMobileViewport } from '@/hooks/useIsMobile';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import type { NavigateFunction } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import type { Chat } from '@/types/chat.types';
 import {
+  prefetchChatOpen,
   useArchiveChatMutation,
   useDeleteChatMutation,
   useForkChatMutation,
@@ -36,6 +38,7 @@ export function useSidebarChatActions({
   scrollContainerRef,
   onChatSelect,
 }: UseSidebarChatActionsParams) {
+  const queryClient = useQueryClient();
   const [hoveredChatId, setHoveredChatId] = useState<string | null>(null);
   const [chatToDelete, setChatToDelete] = useState<string | null>(null);
   const [chatToRename, setChatToRename] = useState<Chat | null>(null);
@@ -110,13 +113,14 @@ export function useSidebarChatActions({
 
   const handleChatSelect = useCallback(
     (chatId: string) => {
+      void prefetchChatOpen(queryClient, chatId);
       onChatSelect(chatId);
       setHoveredChatId(null);
       if (isMobile) {
         useUIStore.getState().setSidebarOpen(false);
       }
     },
-    [onChatSelect, isMobile],
+    [queryClient, onChatSelect, isMobile],
   );
 
   const showSplitAffordance = !isMobile && selectedChatId != null;
