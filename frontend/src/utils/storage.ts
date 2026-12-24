@@ -11,6 +11,7 @@ const AUTH_REMOVAL_TIMEOUT_MS = 5_000;
 const SAVED_CHATS_KEY = 'agentrove-saved-chats';
 // Bump when the shape of a message or of a copy changes
 const SAVED_CHATS_VERSION = 1;
+const UNSENT_MESSAGES_KEY = 'agentrove-unsent-messages';
 const SAVED_CHAT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface AuthStoreBackend {
@@ -266,6 +267,7 @@ export const authStorage = {
     cachedRefreshToken = null;
     tokenCacheInitialized = true;
     savedChatsStorage.clear();
+    unsentMessagesStorage.clear();
     safeRemoveItem(AUTH_TOKEN_KEY);
     safeRemoveItem(REFRESH_TOKEN_KEY);
 
@@ -355,6 +357,42 @@ export const savedChatsStorage = {
   },
   // Grows with every removal, so a request sent before one doesn't save its answer.
   getRevision: (): number => savedChatsRevision,
+};
+
+let unsentTexts: Record<string, string> = {};
+
+function storeUnsentTexts(texts: Record<string, string>): void {
+  unsentTexts = texts;
+  // A failed write must not leave a message stored that has been sent since
+  safeRemoveItem(UNSENT_MESSAGES_KEY);
+  if (Object.keys(texts).length === 0) return;
+  safeSetItem(UNSENT_MESSAGES_KEY, JSON.stringify({ accountId: pageAccountId, texts }));
+}
+
+// The texts of messages waiting to be sent, by chat id, for a launch after the app was killed.
+export const unsentMessagesStorage = {
+  write: (chatId: string, text: string): void =>
+    storeUnsentTexts({ ...unsentTexts, [chatId]: text }),
+  remove: (chatId: string): void => {
+    if (!(chatId in unsentTexts)) return;
+    const kept = { ...unsentTexts };
+    delete kept[chatId];
+    storeUnsentTexts(kept);
+  },
+  // Needs the hydrated account: another account's texts are removed unread.
+  take: (): [chatId: string, text: string][] => {
+    const stored = safeGetItem(UNSENT_MESSAGES_KEY);
+    if (!stored) return [];
+    safeRemoveItem(UNSENT_MESSAGES_KEY);
+    try {
+      const { accountId, texts } = JSON.parse(stored);
+      if (pageAccountId && accountId === pageAccountId) return Object.entries(texts);
+    } catch (error) {
+      logger.error('Unsent messages are unreadable', 'storage.unsentMessagesStorage.take', error);
+    }
+    return [];
+  },
+  clear: (): void => storeUnsentTexts({}),
 };
 
 const chatEventIds = new Map<string, string>();

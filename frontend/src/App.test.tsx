@@ -388,6 +388,32 @@ describe('App phone launch', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  describe('after the app was killed with a message waiting', () => {
+    const RECORD = 'agentrove-unsent-messages';
+    const record = (accountId: string) =>
+      localStorage.setItem(RECORD, JSON.stringify({ accountId, texts: { A: 'hello' } }));
+
+    it.each([
+      { account: 'user-a', written: undefined, draft: 'hello' },
+      { account: 'user-a', written: 'newer', draft: 'newer' },
+      { account: 'user-b', written: undefined, draft: undefined },
+    ])(
+      'puts the text of $account over $written as $draft, unsent, and forgets it',
+      async ({ account, written, draft }) => {
+        record(account);
+        const { useDraftStore } = await import('@/store/draftStore');
+        if (written) {
+          useDraftStore.getState().updateDraft('A', () => ({ text: written, files: [] }));
+        }
+        await openHome();
+
+        expect(useDraftStore.getState().drafts.A?.text).toBe(draft);
+        expect(localStorage.getItem(RECORD)).toBeNull();
+        expect(requests('/chat/chat')).toEqual([]);
+      },
+    );
+  });
+
   it('renews an expired token once and sends the first GETs with the new one', async () => {
     await openHome();
 
