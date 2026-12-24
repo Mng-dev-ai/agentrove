@@ -16,6 +16,7 @@ import { makeMessage, readMessagePages } from '@/test/fixtures';
 import type { AssistantStreamEvent, Chat as ChatRecord, Message } from '@/types/chat.types';
 import type { PaginatedMessages } from '@/types/api.types';
 import type { StreamEnvelope } from '@/types/stream.types';
+import type { ToolEventPayload } from '@/types/tools.types';
 import { authStorage } from '@/utils/storage';
 import { Chat } from './Chat';
 import { ChatSessionOrchestrator } from './ChatSessionOrchestrator';
@@ -190,6 +191,55 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(await screen.findByText('reply a1')).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Ran: a1' })).toBeTruthy();
     expect(rollups()).toHaveLength(0);
+  });
+
+  it('keeps open rows, the open sub-agent view and iframes when a refetch omits output', async () => {
+    const step = (id: string, over: Partial<ToolEventPayload>): AssistantStreamEvent => ({
+      type: 'tool_completed',
+      tool: { id, name: 'Bash', title: id, status: 'completed', ...over },
+    });
+    const events = (result?: string): AssistantStreamEvent[] => [
+      step('t1', { input: { command: 't1' }, result }),
+      step('g1', { name: 'Agent', input: { prompt: 'look around' }, result }),
+      step('n1', { parent_id: 'g1', input: { command: 'n1' }, result }),
+      { type: 'assistant_text', text: 'reply a1' },
+      step('ui', { name: 'mcp__agentrove__render_ui', input: { html: '<p>hi</p>', title: 'UI' } }),
+    ];
+    const refetch = () =>
+      act(() => queryClient.invalidateQueries({ queryKey: queryKeys.messages('c1') }));
+    savedRender = events('saved output');
+    page = [
+      user('u1'),
+      turn('a1', {
+        content_render: { events: events('streamed output') },
+        tool_results_omitted: false,
+      }),
+    ];
+    openChat();
+    const row = await screen.findByRole('button', { name: 'Ran: t1' });
+    const iframe = await screen.findByTitle('UI');
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand agent view' }));
+    const child = await screen.findByRole('button', { name: 'Ran: n1' });
+    fireEvent.click(child);
+    expect(screen.getAllByText('streamed output')).toHaveLength(3);
+    expect(chatService.getMessageRender).not.toHaveBeenCalled();
+
+    page = [user('u1'), turn('a1', { content_render: { events: events() } })];
+    await refetch();
+    await waitFor(() => expect(screen.getAllByText('saved output')).toHaveLength(3));
+    expect(screen.queryByText('streamed output')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ran: t1' })).toBe(row);
+    expect(screen.getByRole('button', { name: 'Ran: n1' })).toBe(child);
+    expect(screen.getByTitle('UI')).toBe(iframe);
+
+    page = [
+      user('u1'),
+      turn('a1', { content_render: { events: events() }, stream_status: 'completed' }),
+    ];
+    await refetch();
+    await waitFor(() => expect(rollups()).toHaveLength(1));
+    expect(screen.getByTitle('UI')).toBe(iframe);
   });
 
   it('collapses an earlier in-progress turn and a stopped last turn', async () => {
