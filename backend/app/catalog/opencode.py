@@ -555,6 +555,18 @@ MODELS: dict[str, ModelInfo] = {
         1_000_000,
         effort_levels=("none", "low", "medium", "xhigh"),
     ),
+    "opencode:opencode/subq-savant-1.4": ModelInfo(
+        "SubQ Savant 1.4 (OpenCode)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("low", "high", "max"),
+    ),
+    "opencode:opencode/subq-savant-1.5": ModelInfo(
+        "SubQ Savant 1.5 (OpenCode)",
+        AgentKind.OPENCODE,
+        4_194_304,
+        effort_levels=("low", "high", "max"),
+    ),
     "opencode:opencode-go/beam-contributor": ModelInfo(
         "Beam Contributor (Opencode Go)",
         AgentKind.OPENCODE,
@@ -942,6 +954,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:amazon-bedrock/eu.amazon.nova-pro-v1:0": ModelInfo(
         "Nova Pro (EU) (Amazon Bedrock)", AgentKind.OPENCODE, 300_000
+    ),
+    "opencode:amazon-bedrock/eu.anthropic.claude-fable-5-2": ModelInfo(
+        "Claude Fable 5.2 (EU) (Amazon Bedrock)",
+        AgentKind.OPENCODE,
+        1_000_000,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:amazon-bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0": ModelInfo(
         "Claude Haiku 4.5 (EU) (Amazon Bedrock)",
@@ -3881,6 +3899,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/tencent/hy4-flash": ModelInfo(
         "Hy4 flash (Openrouter)", AgentKind.OPENCODE, 1_048_576
+    ),
+    "opencode:openrouter/tencent/hy4.1-flash": ModelInfo(
+        "Hy4.1 flash (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "high"),
     ),
     "opencode:openrouter/thedrummer/cydonia-24b-v4.1": ModelInfo(
         "Cydonia 24B V4.1 (Openrouter)", AgentKind.OPENCODE, 131_072
