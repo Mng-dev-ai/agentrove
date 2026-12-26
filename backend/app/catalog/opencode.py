@@ -3236,6 +3236,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
+    "opencode:openrouter/moonshotai/kimi-k3.2-flash": ModelInfo(
+        "Kimi K3.2 Flash (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
+    ),
     "opencode:openrouter/moonshotai/kimi-k3:tee": ModelInfo(
         "Kimi K3 (TEE) (Openrouter)",
         AgentKind.OPENCODE,
