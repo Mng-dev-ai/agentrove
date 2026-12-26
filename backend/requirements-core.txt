@@ -26,3 +26,4 @@ slowapi
 sse-starlette
 croniter
 python-json-logger>=2.0.0
+floo-sandbox>=0.2.0
