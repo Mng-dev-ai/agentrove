@@ -62,4 +62,15 @@ describe('AudioAttachment', () => {
     await screen.findByLabelText('voice.mp3');
     expect(createObjectURL.mock.calls.map(([blob]) => blob.type)).toEqual(['audio/mpeg']);
   });
+
+  it('drops autoplay once the player has started', async () => {
+    getBlob.mockResolvedValue(new Blob(['mp3'], { type: 'audio/mpeg' }));
+    renderServerAudio();
+    fireEvent.click(screen.getByRole('button', { name: 'Play voice.mp3' }));
+
+    const player = await screen.findByLabelText('voice.mp3');
+    expect(player.hasAttribute('autoplay')).toBe(true);
+    fireEvent.play(player);
+    expect(player.hasAttribute('autoplay')).toBe(false);
+  });
 });

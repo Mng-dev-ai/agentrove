@@ -50,6 +50,9 @@ export function useVoiceRecorder(onRecorded: (file: File) => void): VoiceRecorde
       toast.error('Recording needs HTTPS or the AgentRove app.');
       return;
     }
+    document
+      .querySelectorAll<HTMLMediaElement>('audio, video')
+      .forEach((element) => element.pause());
     const recorder = new VoiceRecorder({
       onProgress: (elapsed) => {
         const seconds = Math.floor(elapsed);

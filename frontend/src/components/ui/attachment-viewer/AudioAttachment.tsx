@@ -114,6 +114,9 @@ export function AudioAttachment({
         <audio
           controls
           autoPlay={typeof source === 'string'}
+          onPlay={({ currentTarget }) => {
+            currentTarget.autoplay = false;
+          }}
           src={audio.url}
           aria-label={filename}
           className={styles.player}
