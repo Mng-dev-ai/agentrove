@@ -12,6 +12,10 @@ const getUserMedia = vi.fn();
 const addModule = vi.fn();
 const contextClose = vi.fn();
 const createContext = vi.fn();
+const wakeLockRelease = vi.fn();
+const wakeLock = { release: wakeLockRelease };
+const requestWakeLock = vi.fn();
+let denyMicrophone: (error: Error) => void;
 let port: { onmessage: ((event: { data: Float32Array }) => void) | null };
 
 class FakeAudioContext {
@@ -52,6 +56,19 @@ async function startRecording({ result }: Recorder) {
   act(() => result.current.start());
   await waitFor(() => expect(result.current.state.status).toBe('recording'));
   act(() => port.onmessage?.({ data: new Float32Array(48_000) }));
+}
+
+async function awaitMicrophone({ result }: Recorder) {
+  getUserMedia.mockReturnValue(new Promise((_, reject) => (denyMicrophone = reject)));
+  await act(async () => result.current.start());
+}
+
+function stubWakeLock() {
+  requestWakeLock.mockReset().mockResolvedValue(wakeLock);
+  vi.stubGlobal('navigator', {
+    mediaDevices: { getUserMedia },
+    wakeLock: { request: requestWakeLock },
+  });
 }
 
 beforeEach(() => {
@@ -155,6 +172,57 @@ describe('useVoiceRecorder', () => {
     expect(trackStop).toHaveBeenCalledTimes(1);
     expect(recorder.onRecorded).not.toHaveBeenCalled();
     expect(port.onmessage).toBeNull();
+  });
+
+  it.each([
+    ['stopping', startRecording, ({ result }: Recorder) => act(async () => result.current.stop())],
+    [
+      'cancelling',
+      startRecording,
+      ({ result }: Recorder) => act(async () => result.current.cancel()),
+    ],
+    ['unmounting', startRecording, async ({ unmount }: Recorder) => unmount()],
+    [
+      'a microphone rejection',
+      awaitMicrophone,
+      () => act(async () => denyMicrophone(namedError('NotAllowedError'))),
+    ],
+  ])('holds one screen wake lock and releases it on %s', async (_, enter, leave) => {
+    stubWakeLock();
+    const recorder = renderRecorder();
+    await enter(recorder);
+    expect(wakeLockRelease).not.toHaveBeenCalled();
+    await leave(recorder);
+
+    expect(requestWakeLock).toHaveBeenCalledTimes(1);
+    expect(requestWakeLock).toHaveBeenCalledWith('screen');
+    expect(wakeLockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a wake lock granted after the recording was cancelled', async () => {
+    stubWakeLock();
+    let grant!: (value: typeof wakeLock) => void;
+    requestWakeLock.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const recorder = renderRecorder();
+    await startRecording(recorder);
+    act(() => recorder.result.current.cancel());
+    expect(wakeLockRelease).not.toHaveBeenCalled();
+    await act(async () => grant(wakeLock));
+
+    expect(wakeLockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests the wake lock again when the page becomes visible, until the recording ends', async () => {
+    stubWakeLock();
+    const recorder = renderRecorder();
+    await startRecording(recorder);
+    expect(requestWakeLock).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(requestWakeLock).toHaveBeenCalledTimes(2);
+
+    act(() => recorder.result.current.stop());
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(requestWakeLock).toHaveBeenCalledTimes(2);
   });
 
   it.each([
