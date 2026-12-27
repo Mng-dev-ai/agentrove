@@ -2,7 +2,7 @@
 
 import { act, renderHook, screen, render, waitFor } from '@testing-library/react';
 import { Toaster, toast } from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useVoiceRecorder } from './useVoiceRecorder';
 
 const trackStop = vi.fn();
@@ -120,6 +120,24 @@ describe('useVoiceRecorder', () => {
     );
     expect(createContext).toHaveBeenCalledWith();
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+  });
+
+  it('pauses every media element before asking for the microphone', async () => {
+    const elements = [document.createElement('audio'), document.createElement('video')];
+    const pauses = elements.map((element) =>
+      vi.spyOn(element, 'pause').mockImplementation(() => {}),
+    );
+    document.body.append(...elements);
+    onTestFinished(() => elements.forEach((element) => element.remove()));
+
+    await startRecording(renderRecorder());
+
+    for (const pause of pauses) {
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(pause.mock.invocationCallOrder[0]).toBeLessThan(
+        getUserMedia.mock.invocationCallOrder[0],
+      );
+    }
   });
 
   it.each([
