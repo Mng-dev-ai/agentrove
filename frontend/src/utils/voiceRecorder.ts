@@ -60,6 +60,7 @@ export class VoiceRecorder {
   private context: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private encoder: VoiceEncoder | null = null;
+  private readonly wakeLocks: WakeLockSentinel[] = [];
   private released = false;
 
   constructor(private readonly callbacks: VoiceRecorderCallbacks) {}
@@ -68,6 +69,8 @@ export class VoiceRecorder {
     try {
       const context = new AudioContext();
       this.context = context;
+      this.keepScreenAwake();
+      document.addEventListener('visibilitychange', this.keepScreenAwake);
       const [stream, { Mp3Encoder }] = await Promise.all([
         this.openMicrophone(),
         import('@breezystack/lamejs'),
@@ -93,6 +96,17 @@ export class VoiceRecorder {
   cancel(): void {
     this.release();
   }
+
+  private keepScreenAwake = (): void => {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    navigator.wakeLock.request('screen').then(
+      (wakeLock) => {
+        if (this.released) void wakeLock.release();
+        else this.wakeLocks.push(wakeLock);
+      },
+      () => {},
+    );
+  };
 
   private async openMicrophone(): Promise<MediaStream> {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -131,6 +145,8 @@ export class VoiceRecorder {
   private release(): void {
     if (this.released) return;
     this.released = true;
+    document.removeEventListener('visibilitychange', this.keepScreenAwake);
+    this.wakeLocks.forEach((wakeLock) => void wakeLock.release());
     this.stopTracks();
     void this.context?.close();
   }
