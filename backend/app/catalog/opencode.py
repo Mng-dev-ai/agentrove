@@ -2793,6 +2793,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/deepseek/deepseek-v3.2-exp": ModelInfo(
         "DeepSeek-V3.2-Exp (Openrouter)", AgentKind.OPENCODE, 163_840, legacy=True
     ),
+    "opencode:openrouter/deepseek/deepseek-v3.2:tee": ModelInfo(
+        "DeepSeek V3.2 (TEE) (Openrouter)", AgentKind.OPENCODE, 163_840
+    ),
     "opencode:openrouter/deepseek/deepseek-v4-flash": ModelInfo(
         "DeepSeek V4 Flash (Openrouter)",
         AgentKind.OPENCODE,
@@ -3191,6 +3194,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/mistralai/mistral-nemo": ModelInfo(
         "Mistral Nemo (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
+    "opencode:openrouter/mistralai/mistral-nemo:tee": ModelInfo(
+        "Mistral Nemo (TEE) (Openrouter)", AgentKind.OPENCODE, 131_072
+    ),
     "opencode:openrouter/mistralai/mistral-small-24b-instruct-2501": ModelInfo(
         "Mistral Small 3 (Openrouter)", AgentKind.OPENCODE, 32_768, legacy=True
     ),
@@ -3236,11 +3242,11 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
     ),
-    "opencode:openrouter/moonshotai/kimi-k3:tee": ModelInfo(
-        "Kimi K3 (TEE) (Openrouter)",
+    "opencode:openrouter/moonshotai/kimi-k3.2-flash": ModelInfo(
+        "Kimi K3.2 Flash (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
-        effort_levels=("none", "low", "high", "max"),
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     "opencode:openrouter/morph/morph-v3-fast": ModelInfo(
         "Morph V3 Fast (Openrouter)", AgentKind.OPENCODE, 262_144
@@ -3558,6 +3564,12 @@ MODELS: dict[str, ModelInfo] = {
         131_072,
         effort_levels=("low", "medium", "high"),
     ),
+    "opencode:openrouter/openai/gpt-oss-120b:tee": ModelInfo(
+        "gpt-oss-120b (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        131_072,
+        effort_levels=("low", "medium", "high"),
+    ),
     "opencode:openrouter/openai/gpt-oss-20b": ModelInfo(
         "GPT OSS 20B (Openrouter)",
         AgentKind.OPENCODE,
@@ -3663,6 +3675,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/qwen/qwen3-30b-a3b-instruct-2507": ModelInfo(
         "Qwen3 30B A3B Instruct 2507 (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
+    "opencode:openrouter/qwen/qwen3-30b-a3b-instruct-2507:tee": ModelInfo(
+        "Qwen3 30B A3B Instruct 2507 (TEE) (Openrouter)", AgentKind.OPENCODE, 262_144
+    ),
     "opencode:openrouter/qwen/qwen3-32b": ModelInfo(
         "Qwen3 32B (Openrouter)", AgentKind.OPENCODE, 131_072
     ),
@@ -3678,6 +3693,9 @@ MODELS: dict[str, ModelInfo] = {
     "opencode:openrouter/qwen/qwen3-coder-next": ModelInfo(
         "Qwen3 Coder Next (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
+    "opencode:openrouter/qwen/qwen3-coder-next:tee": ModelInfo(
+        "Qwen3 Coder Next (TEE) (Openrouter)", AgentKind.OPENCODE, 262_144
+    ),
     "opencode:openrouter/qwen/qwen3-next-80b-a3b-instruct": ModelInfo(
         "Qwen3-Next 80B-A3B Instruct (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
@@ -3686,6 +3704,9 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/qwen/qwen3-vl-30b-a3b-instruct": ModelInfo(
         "Qwen3 VL 30B A3B Instruct (Openrouter)", AgentKind.OPENCODE, 262_144
+    ),
+    "opencode:openrouter/qwen/qwen3-vl-30b-a3b-instruct:tee": ModelInfo(
+        "Qwen3 VL 30B A3B Instruct (TEE) (Openrouter)", AgentKind.OPENCODE, 262_144
     ),
     "opencode:openrouter/qwen/qwen3-vl-8b-instruct": ModelInfo(
         "Qwen3 VL 8B Instruct (Openrouter)", AgentKind.OPENCODE, 262_144
@@ -3902,6 +3923,12 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/tencent/hy4.1-flash": ModelInfo(
         "Hy4.1 flash (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("none", "high"),
+    ),
+    "opencode:openrouter/tencent/hy4.1-flash:tee": ModelInfo(
+        "Hy4.1 flash (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "high"),
@@ -4185,12 +4212,6 @@ MODELS: dict[str, ModelInfo] = {
     ),
     "opencode:openrouter/~moonshotai/kimi-latest": ModelInfo(
         "Kimi Latest (Openrouter)",
-        AgentKind.OPENCODE,
-        1_048_576,
-        effort_levels=("none", "low", "high", "max"),
-    ),
-    "opencode:openrouter/~moonshotai/kimi-latest:tee": ModelInfo(
-        "Kimi Latest (TEE) (Openrouter)",
         AgentKind.OPENCODE,
         1_048_576,
         effort_levels=("none", "low", "high", "max"),
