@@ -3096,6 +3096,12 @@ MODELS: dict[str, ModelInfo] = {
         1_048_576,
         effort_levels=("low", "medium", "high", "xhigh"),
     ),
+    "opencode:openrouter/meta/muse-glimmer-1.5:tee": ModelInfo(
+        "Muse Glimmer 1.5 (TEE) (Openrouter)",
+        AgentKind.OPENCODE,
+        1_048_576,
+        effort_levels=("low", "medium", "high", "xhigh"),
+    ),
     "opencode:openrouter/meta/muse-glimmer-30b": ModelInfo(
         "Muse Glimmer 30B (Openrouter)",
         AgentKind.OPENCODE,
