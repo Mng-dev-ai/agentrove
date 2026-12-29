@@ -68,3 +68,12 @@ describe('extractDomain', () => {
     expect(extractDomain('x'.repeat(40))).toBe(`${'x'.repeat(27)}…`);
   });
 });
+
+describe('formatBytes rounding boundary', () => {
+  it('promotes a rounded 1024.0 KB value while preserving lower-unit and byte displays', () => {
+    expect(formatBytes(1024 * 1024 - 1)).toBe('1.0 MB');
+    expect(formatBytes(524288)).toBe('512.0 KB');
+    expect(formatBytes(1024)).toBe('1.0 KB');
+    expect(formatBytes(1)).toBe('1 B');
+  });
+});
