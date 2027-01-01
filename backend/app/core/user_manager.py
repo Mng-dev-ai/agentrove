@@ -51,6 +51,7 @@ AGENT_ROUTES: dict[tuple[str, str], Literal["any", "host", "scoped"]] = {
     ("POST", "/chat/chats/{chat_id}/queue"): "any",
     ("DELETE", "/chat/chats/{chat_id}/stream"): "any",
     ("POST", "/chat/chats/{chat_id}/attachments"): "host",
+    ("POST", "/chat/chats/{chat_id}/attachments/video"): "host",
     ("POST", "/chat/chats/{chat_id}/attachments/sandbox"): "scoped",
     ("POST", "/chat/browser"): "any",
     ("GET", "/settings/"): "any",

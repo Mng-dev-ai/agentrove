@@ -21,6 +21,11 @@ VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".webm"})
 STALE_UPLOAD_SECONDS = 86400.0
 
 
+def video_extension(filename: str) -> str | None:
+    extension = os.path.splitext(filename)[1].lower()
+    return extension if extension in VIDEO_EXTENSIONS else None
+
+
 def require_free_space(needed: int) -> None:
     free = shutil.disk_usage(settings.STORAGE_PATH).free
     if free - needed < settings.MIN_FREE_DISK_SPACE:
@@ -51,8 +56,8 @@ class VideoUploadService:
             )
 
     def create(self, filename: str, size: int) -> str:
-        extension = os.path.splitext(filename)[1].lower()
-        if extension not in VIDEO_EXTENSIONS:
+        extension = video_extension(filename)
+        if extension is None:
             raise StorageException(f"Invalid video type: {filename}")
         self._require_allowed_size(size)
         require_free_space(2 * size)
@@ -65,7 +70,8 @@ class VideoUploadService:
         self, upload_id: str, offset: int, size: int, data: bytes | bytearray
     ) -> bool:
         # One uvicorn worker and no await: nothing runs between the checks and the
-        # write, so a late chunk can't touch a finished file.
+        # write, so a late chunk can't touch a finished file. An agent's video is
+        # written from a thread, but its id never leaves save_agent_video.
         final = self.upload_path(upload_id)
         part = self._part_path(upload_id)
         end = offset + len(data)

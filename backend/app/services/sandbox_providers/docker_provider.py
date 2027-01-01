@@ -92,6 +92,31 @@ if len(content) > cap:
     sys.exit(6)
 sys.stdout.buffer.write(content)
 """
+# Prints the size, then the content once a byte arrives on stdin; EOF there ends it
+# unread. argv: path. Exits as above.
+DOCKER_STREAM_OUTSIDE_SCRIPT = """\
+import errno, os, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+except OSError as e:
+    if e.errno in (errno.ENOENT, errno.ENOTDIR):
+        sys.exit(3)
+    if e.errno in (errno.EACCES, errno.EPERM):
+        sys.exit(4)
+    sys.exit(e.strerror)
+st = os.fstat(fd)
+if not stat.S_ISREG(st.st_mode):
+    sys.exit(5)
+out = sys.stdout.buffer
+out.write(b"%d\\n" % st.st_size)
+out.flush()
+if sys.stdin.buffer.read(1):
+    left = st.st_size
+    with open(fd, "rb") as f:
+        while left and (chunk := f.read(min(left, 1048576))):
+            out.write(chunk)
+            left -= len(chunk)
+"""
 DOCKER_OUTSIDE_FILE_EXIT_KINDS: dict[int, OutsideFileKind] = {
     3: "not_found",
     4: "denied",
@@ -759,6 +784,52 @@ class LocalDockerProvider(SandboxProvider):
         if kind := DOCKER_OUTSIDE_FILE_EXIT_KINDS.get(exit_code):
             raise OutsideFileError(kind)
         raise SandboxException(f"Cannot read {path}: {error}")
+
+    @asynccontextmanager
+    async def stream_outside_file(
+        self, sandbox_id: str, path: str
+    ) -> AsyncIterator[tuple[int, AsyncIterator[bytes]]]:
+        async with self._docker_operation("read file from Docker sandbox"):
+            await self._get_container(sandbox_id)
+            process = await self.spawn_process(
+                sandbox_id,
+                ["/usr/bin/python3", "-I", "-c", DOCKER_STREAM_OUTSIDE_SCRIPT, path],
+                cwd=None,
+                sandbox_env={},
+                runtime_env={},
+                user_id="",
+                limit=DOCKER_COPY_CHUNK_SIZE,
+                as_agent=False,
+            )
+            assert process.stdout is not None
+            try:
+                size = (await process.stdout.readline()).strip()
+                if not size.isdigit():
+                    _, stderr = await process.communicate()
+                    kind = DOCKER_OUTSIDE_FILE_EXIT_KINDS.get(process.returncode or 0)
+                    if kind:
+                        raise OutsideFileError(kind)
+                    error = stderr.decode("utf-8", errors="replace").strip()
+                    raise SandboxException(f"Cannot read {path}: {error}")
+                yield int(size), self._read_process(process, path)
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+
+    @staticmethod
+    async def _read_process(
+        process: asyncio.subprocess.Process, path: str
+    ) -> AsyncIterator[bytes]:
+        assert process.stdin is not None and process.stdout is not None
+        process.stdin.write(b"1")
+        process.stdin.close()
+        while chunk := await process.stdout.read(DOCKER_COPY_CHUNK_SIZE):
+            yield chunk
+        _, stderr = await process.communicate()
+        if process.returncode != 0:
+            error = stderr.decode("utf-8", errors="replace").strip()
+            raise SandboxException(f"Cannot read {path}: {error}")
 
     async def create_pty(
         self,

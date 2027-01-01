@@ -130,6 +130,24 @@ class MessageService(BaseDbService[Message]):
             await db.refresh(attachment)
             return attachment
 
+    async def create_attachment_if_in_progress(
+        self, message_id: UUID, attachment_data: MessageAttachmentDict
+    ) -> MessageAttachment | None:
+        async with self.write_session() as db:
+            stream_status = await db.scalar(
+                select(Message.stream_status).where(
+                    Message.id == message_id, Message.deleted_at.is_(None)
+                )
+            )
+            if stream_status != MessageStreamStatus.IN_PROGRESS:
+                return None
+            attachment = await self._add_attachment(db, message_id, attachment_data)
+            await db.flush()
+            # Refreshed before the commit, so a failure here leaves no row behind.
+            await db.refresh(attachment)
+            await db.commit()
+            return attachment
+
     @staticmethod
     async def _add_attachment(
         db: AsyncSession,
