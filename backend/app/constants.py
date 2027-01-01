@@ -4,6 +4,11 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+ATTACHABLE_FILES: Final[str] = (
+    "PNG, JPEG, GIF, WebP, PDF, XLSX and MP3 files "
+    f"up to {settings.MAX_UPLOAD_SIZE / 1024**2:g} MB"
+)
+
 REDIS_KEY_USER_STREAMS_LIVE: Final[str] = "user:{user_id}:streams:live"
 REDIS_KEY_USER_CHATS_LIVE: Final[str] = "user:{user_id}:chats:live"
 REDIS_KEY_USER_SETTINGS: Final[str] = "user_settings:{user_id}"

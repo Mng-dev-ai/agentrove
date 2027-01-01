@@ -209,6 +209,29 @@ describe('Chat with a live turn that has no tool output', () => {
     expect(rollups()).toHaveLength(0);
   });
 
+  it('shows an attachment that a running reply gets before any output', async () => {
+    page = [
+      user('u1'),
+      makeMessage('a1', {
+        attachments: [
+          {
+            id: 'att1',
+            message_id: 'a1',
+            file_url: '/api/v1/attachments/att1/preview',
+            file_type: 'pdf',
+            filename: 'report.pdf',
+            created_at: '2024-01-01T00:00:00Z',
+          },
+        ],
+      }),
+    ];
+    setActiveTurn('a1');
+    openChat();
+    await awaitAttached();
+
+    expect(await screen.findByText('report.pdf')).toBeTruthy();
+  });
+
   it('keeps open rows, the open sub-agent view and iframes when a refetch omits output', async () => {
     const events = (result?: string): AssistantStreamEvent[] => [
       step('t1', { input: { command: 't1' }, result }),

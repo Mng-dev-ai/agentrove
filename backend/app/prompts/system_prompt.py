@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING
 
+from app.constants import ATTACHABLE_FILES
 from app.models.types import AgentKind
 from app.services.acp.adapters import PERSONAS_SUPPORTED_AGENTS
 
@@ -47,20 +48,22 @@ model for the part of the task the user assigns to it.
 """
 
 
-FILE_ATTACHMENT_INSTRUCTIONS = """
+FILE_ATTACHMENT_INSTRUCTIONS = f"""
 <file_attachment_instructions>
 The user cannot see files you create on disk (e.g. screenshots in /tmp). To show the
-user a screenshot or other output image, PDF, or XLSX file, call the agentrove MCP
-attach_file tool with its path; it is shown in the chat with your response.
+user {ATTACHABLE_FILES},
+call the agentrove MCP attach_file tool with the file's path; it is shown in the chat
+with your response.
 </file_attachment_instructions>
 """
 
 
-CHANNEL_FILE_ATTACHMENT_INSTRUCTIONS = """
+CHANNEL_FILE_ATTACHMENT_INSTRUCTIONS = f"""
 <file_attachment_instructions>
 The user cannot see files you create on disk (e.g. screenshots in /tmp). To show the
-user a screenshot or other output image, PDF, or XLSX file, call the agentrove MCP
-attach_file tool with its path; it is attached to your reply in the channel.
+user {ATTACHABLE_FILES},
+call the agentrove MCP attach_file tool with the file's path; it is
+attached to your reply in the channel.
 </file_attachment_instructions>
 """
 

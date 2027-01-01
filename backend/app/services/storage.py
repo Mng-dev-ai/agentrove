@@ -63,11 +63,13 @@ class StorageService:
         ]
 
     @staticmethod
-    def require_document_extension(file: UploadFile) -> None:
-        expected = DOCUMENT_EXTENSIONS.get(file.content_type or "")
-        if expected and os.path.splitext(file.filename or "")[1].lower() != expected:
+    def require_document_extension(
+        filename: str | None, content_type: str | None
+    ) -> None:
+        expected = DOCUMENT_EXTENSIONS.get(content_type or "")
+        if expected and os.path.splitext(filename or "")[1].lower() != expected:
             raise StorageException(
-                f"Filename must end in {expected} for {file.content_type}"
+                f"Filename must end in {expected} for {content_type}"
             )
 
     async def save_attachments(

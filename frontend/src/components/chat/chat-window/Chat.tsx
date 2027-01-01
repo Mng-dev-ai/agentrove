@@ -241,7 +241,9 @@ export const Chat = memo(function Chat({ corner }: { corner?: ReactNode }) {
     pendingPermissionRequest && pendingPermissionRequest.tool_name !== 'ExitPlanMode';
   const lastBotHasContent =
     !!lastBotMessage &&
-    ((lastBotMessage.content_render?.events?.length ?? 0) > 0 || !!lastBotMessage.content_text);
+    ((lastBotMessage.content_render?.events?.length ?? 0) > 0 ||
+      !!lastBotMessage.content_text ||
+      lastBotMessage.attachments.length > 0);
   // A not-yet-populated bot row renders only its padding, pushing the thinking
   // indicator below it down a few pixels — hide it until content lands. Gate on the
   // turn being active, not streamingMessageIdSet: the row can land in the message

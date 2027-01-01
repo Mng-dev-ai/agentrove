@@ -239,6 +239,29 @@ describe('useMessageInitialization', () => {
     expect(result.current.messages).toEqual([live]);
   });
 
+  it('adds a fetched attachment to a local reply on the first pass of a running stream', () => {
+    const attached = makeMessage('a1', {
+      attachments: [
+        {
+          id: 'att1',
+          message_id: 'a1',
+          file_url: '/api/v1/attachments/att1/preview',
+          file_type: 'audio',
+          filename: 'voice.mp3',
+          created_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+    });
+
+    const { result } = renderInit({ fetchedMessages: [attached], isStreaming: true }, [
+      makeMessage('a1', { content_text: 'live content' }),
+    ]);
+
+    expect(result.current.messages).toMatchObject([
+      { id: 'a1', content_text: 'live content', attachments: [{ id: 'att1' }] },
+    ]);
+  });
+
   it('while streaming, settles an earlier turn the fetch reports finished', () => {
     const user1 = makeMessage('u1', { role: 'user', stream_status: 'completed' });
     const user2 = makeMessage('u2', { role: 'user', stream_status: 'completed' });
