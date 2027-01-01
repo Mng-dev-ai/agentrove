@@ -1,11 +1,17 @@
 import asyncio
 import base64
 import json
+import os
+import signal
 import sys
 import time
+from collections.abc import AsyncIterator, Callable, Coroutine
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,14 +22,16 @@ from fastapi import FastAPI
 from mcp.shared.memory import create_connected_server_and_client_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import ASGIApp, Message as ASGIMessage, Receive, Scope, Send
 
 import app.main as main_module
+from app.api.endpoints import chat as chat_endpoint
 from app.constants import ATTACHABLE_FILES
 from app.core.config import Settings, get_settings
 from app.core.security import authenticate_websocket_user, create_mcp_access_token
 from app.models.db_models.automation import Automation
 from app.models.db_models.channel import ChannelDelivery
-from app.models.db_models.chat import Chat, Message
+from app.models.db_models.chat import Chat, Message, MessageAttachment
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
@@ -38,10 +46,17 @@ from app.services.session_registry import session_registry
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.agent import AgentService
 from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.docker_provider import LocalDockerProvider
+from app.services.sandbox_providers.docker_provider import (
+    DOCKER_STREAM_OUTSIDE_SCRIPT,
+    LocalDockerProvider,
+)
 from app.services.session_registry import SessionRegistry
+from app.services import storage as storage_module
+from app.services import video_upload as video_upload_module
+from app.services.exceptions import StorageException
+from app.services.video_upload import VideoUploadService
 from agentrove_mcp.core import _SandboxClient, mcp
-from client import AgentroveClient, AgentroveError
+from client import VIDEO_EXTENSIONS, AgentroveClient, AgentroveError
 from tests.conftest import (
     FakeAgentHandle,
     FakeBrowserWorker,
@@ -61,6 +76,16 @@ from tests.helpers import (
 )
 
 pytestmark = pytest.mark.anyio
+
+STORAGE = Path(get_settings().STORAGE_PATH)
+MEBIBYTE = 1024 * 1024
+VIDEO = bytes(range(256)) * (6 * MEBIBYTE // 256)
+STALLED_READER = """\
+import sys, time
+print(5, flush=True)
+sys.stdin.read(1)
+time.sleep(20)
+"""
 
 
 async def test_mcp_server_reaches_the_agent_and_session_is_reused_across_turns(
@@ -1509,6 +1534,19 @@ async def attach_as_docker_agent(
     sandbox_file: SandboxFile,
 ) -> dict[str, Any]:
     monkeypatch.setattr(LocalDockerProvider, "read_file_bytes", sandbox_file.read)
+    return await attach_by_sandbox_path(
+        client, db_session, workspace, monkeypatch, chat_id, path
+    )
+
+
+async def attach_by_sandbox_path(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    chat_id: UUID,
+    path: str,
+) -> dict[str, Any]:
     route_sandbox_client_to_app(monkeypatch, client)
     authorization = await docker_chat_authorization(
         db_session, workspace, monkeypatch, str(chat_id)
@@ -1518,7 +1556,7 @@ async def attach_as_docker_agent(
 
 
 async def attach_as_host_agent(
-    app: FastAPI,
+    app: ASGIApp,
     db_session: AsyncSession,
     workspace: Workspace,
     monkeypatch: pytest.MonkeyPatch,
@@ -1698,6 +1736,530 @@ async def test_refused_attachment_tells_the_agent_what_is_supported(
     assert ATTACHABLE_FILES in error["text"]
     if status_code == 400:
         assert sandbox_file.reads == []
+
+
+@dataclass
+class RunningReply:
+    client: httpx.AsyncClient
+    headers: dict[str, str]
+    workspace: Workspace
+    turn: Message
+    messages_url: str
+    in_channel: bool
+
+    @property
+    def video_url(self) -> str:
+        return f"/api/v1/chat/chats/{self.turn.chat_id}/attachments/video"
+
+    async def videos(self) -> list[dict[str, Any]]:
+        response = await self.client.get(self.messages_url, headers=self.headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        replies = body if self.in_channel else body["items"]
+        return [video for reply in replies for video in reply["video_attachments"]]
+
+    def stored_files(self) -> list[Path]:
+        folder = STORAGE / "temp" / str(self.workspace.user_id)
+        return [path for path in folder.rglob("*") if path.is_file()]
+
+    async def assert_nothing_attached(self, db_session: AsyncSession) -> None:
+        assert (await db_session.scalars(select(MessageAttachment))).all() == []
+        assert self.stored_files() == []
+
+
+@pytest.fixture
+def disk(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    disk = Mock(free=2**50)
+    monkeypatch.setattr(video_upload_module.shutil, "disk_usage", lambda _path: disk)
+    return disk
+
+
+@pytest.fixture(params=["chat", "channel_member"])
+async def running_reply(
+    request: pytest.FixtureRequest,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    published: PublishedEvents,
+    disk: Mock,
+) -> RunningReply:
+    headers, workspace = auth_workspace
+    in_channel = request.param == "channel_member"
+    if in_channel:
+        channel = await client.post(
+            "/api/v1/channels",
+            json={
+                "name": "Review",
+                "workspace_id": str(workspace.id),
+                "members": [{"model_id": "sonnet"}],
+            },
+            headers=headers,
+        )
+        assert channel.status_code == 201, channel.text
+        [member] = channel.json()["members"]
+        chat_id = UUID(member["chat_id"])
+        messages_url = f"/api/v1/channels/{channel.json()['id']}/messages"
+    else:
+        chat_id = (await add_target_chat(db_session, workspace)).id
+        messages_url = f"/api/v1/chat/chats/{chat_id}/messages"
+    turn = await add_running_reply(db_session, chat_id)
+    published.raw.clear()
+    return RunningReply(client, headers, workspace, turn, messages_url, in_channel)
+
+
+class FakeDockerExec:
+    """Runs the provider's own in-container script on this machine."""
+
+    def __init__(self, script: str | None = None) -> None:
+        self.script = script
+        self.processes: list[asyncio.subprocess.Process] = []
+        self.content_requests: list[Mock] = []
+
+    async def spawn(
+        self,
+        _sandbox_id: str,
+        command: list[str],
+        *,
+        cwd: str | None,
+        sandbox_env: dict[str, str],
+        runtime_env: dict[str, str],
+        user_id: str,
+        limit: int,
+        as_agent: bool,
+    ) -> asyncio.subprocess.Process:
+        assert cwd is None and not as_agent
+        assert (sandbox_env, runtime_env, user_id) == ({}, {}, "")
+        assert command[:3] == ["/usr/bin/python3", "-I", "-c"]
+        script, *args = command[3:]
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-c",
+            self.script or script,
+            *args,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=limit,
+            start_new_session=True,
+        )
+        assert process.stdin is not None
+        write = Mock(wraps=process.stdin.write)
+        process.stdin.write = write
+        self.content_requests.append(write)
+        self.processes.append(process)
+        return process
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(LocalDockerProvider, "_get_container", AsyncMock())
+        monkeypatch.setattr(LocalDockerProvider, "spawn_process", self.spawn)
+
+
+class BodyRecorder:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.pieces: list[int] = []
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self.app(scope, partial(self.receive, receive), send)
+
+    async def receive(self, receive: Receive) -> ASGIMessage:
+        message = await receive()
+        self.pieces.append(len(message.get("body", b"")))
+        return message
+
+
+async def body_of(pieces: list[bytes]) -> AsyncIterator[bytes]:
+    for piece in pieces:
+        yield piece
+
+
+async def unreadable_body() -> AsyncIterator[bytes]:
+    raise AssertionError("the body was read")
+    yield b""
+
+
+async def body_interrupted_by(
+    change: Callable[[], Coroutine[Any, Any, None]],
+) -> AsyncIterator[bytes]:
+    yield VIDEO[: len(VIDEO) // 2]
+    await change()
+    yield VIDEO[len(VIDEO) // 2 :]
+
+
+def fail_after_output_backs_up(*_args: Any) -> bool:
+    # Runs in a thread, so the loop meanwhile fills the process's stdout buffer.
+    time.sleep(0.5)
+    raise StorageException("Not enough free disk space", status_code=507)
+
+
+async def start_next_turn(db_session: AsyncSession, turn: Message) -> None:
+    turn.stream_status = MessageStreamStatus.COMPLETED
+    await db_session.commit()
+    await add_running_reply(db_session, turn.chat_id)
+
+
+async def soft_delete(db_session: AsyncSession, turn: Message) -> None:
+    turn.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+
+async def test_docker_agent_video_joins_the_running_reply(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(VIDEO)
+    FakeDockerExec().install(monkeypatch)
+
+    attached = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        str(clip),
+    )
+
+    assert not attached.get("isError"), attached
+    attachment = attached["structuredContent"]
+    assert (attachment["filename"], attachment["file_type"]) == ("clip.mp4", "video")
+    assert attachment["message_id"] == str(running_reply.turn.id)
+    [video] = await running_reply.videos()
+    preview = await running_reply.client.get(
+        video["file_url"], headers=running_reply.headers
+    )
+    assert preview.content == VIDEO
+    [stored] = running_reply.stored_files()
+    assert stored.parent.name == "videos"
+    assert [json.loads(raw) for raw in published.raw] == (
+        []
+        if running_reply.in_channel
+        else [
+            {
+                "kind": "message_attachment_added",
+                "chat_id": str(running_reply.turn.chat_id),
+                "message_id": str(running_reply.turn.id),
+                "attachment": attachment,
+            }
+        ]
+    )
+
+
+async def test_host_agent_streams_a_video_from_disk(
+    app: FastAPI,
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "CLIP.MP4"
+    clip.write_bytes(VIDEO)
+    recorder = BodyRecorder(app)
+
+    attached = await attach_as_host_agent(
+        recorder,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        clip,
+    )
+
+    assert not attached["isError"], attached
+    [video] = await running_reply.videos()
+    preview = await running_reply.client.get(
+        video["file_url"], headers=running_reply.headers
+    )
+    assert preview.content == VIDEO
+    assert sum(recorder.pieces) == len(VIDEO)
+    assert max(recorder.pieces) <= MEBIBYTE
+
+
+@pytest.mark.parametrize("provider", ["host", "docker"])
+async def test_oversize_video_is_refused_before_its_content_is_read(
+    app: FastAPI,
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: str,
+) -> None:
+    monkeypatch.setattr(get_settings(), "MAX_VIDEO_SIZE", 4)
+    clip = tmp_path / "clip.webm"
+    clip.write_bytes(b"12345")
+    docker = FakeDockerExec()
+    docker.install(monkeypatch)
+    recorder = BodyRecorder(app)
+
+    if provider == "docker":
+        refused = await attach_by_sandbox_path(
+            running_reply.client,
+            db_session,
+            running_reply.workspace,
+            monkeypatch,
+            running_reply.turn.chat_id,
+            str(clip),
+        )
+        [content_request] = docker.content_requests
+        content_request.assert_not_called()
+    else:
+        refused = await attach_as_host_agent(
+            recorder,
+            db_session,
+            running_reply.workspace,
+            monkeypatch,
+            running_reply.turn.chat_id,
+            clip,
+        )
+        assert sum(recorder.pieces) == 0
+
+    assert refused["isError"], refused
+    [error] = refused["content"]
+    assert "-> 413" in error["text"]
+    assert ATTACHABLE_FILES in error["text"]
+    await running_reply.assert_nothing_attached(db_session)
+
+
+async def test_unsupported_video_type_is_refused_before_any_docker_exec(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docker = FakeDockerExec()
+    docker.install(monkeypatch)
+    read_exec = AsyncMock(return_value=(0, b"RIFF", ""))
+    monkeypatch.setattr(LocalDockerProvider, "_run_read_exec", read_exec)
+
+    refused = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        "clip.avi",
+    )
+
+    assert refused["isError"], refused
+    [error] = refused["content"]
+    assert "-> 400" in error["text"]
+    assert ATTACHABLE_FILES in error["text"]
+    assert docker.processes == []
+    read_exec.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("name", "script", "status_code", "message"),
+    [
+        ("missing.mp4", None, 404, "File not found"),
+        ("pipe.mp4", None, 422, "Not a regular file"),
+        ("clip.mp4", "raise SystemExit(4)", 403, "Permission denied"),
+        ("clip.mp4", "raise SystemExit(127)", 409, "Recreate the workspace"),
+    ],
+    ids=["missing", "fifo", "denied", "no-python"],
+)
+async def test_unreadable_sandbox_video_is_refused(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+    script: str | None,
+    status_code: int,
+    message: str,
+) -> None:
+    monkeypatch.setattr(chat_endpoint, "SANDBOX_VIDEO_TIMEOUT_SECONDS", 10.0)
+    os.mkfifo(tmp_path / "pipe.mp4")
+    FakeDockerExec(script).install(monkeypatch)
+
+    refused = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        str(tmp_path / name),
+    )
+
+    assert refused["isError"], refused
+    [error] = refused["content"]
+    assert f"-> {status_code}" in error["text"]
+    assert message in error["text"]
+    await running_reply.assert_nothing_attached(db_session)
+
+
+@pytest.mark.parametrize("change", [start_next_turn, soft_delete])
+async def test_video_is_dropped_when_its_reply_ends_during_the_transfer(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    change: Callable[[AsyncSession, Message], Coroutine[Any, Any, None]],
+) -> None:
+    response = await running_reply.client.post(
+        running_reply.video_url,
+        params={"filename": "clip.mp4", "size": len(VIDEO)},
+        content=body_interrupted_by(partial(change, db_session, running_reply.turn)),
+        headers=running_reply.headers,
+    )
+
+    assert response.status_code == 409, response.text
+    await running_reply.assert_nothing_attached(db_session)
+
+
+@pytest.mark.parametrize(
+    ("filename", "size", "free", "status_code"),
+    [
+        ("clip.mp4", 5, 2**50, 409),
+        ("clip.avi", 5, 2**50, 400),
+        ("clip.mp4", 0, 2**50, 400),
+        ("clip.mp4", 2**40, 2**50, 413),
+        ("clip.mp4", 5, 0, 507),
+    ],
+    ids=["no-turn", "type", "empty", "too-large", "disk-full"],
+)
+async def test_host_video_route_refuses_before_reading_the_body(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    disk: Mock,
+    filename: str,
+    size: int,
+    free: int,
+    status_code: int,
+) -> None:
+    disk.free = free
+    if status_code == 409:
+        running_reply.turn.stream_status = MessageStreamStatus.COMPLETED
+        await db_session.commit()
+
+    response = await running_reply.client.post(
+        running_reply.video_url,
+        params={"filename": filename, "size": size},
+        content=unreadable_body(),
+        headers=running_reply.headers,
+    )
+
+    assert response.status_code == status_code, response.text
+    if status_code in (400, 413):
+        assert ATTACHABLE_FILES in response.json()["detail"]
+    await running_reply.assert_nothing_attached(db_session)
+
+
+@pytest.mark.parametrize(
+    "pieces", [[b"1234"], [b"12345", b"6"]], ids=["shorter", "longer"]
+)
+async def test_host_video_route_needs_exactly_the_declared_size(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    pieces: list[bytes],
+) -> None:
+    monkeypatch.setattr(storage_module, "VIDEO_CHUNK_SIZE", 5)
+    response = await running_reply.client.post(
+        running_reply.video_url,
+        params={"filename": "clip.mp4", "size": 5},
+        content=body_of(pieces),
+        headers=running_reply.headers,
+    )
+
+    assert response.status_code == 400, response.text
+    await running_reply.assert_nothing_attached(db_session)
+
+
+async def test_stalled_sandbox_video_times_out_and_its_process_ends(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chat_endpoint, "SANDBOX_VIDEO_TIMEOUT_SECONDS", 1.0)
+    docker = FakeDockerExec(STALLED_READER)
+    docker.install(monkeypatch)
+
+    refused = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        "clip.mp4",
+    )
+
+    assert refused["isError"], refused
+    assert "-> 504" in refused["content"][0]["text"]
+    [process] = docker.processes
+    assert process.returncode is not None
+    await running_reply.assert_nothing_attached(db_session)
+
+
+async def test_sandbox_reader_ends_itself_at_the_deadline(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"12345")
+    process = await FakeDockerExec().spawn(
+        "sandbox",
+        ["/usr/bin/python3", "-I", "-c", DOCKER_STREAM_OUTSIDE_SCRIPT, str(clip), "1"],
+        cwd=None,
+        sandbox_env={},
+        runtime_env={},
+        user_id="",
+        limit=MEBIBYTE,
+        as_agent=False,
+    )
+    try:
+        async with asyncio.timeout(10):
+            assert await process.wait() == -signal.SIGALRM
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.communicate()
+
+
+async def test_disk_filling_up_mid_transfer_ends_the_sandbox_process(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(VIDEO)
+    monkeypatch.setattr(chat_endpoint, "SANDBOX_VIDEO_TIMEOUT_SECONDS", 5.0)
+    monkeypatch.setattr(storage_module, "VIDEO_CHUNK_SIZE", 1)
+    monkeypatch.setattr(VideoUploadService, "write_chunk", fail_after_output_backs_up)
+    docker = FakeDockerExec()
+    docker.install(monkeypatch)
+
+    refused = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        str(clip),
+    )
+
+    assert refused["isError"], refused
+    assert "-> 507" in refused["content"][0]["text"]
+    [process] = docker.processes
+    assert process.returncode is not None
+    await running_reply.assert_nothing_attached(db_session)
+
+
+@pytest.mark.parametrize(("path", "seconds"), [("a/CLIP.mp4", 150), ("voice.mp3", 60)])
+async def test_docker_client_waits_longer_for_a_video(path: str, seconds: int) -> None:
+    agent = _SandboxClient("http://testserver/api/v1", "token")
+    handler = Mock(return_value=httpx.Response(201, json={}))
+    agent._http = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url=agent._base_url
+    )
+
+    await agent.attach_file("chat", path)
+
+    [[request]] = [call.args for call in handler.call_args_list]
+    assert request.extensions["timeout"]["read"] == seconds
+
+
+async def test_client_and_backend_agree_on_video_extensions() -> None:
+    assert VIDEO_EXTENSIONS == video_upload_module.VIDEO_EXTENSIONS
 
 
 async def test_agents_are_told_the_attachable_files_the_backend_names() -> None:

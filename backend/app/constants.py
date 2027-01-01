@@ -6,7 +6,9 @@ settings = get_settings()
 
 ATTACHABLE_FILES: Final[str] = (
     "PNG, JPEG, GIF, WebP, PDF, XLSX and MP3 files "
-    f"up to {settings.MAX_UPLOAD_SIZE / 1024**2:g} MB"
+    f"up to {settings.MAX_UPLOAD_SIZE / 1024**2:g} MB, and "
+    "MP4, M4V, MOV and WebM videos "
+    f"up to {settings.MAX_VIDEO_SIZE / 1024**2:g} MB"
 )
 
 REDIS_KEY_USER_STREAMS_LIVE: Final[str] = "user:{user_id}:streams:live"

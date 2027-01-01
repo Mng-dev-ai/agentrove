@@ -4,11 +4,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 from mcp.server.fastmcp import FastMCP
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.types import Receive, Scope, Send
 
-from client import DEFAULT_API_URL, AgentroveClient, AgentroveError
+from client import DEFAULT_API_URL, AgentroveClient, AgentroveError, is_video
 
 mcp = FastMCP("agentrove")
 
@@ -38,11 +39,14 @@ def _session() -> tuple[AgentroveClient, str | None]:
 class _SandboxClient(AgentroveClient):
     async def attach_file(self, chat_id: str, path: str) -> dict[str, Any]:
         # HTTP callers are Docker sandbox agents: the file lives in their sandbox,
-        # not on the backend's filesystem.
+        # not on the backend's filesystem. A video is copied out of it before the
+        # backend answers.
+        timeout = httpx.Timeout(60.0, read=150.0 if is_video(path) else 60.0)
         return await self._request_object(
             "POST",
             f"/chat/chats/{chat_id}/attachments/sandbox",
             json={"path": path},
+            timeout=timeout,
             expected=(201,),
         )
 

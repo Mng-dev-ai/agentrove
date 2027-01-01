@@ -37,7 +37,7 @@ from app.models.schemas.channel import ChannelCreate, ChannelMemberCreate
 from app.models.schemas.chat import ChatRequest
 from app.models.schemas.queue import QueuedMessageEdit
 from app.models.schemas.sandbox import GitCheckoutResponse
-from app.models.types import AgentKind
+from app.models.types import AgentKind, MessageAttachmentDict
 from app.services.agent import AgentService
 from app.services.channels import service as channel_module
 from app.services.channels import engine as channel_engine_module
@@ -193,6 +193,15 @@ async def attach_file(message_id: UUID, filename: str) -> None:
         await db.commit()
 
 
+def stored_attachment(filename: str, file_type: str) -> MessageAttachmentDict:
+    return MessageAttachmentDict(
+        file_url="/api/v1/attachments/pending/preview",
+        file_path=f"attachments/{filename}",
+        file_type=file_type,
+        filename=filename,
+    )
+
+
 async def hand_off(source: Message) -> None:
     async with channel_service.session_factory() as db:
         chat = await db.get_one(Chat, source.chat_id)
@@ -220,6 +229,7 @@ class ScriptedTurns:
         self.emitted = asyncio.Event()
         self.provider_tasks: dict[str, asyncio.Task[str]] = {}
         self.device_ids: list[frozenset[UUID]] = []
+        self.attachments: list[list[tuple[str | None, str]]] = []
 
     async def initiate_chat_completion(
         self,
@@ -231,6 +241,9 @@ class ScriptedTurns:
     ) -> None:
         self.requests.append(request)
         self.device_ids.append(device_ids)
+        self.attachments.append(
+            [(a["filename"], a["file_type"]) for a in member_turn.attachments or []]
+        )
         async with channel_service.session_factory() as db:
             source = await create_source_message(
                 db, request.chat_id, duration_ms=self.duration_ms
@@ -884,6 +897,56 @@ async def test_member_attachments_are_promoted_onto_its_reply(
         channel_state.paused = True
 
 
+async def test_next_member_gets_the_users_video_but_not_another_members(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_data: dict[str, Any],
+    channel_runtime: ScriptedTurns,
+    db_session: AsyncSession,
+) -> None:
+    channel_data["members"] = [
+        {"model_id": TEST_MODEL_ID, "display_name": name} for name in ("alpha", "beta")
+    ]
+    created = await client.post("/api/v1/channels", json=channel_data, headers=owner[0])
+    assert created.status_code == 201, created.text
+    state = channel_engine.states[UUID(created.json()["id"])]
+    state.paused = True
+    alpha, beta = state.channel.members
+    await channel_engine.messages.new_message(
+        state,
+        "@beta watch my clip",
+        attachments=[stored_attachment("users.mp4", "video")],
+        device_ids=frozenset(),
+    )
+    reply = await channel_engine.messages.new_message(
+        state,
+        "@beta see mine",
+        alpha.id,
+        attachments=[
+            stored_attachment("members.mp4", "video"),
+            stored_attachment("members.png", "image"),
+        ],
+        device_ids=frozenset(),
+    )
+    await db_session.execute(
+        update(ChannelMessage)
+        .where(ChannelMessage.id == reply.id)
+        .values(status="completed")
+    )
+    await db_session.commit()
+
+    await channel_runtime.wake(state)
+
+    [delivered] = [
+        attachments
+        for request, attachments in zip(
+            channel_runtime.requests, channel_runtime.attachments, strict=True
+        )
+        if request.chat_id == beta.chat_id
+    ]
+    assert sorted(delivered) == [("members.png", "image"), ("users.mp4", "video")]
+
+
 async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
     client: AsyncClient,
     owner: tuple[dict[str, str], User, Workspace],
@@ -1186,6 +1249,7 @@ async def test_member_chat_attachment_routes_allow_only_the_owner(
         (f"{url}/sandbox", other_owner[0], {"json": {"path": "chart.png"}}, 404),
         (f"{url}/sandbox", scoped, {"json": {"path": "chart.png"}}, 404),
         (url, scoped, {"files": upload}, 403),
+        (f"{url}/video?filename=clip.mp4&size=1", scoped, {"content": b"0"}, 403),
     ]:
         response = await client.post(path, headers=request_headers, **kwargs)
         assert response.status_code == expected_status, (path, response.text)

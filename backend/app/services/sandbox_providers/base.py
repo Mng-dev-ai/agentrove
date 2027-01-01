@@ -3,6 +3,8 @@ import base64
 import logging
 import posixpath
 import shlex
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any
 
@@ -178,6 +180,14 @@ class SandboxProvider:
     ) -> bytes:
         # Any absolute path; raises OutsideFileError unless it is a regular
         # file of at most max_bytes.
+        raise NotImplementedError
+
+    def stream_outside_file(
+        self, sandbox_id: str, path: str, timeout: float
+    ) -> AbstractAsyncContextManager[tuple[int, AsyncIterator[bytes]]]:
+        # (size, pieces) of any absolute path; raises OutsideFileError unless it is
+        # a regular file. Content is read only once pieces is iterated. The reader in
+        # the sandbox ends itself after timeout; the caller bounds its own wait.
         raise NotImplementedError
 
     async def list_files(

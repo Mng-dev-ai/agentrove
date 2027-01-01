@@ -1,5 +1,6 @@
 import asyncio
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,7 +12,11 @@ from app.models.types import AgentKind, MessageAttachmentDict
 from app.services.acp.adapters import NATIVE_FILE_TYPES
 from app.services.exceptions import SandboxException, StorageException
 from app.services.sandbox import SandboxService
-from app.services.video_upload import VideoUploadService, require_free_space
+from app.services.video_upload import (
+    VIDEO_CHUNK_SIZE,
+    VideoUploadService,
+    require_free_space,
+)
 from app.utils.attachment_paths import (
     SANDBOX_ATTACHMENTS_DIR,
     sandbox_attachment_path,
@@ -92,6 +97,46 @@ class StorageService:
                 for upload in uploads
             ],
         ]
+
+    async def save_agent_video(
+        self, filename: str, size: int, pieces: AsyncIterator[bytes], user_id: str
+    ) -> MessageAttachmentDict:
+        uploads = VideoUploadService(user_id)
+        upload_id = uploads.create(filename, size)
+        try:
+            written = 0
+            buffer = bytearray()
+            async for piece in pieces:
+                buffer += piece
+                if written + len(buffer) > size:
+                    raise StorageException(
+                        f"{filename} is longer than its declared {size} bytes"
+                    )
+                if len(buffer) >= VIDEO_CHUNK_SIZE:
+                    await asyncio.to_thread(
+                        uploads.write_chunk, upload_id, written, size, buffer
+                    )
+                    written += len(buffer)
+                    buffer = bytearray()
+            if written + len(buffer) != size:
+                raise StorageException(
+                    f"{filename} ended after {written + len(buffer)} "
+                    f"of its declared {size} bytes"
+                )
+            if buffer:
+                await asyncio.to_thread(
+                    uploads.write_chunk, upload_id, written, size, buffer
+                )
+            [saved] = await self.save_attachments(
+                [],
+                [AttachedUpload(upload_id=upload_id, filename=filename)],
+                None,
+                None,
+                user_id,
+            )
+            return saved
+        finally:
+            uploads.delete(upload_id)
 
     async def _attach_upload(
         self, upload: AttachedUpload, sandbox_id: str | None, user_id: str

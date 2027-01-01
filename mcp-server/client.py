@@ -1,12 +1,21 @@
+import asyncio
 import mimetypes
-from collections.abc import Callable
+import os
+import stat
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import httpx
 
 DEFAULT_API_URL = "http://localhost:8080/api/v1"
+VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".webm"})
+VIDEO_READ_SIZE = 1024 * 1024
+
+
+def is_video(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS
 
 
 class AgentroveError(Exception):
@@ -308,6 +317,8 @@ class AgentroveClient:
 
     async def attach_file(self, chat_id: str, path: str) -> dict[str, Any]:
         file_path = Path(path)
+        if is_video(file_path.name):
+            return await self._attach_video(chat_id, file_path)
         content_type = (
             mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         )
@@ -323,6 +334,39 @@ class AgentroveClient:
             raise AgentroveError(f"Cannot read attachment {path!r}: {exc}") from exc
         body: dict[str, Any] = resp.json()
         return body
+
+    async def _attach_video(self, chat_id: str, path: Path) -> dict[str, Any]:
+        try:
+            # Opening a FIFO without O_NONBLOCK waits for a writer.
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            with open(fd, "rb", buffering=0) as file:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise AgentroveError(
+                        f"Cannot read attachment {str(path)!r}: not a regular file"
+                    )
+                resp = await self.request(
+                    "POST",
+                    f"/chat/chats/{chat_id}/attachments/video",
+                    params={"filename": path.name, "size": info.st_size},
+                    content=self._read_pieces(file, info.st_size),
+                    expected=(201,),
+                )
+        except OSError as exc:
+            raise AgentroveError(
+                f"Cannot read attachment {str(path)!r}: {exc}"
+            ) from exc
+        body: dict[str, Any] = resp.json()
+        return body
+
+    @staticmethod
+    async def _read_pieces(file: BinaryIO, size: int) -> AsyncIterator[bytes]:
+        left = size
+        while left and (
+            piece := await asyncio.to_thread(file.read, min(left, VIDEO_READ_SIZE))
+        ):
+            yield piece
+            left -= len(piece)
 
     async def browser(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
         body = await self._request_object(

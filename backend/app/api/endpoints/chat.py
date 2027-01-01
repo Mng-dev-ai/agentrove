@@ -5,6 +5,7 @@ import json
 import logging
 import mimetypes
 import posixpath
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -43,7 +44,7 @@ from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.db_models.chat import Chat, MessageAttachment
 from app.models.db_models.user import User
-from app.models.types import PermissionMode, RateLimits
+from app.models.types import MessageAttachmentDict, PermissionMode, RateLimits
 from app.models.schemas.ai_model import IncomingModelId
 from app.models.schemas.chat import (
     ActiveStreamStatus,
@@ -100,6 +101,7 @@ from app.services.storage import StorageService
 from app.services.streaming.rate_limits import load_rate_limits
 from app.services.streaming.runtime import ChatStreamRuntime
 from app.services.turn_settings import resolve_turn_settings
+from app.services.video_upload import video_extension
 from app.utils.cache import CacheError, cache_connection
 from app.utils.parsing import parse_stream_cursors
 
@@ -117,6 +119,9 @@ INACTIVE_TASK_RESPONSE: dict[str, Any] = {
 
 # Bounds the HTTP hold for pathological unwinds.
 CANCEL_UNWIND_TIMEOUT_SECONDS = 10.0
+
+SANDBOX_VIDEO_TIMEOUT_SECONDS = 120.0
+NO_TURN_IN_PROGRESS = "No assistant turn is in progress for this chat"
 
 OUTSIDE_FILE_MAX_PATH_LENGTH = 4096
 OUTSIDE_FILE_ERRORS: dict[OutsideFileKind, tuple[int, str]] = {
@@ -698,16 +703,32 @@ def _require_attachable(filename: str | None, content_type: str | None) -> None:
         ) from e
 
 
+async def _current_message_id(chat: Chat, chat_service: ChatService) -> UUID:
+    message = await chat_service.message_service.get_in_progress_assistant_message(
+        chat.id
+    )
+    if message is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=NO_TURN_IN_PROGRESS
+        )
+    message_id: UUID = message.id
+    return message_id
+
+
+async def _show_attachment(
+    chat: Chat, message_id: UUID, attachment: MessageAttachment, user: User
+) -> None:
+    if chat.channel_id is None:
+        await ChatEventPublisher.publish_message_attachment_added(
+            user.id, chat.id, attachment
+        )
+    await channel_engine.attachment_saved(chat, message_id)
+
+
 async def _attach_to_current_message(
     chat: Chat, file: UploadFile, user: User, chat_service: ChatService
 ) -> MessageAttachment:
-    message_service = chat_service.message_service
-    message = await message_service.get_in_progress_assistant_message(chat.id)
-    if message is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="No assistant turn is in progress for this chat",
-        )
+    message_id = await _current_message_id(chat, chat_service)
     if (file.size or 0) > settings.MAX_UPLOAD_SIZE:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -716,12 +737,54 @@ async def _attach_to_current_message(
     attachment_data = await StorageService(
         ChatService.sandbox_for_workspace(chat.workspace)
     ).save_file(file, agent_kind=None, user_id=str(user.id))
-    attachment = await message_service.create_attachment(message.id, attachment_data)
-    if chat.channel_id is None:
-        await ChatEventPublisher.publish_message_attachment_added(
-            user.id, chat.id, attachment
+    attachment = await chat_service.message_service.create_attachment(
+        message_id, attachment_data
+    )
+    await _show_attachment(chat, message_id, attachment, user)
+    return attachment
+
+
+async def _save_video(
+    chat: Chat, filename: str, size: int, pieces: AsyncIterator[bytes], user: User
+) -> MessageAttachmentDict:
+    if size < 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{filename} is empty. Supported: {ATTACHABLE_FILES}",
         )
-    await channel_engine.attachment_saved(chat, message.id)
+    if size > settings.MAX_VIDEO_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"{filename} is too large. Supported: {ATTACHABLE_FILES}",
+        )
+    return await StorageService(
+        ChatService.sandbox_for_workspace(chat.workspace)
+    ).save_agent_video(filename, size, pieces, str(user.id))
+
+
+async def _attach_saved_video(
+    chat: Chat,
+    message_id: UUID,
+    saved: MessageAttachmentDict,
+    user: User,
+    chat_service: ChatService,
+) -> MessageAttachment:
+    try:
+        attachment = (
+            await chat_service.message_service.create_attachment_if_in_progress(
+                message_id, saved
+            )
+        )
+        if attachment is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=NO_TURN_IN_PROGRESS
+            )
+    except Exception:
+        StorageService(ChatService.sandbox_for_workspace(chat.workspace)).delete_file(
+            saved["file_path"]
+        )
+        raise
+    await _show_attachment(chat, message_id, attachment, user)
     return attachment
 
 
@@ -742,6 +805,34 @@ async def attach_file_to_current_message(
 
 
 @router.post(
+    "/chats/{chat_id}/attachments/video",
+    response_model=MessageAttachmentSchema,
+    status_code=status.HTTP_201_CREATED,
+)
+async def attach_video_to_current_message(
+    chat_id: UUID,
+    request: Request,
+    filename: str = Query(min_length=1, max_length=255),
+    size: int = Query(...),
+    chat: Chat = Depends(ensure_member_chat_access),
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(get_chat_service),
+    db: AsyncSession = Depends(get_db),
+) -> MessageAttachment:
+    message_id = await _current_message_id(chat, chat_service)
+    if video_extension(filename) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot attach {filename}. Supported: {ATTACHABLE_FILES}",
+        )
+    await db.close()
+    saved = await _save_video(chat, filename, size, request.stream(), current_user)
+    return await _attach_saved_video(
+        chat, message_id, saved, current_user, chat_service
+    )
+
+
+@router.post(
     "/chats/{chat_id}/attachments/sandbox",
     response_model=MessageAttachmentSchema,
     status_code=status.HTTP_201_CREATED,
@@ -752,6 +843,7 @@ async def attach_sandbox_file_to_current_message(
     chat: Chat = Depends(ensure_member_chat_access),
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
+    db: AsyncSession = Depends(get_db),
 ) -> MessageAttachment:
     # A host sandbox is the API's own filesystem, so only Docker chats read by path.
     if chat.sandbox_provider != SandboxProviderType.DOCKER or not chat.sandbox_id:
@@ -763,8 +855,31 @@ async def attach_sandbox_file_to_current_message(
     path = posixpath.join(
         provider.resolve_workspace_path(chat.worktree_cwd), request.path
     )
-    content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
     filename = posixpath.basename(path)
+    if video_extension(filename) is not None:
+        message_id = await _current_message_id(chat, chat_service)
+        await db.close()
+        try:
+            async with (
+                asyncio.timeout(SANDBOX_VIDEO_TIMEOUT_SECONDS),
+                provider.stream_outside_file(
+                    chat.sandbox_id, path, SANDBOX_VIDEO_TIMEOUT_SECONDS
+                ) as (size, pieces),
+            ):
+                saved = await _save_video(chat, filename, size, pieces, current_user)
+        except OutsideFileError as e:
+            status_code, detail = OUTSIDE_FILE_ERRORS[e.kind]
+            raise HTTPException(status_code=status_code, detail=detail) from e
+        except TimeoutError as e:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail=f"Reading {filename} from the sandbox took longer than "
+                f"{SANDBOX_VIDEO_TIMEOUT_SECONDS:g} seconds",
+            ) from e
+        return await _attach_saved_video(
+            chat, message_id, saved, current_user, chat_service
+        )
+    content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
     _require_attachable(filename, content_type)
     content = await provider.read_file_bytes(
         chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE + 1
