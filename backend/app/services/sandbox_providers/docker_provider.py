@@ -815,7 +815,8 @@ class LocalDockerProvider(SandboxProvider):
             finally:
                 if process.returncode is None:
                     process.kill()
-                    await process.wait()
+                    # wait() never returns while unread output keeps stdout paused.
+                    await process.communicate()
 
     @staticmethod
     async def _read_process(

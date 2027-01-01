@@ -49,6 +49,8 @@ from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.session_registry import SessionRegistry
 from app.services import storage as storage_module
 from app.services import video_upload as video_upload_module
+from app.services.exceptions import StorageException
+from app.services.video_upload import VideoUploadService
 from agentrove_mcp.core import _SandboxClient, mcp
 from client import VIDEO_EXTENSIONS, AgentroveClient, AgentroveError
 from tests.conftest import (
@@ -1881,6 +1883,12 @@ async def body_interrupted_by(
     yield VIDEO[len(VIDEO) // 2 :]
 
 
+def fail_after_output_backs_up(*_args: Any) -> bool:
+    # Runs in a thread, so the loop meanwhile fills the process's stdout buffer.
+    time.sleep(0.5)
+    raise StorageException("Not enough free disk space", status_code=507)
+
+
 async def start_next_turn(db_session: AsyncSession, turn: Message) -> None:
     turn.stream_status = MessageStreamStatus.COMPLETED
     await db_session.commit()
@@ -2175,6 +2183,36 @@ async def test_stalled_sandbox_video_times_out_and_its_process_ends(
 
     assert refused["isError"], refused
     assert "-> 504" in refused["content"][0]["text"]
+    [process] = docker.processes
+    assert process.returncode is not None
+    await running_reply.assert_nothing_attached(db_session)
+
+
+async def test_disk_filling_up_mid_transfer_ends_the_sandbox_process(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(VIDEO)
+    monkeypatch.setattr(chat_endpoint, "SANDBOX_VIDEO_TIMEOUT_SECONDS", 5.0)
+    monkeypatch.setattr(storage_module, "VIDEO_CHUNK_SIZE", 1)
+    monkeypatch.setattr(VideoUploadService, "write_chunk", fail_after_output_backs_up)
+    docker = FakeDockerExec()
+    docker.install(monkeypatch)
+
+    refused = await attach_by_sandbox_path(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        str(clip),
+    )
+
+    assert refused["isError"], refused
+    assert "-> 507" in refused["content"][0]["text"]
     [process] = docker.processes
     assert process.returncode is not None
     await running_reply.assert_nothing_attached(db_session)
