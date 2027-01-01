@@ -985,7 +985,7 @@ class ChatService(BaseDbService[Chat]):
         if existing is not None:
             return self._require_attached_to(existing, message_id), False
 
-        StorageService.require_document_extension(file)
+        StorageService.require_document_extension(file.filename, file.content_type)
         storage = StorageService(self.sandbox_for_workspace(chat.workspace))
         saved = await storage.save_file(file, agent_kind=None, user_id=str(user.id))
         try:

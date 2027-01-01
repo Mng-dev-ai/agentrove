@@ -683,14 +683,14 @@ async def cancel_stream(
     )
 
 
-def _require_attachable(file: UploadFile) -> None:
-    if StorageService.storage_target(file.content_type) is None:
+def _require_attachable(filename: str | None, content_type: str | None) -> None:
+    if StorageService.storage_target(content_type) is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot attach {file.filename}. Supported: {ATTACHABLE_FILES}",
+            detail=f"Cannot attach {filename}. Supported: {ATTACHABLE_FILES}",
         )
     try:
-        StorageService.require_document_extension(file)
+        StorageService.require_document_extension(filename, content_type)
     except StorageException as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -708,7 +708,6 @@ async def _attach_to_current_message(
             status_code=status.HTTP_409_CONFLICT,
             detail="No assistant turn is in progress for this chat",
         )
-    _require_attachable(file)
     if (file.size or 0) > settings.MAX_UPLOAD_SIZE:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -738,6 +737,7 @@ async def attach_file_to_current_message(
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> MessageAttachment:
+    _require_attachable(file.filename, file.content_type)
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 
@@ -764,19 +764,17 @@ async def attach_sandbox_file_to_current_message(
         provider.resolve_workspace_path(chat.worktree_cwd), request.path
     )
     content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    filename = posixpath.basename(path)
+    _require_attachable(filename, content_type)
+    content = await provider.read_file_bytes(
+        chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE + 1
+    )
     file = UploadFile(
-        io.BytesIO(),
-        size=0,
-        filename=posixpath.basename(path),
+        io.BytesIO(content),
+        size=len(content),
+        filename=filename,
         headers=Headers({"content-type": content_type}),
     )
-    _require_attachable(file)
-    await file.write(
-        await provider.read_file_bytes(
-            chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE + 1
-        )
-    )
-    await file.seek(0)
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 
