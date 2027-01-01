@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 from starlette.datastructures import Headers
 
-from app.constants import REDIS_KEY_CHAT_CONTEXT_USAGE
+from app.constants import ATTACHABLE_FILES, REDIS_KEY_CHAT_CONTEXT_USAGE
 from app.core.config import get_settings
 from app.core.deps import (
     ensure_chat_access,
@@ -80,6 +80,7 @@ from app.models.schemas.pagination import (
 from app.services.channels.service import channel_service
 from app.services.channels.engine import channel_engine
 from app.services.chat import ChatService
+from app.services.chat_events import ChatEventPublisher
 from app.services.chat_feeds import ChatFeedService
 from app.services.chat_search import ChatSearchService
 from app.services.sandbox_providers import SandboxProviderType
@@ -91,6 +92,7 @@ from app.services.exceptions import (
     OutsideFileError,
     OutsideFileKind,
     SandboxException,
+    StorageException,
 )
 from app.services.queue import QueueService
 from app.services.session_registry import session_registry
@@ -681,6 +683,21 @@ async def cancel_stream(
     )
 
 
+def _require_attachable(file: UploadFile) -> None:
+    if StorageService.storage_target(file.content_type) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot attach {file.filename}. Supported: {ATTACHABLE_FILES}",
+        )
+    try:
+        StorageService.require_document_extension(file)
+    except StorageException as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{e.message}. Supported: {ATTACHABLE_FILES}",
+        ) from e
+
+
 async def _attach_to_current_message(
     chat: Chat, file: UploadFile, user: User, chat_service: ChatService
 ) -> MessageAttachment:
@@ -691,10 +708,20 @@ async def _attach_to_current_message(
             status_code=status.HTTP_409_CONFLICT,
             detail="No assistant turn is in progress for this chat",
         )
+    _require_attachable(file)
+    if (file.size or 0) > settings.MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"{file.filename} is too large. Supported: {ATTACHABLE_FILES}",
+        )
     attachment_data = await StorageService(
         ChatService.sandbox_for_workspace(chat.workspace)
     ).save_file(file, agent_kind=None, user_id=str(user.id))
     attachment = await message_service.create_attachment(message.id, attachment_data)
+    if chat.channel_id is None:
+        await ChatEventPublisher.publish_message_attachment_added(
+            user.id, chat.id, attachment
+        )
     await channel_engine.attachment_saved(chat, message.id)
     return attachment
 
@@ -736,15 +763,20 @@ async def attach_sandbox_file_to_current_message(
     path = posixpath.join(
         provider.resolve_workspace_path(chat.worktree_cwd), request.path
     )
-    content = await provider.read_file_bytes(
-        chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE + 1
-    )
     content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
     file = UploadFile(
-        io.BytesIO(content),
+        io.BytesIO(),
+        size=0,
         filename=posixpath.basename(path),
         headers=Headers({"content-type": content_type}),
     )
+    _require_attachable(file)
+    await file.write(
+        await provider.read_file_bytes(
+            chat.sandbox_id, path, settings.MAX_UPLOAD_SIZE + 1
+        )
+    )
+    await file.seek(0)
     return await _attach_to_current_message(chat, file, current_user, chat_service)
 
 

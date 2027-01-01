@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 import sys
 import time
 from datetime import datetime, timezone
@@ -11,10 +12,13 @@ import httpx
 import jwt
 import pytest
 from acp.schema import HttpMcpServer
+from fastapi import FastAPI
+from mcp.shared.memory import create_connected_server_and_client_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.main as main_module
+from app.constants import ATTACHABLE_FILES
 from app.core.config import Settings, get_settings
 from app.core.security import authenticate_websocket_user, create_mcp_access_token
 from app.models.db_models.automation import Automation
@@ -24,6 +28,10 @@ from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
 from app.models.types import AgentKind
+from app.prompts.system_prompt import (
+    CHANNEL_FILE_ATTACHMENT_INSTRUCTIONS,
+    FILE_ATTACHMENT_INSTRUCTIONS,
+)
 from app.services.channels import engine as channel_engine_module
 from app.services.acp.adapters import UNATTENDED_PERMISSION_MODE
 from app.services.session_registry import session_registry
@@ -33,7 +41,7 @@ from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import LocalDockerProvider
 from app.services.session_registry import SessionRegistry
 from agentrove_mcp.core import _SandboxClient, mcp
-from client import AgentroveError
+from client import AgentroveClient, AgentroveError
 from tests.conftest import (
     FakeAgentHandle,
     FakeBrowserWorker,
@@ -43,6 +51,7 @@ from tests.fake_acp_agent import (
     TINY_PNG_BASE64,
 )
 from tests.helpers import (
+    PublishedEvents,
     wait_for_channel_activity,
     create_chat,
     create_chat_row,
@@ -732,18 +741,22 @@ async def add_target_chat(db_session: AsyncSession, workspace: Workspace) -> Cha
 
 
 async def docker_chat_authorization(
-    db_session: AsyncSession, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+    db_session: AsyncSession,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    chat_id: str | None = None,
 ) -> dict[str, str]:
     user = await db_session.get_one(User, workspace.user_id)
     workspace.sandbox_provider = "docker"
     await db_session.commit()
-    chat = await create_chat_row(db_session, user, workspace)
+    if chat_id is None:
+        chat_id = str((await create_chat_row(db_session, user, workspace)).id)
     monkeypatch.setitem(session_registry._mcp_sessions, "automation-scope", None)
     server = docker_mcp_server(
         str(user.id),
         user.hashed_password,
         workspace_id=str(workspace.id),
-        chat_id=str(chat.id),
+        chat_id=chat_id,
         session_id="automation-scope",
     )
     return {"Authorization": server["headers"]["Authorization"]}
@@ -1463,6 +1476,238 @@ async def test_automation_tools_list_run_and_delete_a_channel_automation(
     await client.delete(f"/api/v1/channels/{channel_id}", headers=headers)
 
 
+async def add_running_reply(db_session: AsyncSession, chat_id: UUID) -> Message:
+    turn = Message(
+        chat_id=chat_id,
+        role=MessageRole.ASSISTANT,
+        content_text="",
+        model_id="sonnet",
+        stream_status=MessageStreamStatus.IN_PROGRESS,
+    )
+    db_session.add(turn)
+    await db_session.commit()
+    return turn
+
+
+class SandboxFile:
+    def __init__(self, content: bytes) -> None:
+        self.content = content
+        self.reads: list[str] = []
+
+    async def read(self, _sandbox_id: str, path: str, max_bytes: int) -> bytes:
+        self.reads.append(path)
+        return self.content[:max_bytes]
+
+
+async def attach_as_docker_agent(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    chat_id: UUID,
+    path: str,
+    sandbox_file: SandboxFile,
+) -> dict[str, Any]:
+    monkeypatch.setattr(LocalDockerProvider, "read_file_bytes", sandbox_file.read)
+    route_sandbox_client_to_app(monkeypatch, client)
+    authorization = await docker_chat_authorization(
+        db_session, workspace, monkeypatch, str(chat_id)
+    )
+    async with main_module.mcp_endpoint.run():
+        return await mcp_call_tool(client, authorization, "attach_file", path=path)
+
+
+async def attach_as_host_agent(
+    app: FastAPI,
+    db_session: AsyncSession,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    chat_id: UUID,
+    path: Path,
+) -> dict[str, Any]:
+    # Like stdio, an in-memory session has no HTTP request, so the tool takes the
+    # environment's AgentroveClient rather than the Docker endpoint's subclass.
+    user = await db_session.get_one(User, workspace.user_id)
+    token = create_mcp_access_token(
+        str(user.id), user.hashed_password, frozenset(), str(chat_id)
+    )
+    agent = AgentroveClient("http://testserver/api/v1", token)
+    agent._http = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=agent._base_url
+    )
+    monkeypatch.setattr("agentrove_mcp.core._env_client", lambda: agent)
+    monkeypatch.setenv("AGENTROVE_CURRENT_CHAT_ID", str(chat_id))
+    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
+        result = await session.call_tool("attach_file", {"path": str(path)})
+    return result.model_dump()
+
+
+async def test_docker_agent_mp3_joins_the_running_reply_live(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    headers, workspace = auth_workspace
+    chat = await add_target_chat(db_session, workspace)
+    turn = await add_running_reply(db_session, chat.id)
+
+    attached = await attach_as_docker_agent(
+        client,
+        db_session,
+        workspace,
+        monkeypatch,
+        chat.id,
+        "voice.mp3",
+        SandboxFile(b"ID3 spoken"),
+    )
+
+    attachment = attached["structuredContent"]
+    assert attachment["file_type"] == "audio"
+    assert [json.loads(raw) for raw in published.raw] == [
+        {
+            "kind": "message_attachment_added",
+            "chat_id": str(chat.id),
+            "message_id": str(turn.id),
+            "attachment": attachment,
+        }
+    ]
+    messages = await client.get(
+        f"/api/v1/chat/chats/{chat.id}/messages", headers=headers
+    )
+    [reply] = messages.json()["items"]
+    assert reply["attachments"] == [attachment]
+
+
+async def test_channel_member_mp3_joins_the_channel_reply_without_a_chat_event(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    headers, workspace = auth_workspace
+    channel = await client.post(
+        "/api/v1/channels",
+        json={
+            "name": "Review",
+            "workspace_id": str(workspace.id),
+            "members": [{"model_id": "sonnet"}],
+        },
+        headers=headers,
+    )
+    assert channel.status_code == 201, channel.text
+    [member] = channel.json()["members"]
+    member_chat_id = UUID(member["chat_id"])
+    await add_running_reply(db_session, member_chat_id)
+    published.raw.clear()
+
+    attached = await attach_as_docker_agent(
+        client,
+        db_session,
+        workspace,
+        monkeypatch,
+        member_chat_id,
+        "voice.mp3",
+        SandboxFile(b"ID3 spoken"),
+    )
+
+    assert attached["structuredContent"]["file_type"] == "audio"
+    messages = await client.get(
+        f"/api/v1/channels/{channel.json()['id']}/messages", headers=headers
+    )
+    [reply] = messages.json()
+    assert [(a["filename"], a["file_type"]) for a in reply["attachments"]] == [
+        ("voice.mp3", "audio")
+    ]
+    assert published.raw == []
+
+
+async def test_host_agent_attaches_an_mp3_from_disk(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    headers, workspace = auth_workspace
+    chat = await add_target_chat(db_session, workspace)
+    turn = await add_running_reply(db_session, chat.id)
+    voice = tmp_path / "voice.mp3"
+    voice.write_bytes(b"ID3 spoken")
+
+    attached = await attach_as_host_agent(
+        app, db_session, workspace, monkeypatch, chat.id, voice
+    )
+
+    attachment = attached["structuredContent"]
+    assert attachment["message_id"] == str(turn.id)
+    assert (attachment["filename"], attachment["file_type"]) == ("voice.mp3", "audio")
+    preview = await client.get(attachment["file_url"], headers=headers)
+    assert preview.content == b"ID3 spoken"
+
+
+@pytest.mark.parametrize("provider", ["host", "docker"])
+@pytest.mark.parametrize(
+    ("filename", "size", "status_code"),
+    [
+        ("voice.mp2", 1, 400),
+        ("notes.txt", 1, 400),
+        ("voice.mp3", get_settings().MAX_UPLOAD_SIZE + 1, 413),
+    ],
+)
+async def test_refused_attachment_tells_the_agent_what_is_supported(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: str,
+    filename: str,
+    size: int,
+    status_code: int,
+) -> None:
+    _headers, workspace = auth_workspace
+    chat = await add_target_chat(db_session, workspace)
+    await add_running_reply(db_session, chat.id)
+    sandbox_file = SandboxFile(b"0" * size)
+
+    if provider == "docker":
+        refused = await attach_as_docker_agent(
+            client,
+            db_session,
+            workspace,
+            monkeypatch,
+            chat.id,
+            filename,
+            sandbox_file,
+        )
+    else:
+        path = tmp_path / filename
+        path.write_bytes(sandbox_file.content)
+        refused = await attach_as_host_agent(
+            app, db_session, workspace, monkeypatch, chat.id, path
+        )
+
+    assert refused["isError"], refused
+    [error] = refused["content"]
+    assert f"-> {status_code}" in error["text"]
+    assert ATTACHABLE_FILES in error["text"]
+    if status_code == 400:
+        assert sandbox_file.reads == []
+
+
+async def test_agents_are_told_the_attachable_files_the_backend_names() -> None:
+    [tool] = [t for t in await mcp.list_tools() if t.name == "attach_file"]
+
+    assert ATTACHABLE_FILES in " ".join((tool.description or "").split())
+    assert ATTACHABLE_FILES in FILE_ATTACHMENT_INSTRUCTIONS
+    assert ATTACHABLE_FILES in CHANNEL_FILE_ATTACHMENT_INSTRUCTIONS
+
+
 async def test_chat_tools_notify_attach_and_stop_another_chats_turn(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -1500,15 +1745,7 @@ async def test_chat_tools_notify_attach_and_stop_another_chats_turn(
         )
     )
     assert caller is not None
-    turn = Message(
-        chat_id=caller.id,
-        role=MessageRole.ASSISTANT,
-        content_text="",
-        model_id="sonnet",
-        stream_status=MessageStreamStatus.IN_PROGRESS,
-    )
-    db_session.add(turn)
-    await db_session.commit()
+    turn = await add_running_reply(db_session, caller.id)
     async with main_module.mcp_endpoint.run():
         notified = await mcp_call_tool(
             client, authorization, "notify_user", title="Blocked", body="Need a key"

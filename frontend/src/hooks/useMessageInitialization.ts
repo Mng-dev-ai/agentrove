@@ -173,7 +173,9 @@ export function useMessageInitialization({
     } else if (normalizedMessages.length > 0) {
       initializedChatRef.current = chatId;
       if (isStreaming) {
-        setMessages((prev) => insertMessagesById(prev, normalizedMessages));
+        setMessages((prev) =>
+          addFetchedAttachments(insertMessagesById(prev, normalizedMessages), normalizedMessages),
+        );
       } else {
         setMessages((prev) => {
           const existingById = new Map(prev.map((message) => [message.id, message]));
