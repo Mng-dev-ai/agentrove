@@ -862,7 +862,9 @@ async def attach_sandbox_file_to_current_message(
         try:
             async with (
                 asyncio.timeout(SANDBOX_VIDEO_TIMEOUT_SECONDS),
-                provider.stream_outside_file(chat.sandbox_id, path) as (size, pieces),
+                provider.stream_outside_file(
+                    chat.sandbox_id, path, SANDBOX_VIDEO_TIMEOUT_SECONDS
+                ) as (size, pieces),
             ):
                 saved = await _save_video(chat, filename, size, pieces, current_user)
         except OutsideFileError as e:

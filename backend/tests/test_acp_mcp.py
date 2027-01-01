@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import os
+import signal
 import sys
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -45,7 +46,10 @@ from app.services.session_registry import session_registry
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.agent import AgentService
 from app.services.sandbox_providers import SandboxProviderType
-from app.services.sandbox_providers.docker_provider import LocalDockerProvider
+from app.services.sandbox_providers.docker_provider import (
+    DOCKER_STREAM_OUTSIDE_SCRIPT,
+    LocalDockerProvider,
+)
 from app.services.session_registry import SessionRegistry
 from app.services import storage as storage_module
 from app.services import video_upload as video_upload_module
@@ -1826,13 +1830,13 @@ class FakeDockerExec:
         assert cwd is None and not as_agent
         assert (sandbox_env, runtime_env, user_id) == ({}, {}, "")
         assert command[:3] == ["/usr/bin/python3", "-I", "-c"]
-        script, path = command[3:]
+        script, *args = command[3:]
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-I",
             "-c",
             self.script or script,
-            path,
+            *args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -2186,6 +2190,28 @@ async def test_stalled_sandbox_video_times_out_and_its_process_ends(
     [process] = docker.processes
     assert process.returncode is not None
     await running_reply.assert_nothing_attached(db_session)
+
+
+async def test_sandbox_reader_ends_itself_at_the_deadline(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"12345")
+    process = await FakeDockerExec().spawn(
+        "sandbox",
+        ["/usr/bin/python3", "-I", "-c", DOCKER_STREAM_OUTSIDE_SCRIPT, str(clip), "1"],
+        cwd=None,
+        sandbox_env={},
+        runtime_env={},
+        user_id="",
+        limit=MEBIBYTE,
+        as_agent=False,
+    )
+    try:
+        async with asyncio.timeout(10):
+            assert await process.wait() == -signal.SIGALRM
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.communicate()
 
 
 async def test_disk_filling_up_mid_transfer_ends_the_sandbox_process(

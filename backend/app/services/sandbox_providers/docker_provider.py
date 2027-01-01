@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import io
 import logging
+import math
 import os
 import posixpath
 import shlex
@@ -93,9 +94,11 @@ if len(content) > cap:
 sys.stdout.buffer.write(content)
 """
 # Prints the size, then the content once a byte arrives on stdin; EOF there ends it
-# unread. argv: path. Exits as above.
+# unread. argv: path, deadline in seconds. Exits as above. Killing docker exec leaves
+# this running, so SIGALRM ends it at the deadline.
 DOCKER_STREAM_OUTSIDE_SCRIPT = """\
-import errno, os, stat, sys
+import errno, os, signal, stat, sys
+signal.alarm(int(sys.argv[2]))
 try:
     fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
 except OSError as e:
@@ -787,13 +790,20 @@ class LocalDockerProvider(SandboxProvider):
 
     @asynccontextmanager
     async def stream_outside_file(
-        self, sandbox_id: str, path: str
+        self, sandbox_id: str, path: str, timeout: float
     ) -> AsyncIterator[tuple[int, AsyncIterator[bytes]]]:
         async with self._docker_operation("read file from Docker sandbox"):
             await self._get_container(sandbox_id)
             process = await self.spawn_process(
                 sandbox_id,
-                ["/usr/bin/python3", "-I", "-c", DOCKER_STREAM_OUTSIDE_SCRIPT, path],
+                [
+                    "/usr/bin/python3",
+                    "-I",
+                    "-c",
+                    DOCKER_STREAM_OUTSIDE_SCRIPT,
+                    path,
+                    str(math.ceil(timeout)),
+                ],
                 cwd=None,
                 sandbox_env={},
                 runtime_env={},
