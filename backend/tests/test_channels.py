@@ -1169,8 +1169,6 @@ async def test_recover_promotes_attachments_of_interrupted_replies(
     replies = {}
     for text in ("Here is the chart.", "", "PASS"):
         source = await create_source_message(db_session, member.chat_id)
-        if text != "PASS":
-            await attach_file(source.id, "chart.png")
         replies[text] = await channel_engine.messages.new_message(
             channel_state,
             text,
@@ -1178,6 +1176,8 @@ async def test_recover_promotes_attachments_of_interrupted_replies(
             source_message_id=source.id,
             device_ids=frozenset(),
         )
+        if text != "PASS":
+            await attach_file(source.id, "chart.png")
     orphan = await create_source_message(db_session, member.chat_id)
     orphan.stream_status = MessageStreamStatus.IN_PROGRESS
     await db_session.commit()

@@ -56,7 +56,7 @@ from app.services.session_registry import SessionRegistry
 from app.services.streaming.types import ChannelMemberTurn
 from app.services import storage as storage_module
 from app.services import video_upload as video_upload_module
-from app.services.exceptions import StorageException
+from app.services.exceptions import SandboxException, StorageException
 from app.services.video_upload import VideoUploadService
 from agentrove_mcp.core import _SandboxClient, mcp
 from client import VIDEO_EXTENSIONS, AgentroveClient, AgentroveError
@@ -2063,6 +2063,31 @@ async def test_next_member_can_open_a_members_attachment_at_its_prompt_path(
     else:
         assert Path(prompt_path).read_bytes() == b"member file"
     await client.delete(f"/api/v1/channels/{channel.json()['id']}", headers=headers)
+
+
+@pytest.mark.parametrize("running_reply", ["channel_member"], indirect=True)
+async def test_failed_sandbox_write_leaves_no_stored_file(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_file = AsyncMock(side_effect=[None, SandboxException("No space left")])
+    monkeypatch.setattr(LocalDockerProvider, "write_file", write_file)
+
+    refused = await attach_as_docker_agent(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        "report.pdf",
+        SandboxFile(b"member file"),
+    )
+
+    assert refused["isError"], refused
+    assert "No space left" in refused["content"][0]["text"]
+    assert write_file.await_count == 2
+    await running_reply.assert_nothing_attached(db_session)
 
 
 @pytest.mark.usefixtures("disk")
