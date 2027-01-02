@@ -77,6 +77,8 @@ class ChannelMessageStore(BaseDbService[ChannelMessage]):
             await db.flush()
             for attachment in message.attachments:
                 attachment.file_url = AttachmentURL.build_preview_url(attachment.id)
+            if source_message_id is not None:
+                await self.promote_attachments(db, message)
             await db.commit()
             state.channel.updated_at = now
         return message

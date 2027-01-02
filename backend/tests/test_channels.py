@@ -897,7 +897,46 @@ async def test_member_attachments_are_promoted_onto_its_reply(
         channel_state.paused = True
 
 
-async def test_next_member_gets_the_users_video_but_not_another_members(
+class HistoryAfterInsert:
+    # What a reader sees once the insert has committed, before the next step.
+    def __init__(self, client: AsyncClient, url: str, headers: dict[str, str]) -> None:
+        self.insert = channel_engine.messages.new_message
+        self.client = client
+        self.url = url
+        self.headers = headers
+        self.attachments: list[list[str]] = []
+
+    async def __call__(self, *args: Any, **kwargs: Any) -> ChannelMessage:
+        message = await self.insert(*args, **kwargs)
+        history = (await self.client.get(self.url, headers=self.headers)).json()
+        self.attachments.append([a["filename"] for a in history[-1]["attachments"]])
+        return message
+
+
+async def test_a_new_reply_is_first_readable_with_its_attachments(
+    client: AsyncClient,
+    owner: tuple[dict[str, str], User, Workspace],
+    channel_state: ChannelState,
+    channel_runtime: ScriptedTurns,
+    source_message: Message,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await channel_engine.messages.new_message(
+        channel_state, "Draw it", device_ids=frozenset()
+    )
+    url = f"/api/v1/channels/{channel_state.channel.id}/messages"
+    history = HistoryAfterInsert(client, url, owner[0])
+    monkeypatch.setattr(channel_engine.messages, "new_message", history)
+
+    channel_runtime.events = ATTACH
+    await channel_runtime.wake(channel_state)
+    await attach_file(source_message.id, "late.png")
+    await hand_off(source_message)
+
+    assert history.attachments == [["chart.png"], ["late.png"]]
+
+
+async def test_next_member_gets_the_users_and_another_members_video(
     client: AsyncClient,
     owner: tuple[dict[str, str], User, Workspace],
     channel_data: dict[str, Any],
@@ -944,7 +983,11 @@ async def test_next_member_gets_the_users_video_but_not_another_members(
         )
         if request.chat_id == beta.chat_id
     ]
-    assert sorted(delivered) == [("members.png", "image"), ("users.mp4", "video")]
+    assert sorted(delivered) == [
+        ("members.mp4", "video"),
+        ("members.png", "image"),
+        ("users.mp4", "video"),
+    ]
 
 
 async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(
@@ -1126,8 +1169,6 @@ async def test_recover_promotes_attachments_of_interrupted_replies(
     replies = {}
     for text in ("Here is the chart.", "", "PASS"):
         source = await create_source_message(db_session, member.chat_id)
-        if text != "PASS":
-            await attach_file(source.id, "chart.png")
         replies[text] = await channel_engine.messages.new_message(
             channel_state,
             text,
@@ -1135,6 +1176,8 @@ async def test_recover_promotes_attachments_of_interrupted_replies(
             source_message_id=source.id,
             device_ids=frozenset(),
         )
+        if text != "PASS":
+            await attach_file(source.id, "chart.png")
     orphan = await create_source_message(db_session, member.chat_id)
     orphan.stream_status = MessageStreamStatus.IN_PROGRESS
     await db_session.commit()

@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
@@ -20,7 +20,7 @@ import pytest
 from acp.schema import HttpMcpServer
 from fastapi import FastAPI
 from mcp.shared.memory import create_connected_server_and_client_session
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp, Message as ASGIMessage, Receive, Scope, Send
 
@@ -30,12 +30,13 @@ from app.constants import ATTACHABLE_FILES
 from app.core.config import Settings, get_settings
 from app.core.security import authenticate_websocket_user, create_mcp_access_token
 from app.models.db_models.automation import Automation
-from app.models.db_models.channel import ChannelDelivery
+from app.models.db_models.channel import ChannelDelivery, ChannelMessage
 from app.models.db_models.chat import Chat, Message, MessageAttachment
 from app.models.db_models.enums import MessageRole, MessageStreamStatus
 from app.models.db_models.user import User
 from app.models.db_models.workspace import Workspace
-from app.models.types import AgentKind
+from app.models.schemas.chat import ChatRequest
+from app.models.types import AgentKind, MessageAttachmentDict
 from app.prompts.system_prompt import (
     CHANNEL_FILE_ATTACHMENT_INSTRUCTIONS,
     FILE_ATTACHMENT_INSTRUCTIONS,
@@ -45,15 +46,17 @@ from app.services.acp.adapters import UNATTENDED_PERMISSION_MODE
 from app.services.session_registry import session_registry
 from app.services.acp.session import AcpSession, AcpSessionConfig
 from app.services.agent import AgentService
+from app.services.chat import ChatService
 from app.services.sandbox_providers import SandboxProviderType
 from app.services.sandbox_providers.docker_provider import (
     DOCKER_STREAM_OUTSIDE_SCRIPT,
     LocalDockerProvider,
 )
 from app.services.session_registry import SessionRegistry
+from app.services.streaming.types import ChannelMemberTurn
 from app.services import storage as storage_module
 from app.services import video_upload as video_upload_module
-from app.services.exceptions import StorageException
+from app.services.exceptions import SandboxException, StorageException
 from app.services.video_upload import VideoUploadService
 from agentrove_mcp.core import _SandboxClient, mcp
 from client import VIDEO_EXTENSIONS, AgentroveClient, AgentroveError
@@ -1524,6 +1527,27 @@ class SandboxFile:
         return self.content[:max_bytes]
 
 
+class DockerWrites:
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+
+    async def write_file(
+        self, sandbox_id: str, path: str, content: str | bytes
+    ) -> None:
+        self.files[path] = content.encode() if isinstance(content, str) else content
+
+    async def copy_file(self, _sandbox_id: str, source: Path, path: str) -> None:
+        self.files[path] = source.read_bytes()
+
+
+@pytest.fixture
+def docker_writes(monkeypatch: pytest.MonkeyPatch) -> DockerWrites:
+    writes = DockerWrites()
+    monkeypatch.setattr(LocalDockerProvider, "write_file", writes.write_file)
+    monkeypatch.setattr(LocalDockerProvider, "copy_file", writes.copy_file)
+    return writes
+
+
 async def attach_as_docker_agent(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -1624,6 +1648,7 @@ async def test_channel_member_mp3_joins_the_channel_reply_without_a_chat_event(
     auth_workspace: tuple[dict[str, str], Workspace],
     monkeypatch: pytest.MonkeyPatch,
     published: PublishedEvents,
+    docker_writes: DockerWrites,
 ) -> None:
     headers, workspace = auth_workspace
     channel = await client.post(
@@ -1910,6 +1935,7 @@ async def test_docker_agent_video_joins_the_running_reply(
     monkeypatch: pytest.MonkeyPatch,
     published: PublishedEvents,
     tmp_path: Path,
+    docker_writes: DockerWrites,
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(VIDEO)
@@ -1947,6 +1973,146 @@ async def test_docker_agent_video_joins_the_running_reply(
             }
         ]
     )
+
+
+class HandedAttachments:
+    def __init__(self) -> None:
+        self.by_chat: dict[UUID, list[MessageAttachmentDict]] = {}
+
+    async def __call__(
+        self,
+        request: ChatRequest,
+        _user: User,
+        *,
+        device_ids: frozenset[UUID],
+        member_turn: ChannelMemberTurn,
+    ) -> None:
+        self.by_chat[request.chat_id] = member_turn.attachments
+
+
+@pytest.mark.usefixtures("disk")
+@pytest.mark.parametrize("provider", ["host", "docker"])
+@pytest.mark.parametrize("filename", ["report.pdf", "chart.png", "clip.mp4"])
+async def test_next_member_can_open_a_members_attachment_at_its_prompt_path(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    docker_writes: DockerWrites,
+    tmp_path: Path,
+    provider: str,
+    filename: str,
+) -> None:
+    headers, workspace = auth_workspace
+    channel = await client.post(
+        "/api/v1/channels",
+        json={
+            "name": "Review",
+            "workspace_id": str(workspace.id),
+            "members": [{"model_id": "sonnet"}, {"model_id": "grok:grok-4.7"}],
+        },
+        headers=headers,
+    )
+    assert channel.status_code == 201, channel.text
+    author, reader = channel.json()["members"]
+    author_chat_id = UUID(author["chat_id"])
+    await add_running_reply(db_session, author_chat_id)
+    source = tmp_path / filename
+    source.write_bytes(b"member file")
+
+    if provider == "docker":
+        FakeDockerExec().install(monkeypatch)
+        attached = await attach_as_docker_agent(
+            client,
+            db_session,
+            workspace,
+            monkeypatch,
+            author_chat_id,
+            str(source),
+            SandboxFile(b"member file"),
+        )
+    else:
+        attached = await attach_as_host_agent(
+            app, db_session, workspace, monkeypatch, author_chat_id, source
+        )
+    assert not attached.get("isError"), attached
+
+    await db_session.execute(update(ChannelMessage).values(status="completed"))
+    await db_session.commit()
+    handed = HandedAttachments()
+    monkeypatch.setattr(
+        channel_engine_module.channel_engine.chats, "initiate_chat_completion", handed
+    )
+    state = channel_engine_module.channel_engine.states[UUID(channel.json()["id"])]
+    await channel_engine_module.channel_engine.wake(state)
+    await asyncio.gather(*(turn.task for turn in state.turns.values() if turn.task))
+
+    [attachment] = handed.by_chat[UUID(reader["chat_id"])]
+    sandbox = ChatService.sandbox_for_workspace(workspace).provider
+    relative_path = (
+        f".agentrove-attachments/{PurePosixPath(attachment['file_path']).name}"
+    )
+    prompt_path = f"{sandbox.workspace_root}/{relative_path}"
+    note = AcpSession._build_attachment_note(
+        [dict(attachment)], AgentKind.GROK, sandbox.workspace_root
+    )
+    assert f"- {filename} is available at {prompt_path}\n" in note
+    if provider == "docker":
+        assert docker_writes.files[relative_path] == b"member file"
+    else:
+        assert Path(prompt_path).read_bytes() == b"member file"
+    await client.delete(f"/api/v1/channels/{channel.json()['id']}", headers=headers)
+
+
+@pytest.mark.parametrize("running_reply", ["channel_member"], indirect=True)
+async def test_failed_sandbox_write_leaves_no_stored_file(
+    db_session: AsyncSession,
+    running_reply: RunningReply,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_file = AsyncMock(side_effect=[None, SandboxException("No space left")])
+    monkeypatch.setattr(LocalDockerProvider, "write_file", write_file)
+
+    refused = await attach_as_docker_agent(
+        running_reply.client,
+        db_session,
+        running_reply.workspace,
+        monkeypatch,
+        running_reply.turn.chat_id,
+        "report.pdf",
+        SandboxFile(b"member file"),
+    )
+
+    assert refused["isError"], refused
+    assert "No space left" in refused["content"][0]["text"]
+    assert write_file.await_count == 2
+    await running_reply.assert_nothing_attached(db_session)
+
+
+@pytest.mark.usefixtures("disk")
+@pytest.mark.parametrize("filename", ["report.pdf", "clip.mp4"])
+async def test_plain_chat_attachment_writes_nothing_into_the_workspace(
+    app: FastAPI,
+    db_session: AsyncSession,
+    auth_workspace: tuple[dict[str, str], Workspace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    filename: str,
+) -> None:
+    _headers, workspace = auth_workspace
+    chat = await add_target_chat(db_session, workspace)
+    await add_running_reply(db_session, chat.id)
+    source = tmp_path / filename
+    source.write_bytes(b"chat file")
+    before = set(Path(workspace.workspace_path).rglob("*"))
+
+    attached = await attach_as_host_agent(
+        app, db_session, workspace, monkeypatch, chat.id, source
+    )
+
+    assert not attached["isError"], attached
+    assert set(Path(workspace.workspace_path).rglob("*")) == before
 
 
 async def test_host_agent_streams_a_video_from_disk(

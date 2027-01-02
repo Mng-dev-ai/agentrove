@@ -99,7 +99,12 @@ class StorageService:
         ]
 
     async def save_agent_video(
-        self, filename: str, size: int, pieces: AsyncIterator[bytes], user_id: str
+        self,
+        filename: str,
+        size: int,
+        pieces: AsyncIterator[bytes],
+        sandbox_id: str | None,
+        user_id: str,
     ) -> MessageAttachmentDict:
         uploads = VideoUploadService(user_id)
         upload_id = uploads.create(filename, size)
@@ -131,7 +136,7 @@ class StorageService:
                 [],
                 [AttachedUpload(upload_id=upload_id, filename=filename)],
                 None,
-                None,
+                sandbox_id,
                 user_id,
             )
             return saved
@@ -232,12 +237,16 @@ class StorageService:
             # Fail if sandbox copy unavailable (agent reads from sandbox).
             # Skip write for inline ACP types (dead data; pollutes desktop workspaces).
             # Relative path so both providers resolve under workspace (Host rejects abs).
-            await self._ignore_attachments_dir(sandbox_id)
-            await self.sandbox_service.provider.write_file(
-                sandbox_id=sandbox_id,
-                path=sandbox_attachment_path(relative_file_path),
-                content=contents,
-            )
+            try:
+                await self._ignore_attachments_dir(sandbox_id)
+                await self.sandbox_service.provider.write_file(
+                    sandbox_id=sandbox_id,
+                    path=sandbox_attachment_path(relative_file_path),
+                    content=contents,
+                )
+            except BaseException:
+                self.delete_file(relative_file_path)
+                raise
 
         return {
             "file_url": file_url,
