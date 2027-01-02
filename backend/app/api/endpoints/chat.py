@@ -734,9 +734,13 @@ async def _attach_to_current_message(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"{file.filename} is too large. Supported: {ATTACHABLE_FILES}",
         )
-    attachment_data = await StorageService(
-        ChatService.sandbox_for_workspace(chat.workspace)
-    ).save_file(file, agent_kind=None, user_id=str(user.id))
+    if chat.channel_id is None:
+        attachment_data = await StorageService(
+            ChatService.sandbox_for_workspace(chat.workspace)
+        ).save_file(file, agent_kind=None, user_id=str(user.id))
+    else:
+        channel = await channel_service.get(chat.channel_id, user)
+        [attachment_data] = await channel_service.save_attachments(channel, [file], [])
     attachment = await chat_service.message_service.create_attachment(
         message_id, attachment_data
     )
@@ -759,7 +763,13 @@ async def _save_video(
         )
     return await StorageService(
         ChatService.sandbox_for_workspace(chat.workspace)
-    ).save_agent_video(filename, size, pieces, str(user.id))
+    ).save_agent_video(
+        filename,
+        size,
+        pieces,
+        sandbox_id=None if chat.channel_id is None else chat.sandbox_id,
+        user_id=str(user.id),
+    )
 
 
 async def _attach_saved_video(

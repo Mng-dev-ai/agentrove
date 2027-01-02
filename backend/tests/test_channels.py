@@ -936,7 +936,7 @@ async def test_a_new_reply_is_first_readable_with_its_attachments(
     assert history.attachments == [["chart.png"], ["late.png"]]
 
 
-async def test_next_member_gets_the_users_video_but_not_another_members(
+async def test_next_member_gets_the_users_and_another_members_video(
     client: AsyncClient,
     owner: tuple[dict[str, str], User, Workspace],
     channel_data: dict[str, Any],
@@ -983,7 +983,11 @@ async def test_next_member_gets_the_users_video_but_not_another_members(
         )
         if request.chat_id == beta.chat_id
     ]
-    assert sorted(delivered) == [("members.png", "image"), ("users.mp4", "video")]
+    assert sorted(delivered) == [
+        ("members.mp4", "video"),
+        ("members.png", "image"),
+        ("users.mp4", "video"),
+    ]
 
 
 async def test_attachment_saved_after_the_turn_finished_lands_on_a_reply(

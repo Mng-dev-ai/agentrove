@@ -99,7 +99,12 @@ class StorageService:
         ]
 
     async def save_agent_video(
-        self, filename: str, size: int, pieces: AsyncIterator[bytes], user_id: str
+        self,
+        filename: str,
+        size: int,
+        pieces: AsyncIterator[bytes],
+        sandbox_id: str | None,
+        user_id: str,
     ) -> MessageAttachmentDict:
         uploads = VideoUploadService(user_id)
         upload_id = uploads.create(filename, size)
@@ -131,7 +136,7 @@ class StorageService:
                 [],
                 [AttachedUpload(upload_id=upload_id, filename=filename)],
                 None,
-                None,
+                sandbox_id,
                 user_id,
             )
             return saved
