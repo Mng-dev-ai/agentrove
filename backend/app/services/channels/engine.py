@@ -723,9 +723,6 @@ class ChannelEngine(BaseDbService[Channel]):
             summary=turn.summary,
             device_ids=turn.device_ids,
         )
-        async with self.session_factory() as db:
-            await self.messages.promote_attachments(db, turn.message)
-            await db.commit()
         await self.publisher.publish_message(state.channel, turn.message)
 
     async def attachment_saved(self, chat: Chat, source_message_id: UUID) -> None:
